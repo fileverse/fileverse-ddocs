@@ -1,7 +1,8 @@
 import { Component, type ReactNode } from 'react';
 import { flushSync } from 'react-dom';
 import { createRoot, type Root } from 'react-dom/client';
-import type { AnyExtension, JSONContent } from '@tiptap/core';
+import { Extension, type AnyExtension, type JSONContent } from '@tiptap/core';
+import { Plugin, PluginKey } from '@tiptap/pm/state';
 import { Editor, EditorContent } from '@tiptap/react';
 import { EditorProvider } from '../context/editor-context';
 import { EditingProvider } from '../hooks/use-editing-context';
@@ -34,6 +35,20 @@ export type ExportStage = StagePageSetup & {
   placement: Placement;
   destroy: () => void; // idempotent
 };
+
+// The stage lays out the doc it was given: no plugin or command may edit it.
+// Appended transactions are filtered too; Pagination's carry no steps.
+const NoDocChanges = Extension.create({
+  name: 'exportStageNoDocChanges',
+  addProseMirrorPlugins() {
+    return [
+      new Plugin({
+        key: new PluginKey('exportStageNoDocChanges'),
+        filterTransaction: (tr) => !tr.docChanged,
+      }),
+    ];
+  },
+});
 
 // React unmounts a tree that throws without a boundary, which moves the
 // editor out of the host; this one reports the error so the mount fails.
@@ -105,7 +120,7 @@ export async function mountExportStage({
     // Node views are first built at construction; build them under the host.
     const stageEditor = new Editor({
       element: stageHost.host.appendChild(document.createElement('div')),
-      extensions,
+      extensions: [...extensions, NoDocChanges],
       content,
       editable: true,
       autofocus: false,

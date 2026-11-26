@@ -122,25 +122,20 @@ describe.each([1, 2] as const)('runStageCheck, schema v%i', (schemaVersion) => {
     expect(await runStageCheck(deps)).toBeNull();
   });
 
-  // v1 is out until TrailingNode's init is fixed: it is always true for a
-  // dBlock doc, so a stage built from content gains an empty trailing block.
-  it.skipIf(schemaVersion === 1)(
-    'matches the live layout and leaves nothing behind',
-    async () => {
-      const result = await runStageCheck(deps);
-      expect(result).toMatchObject({
-        ok: true,
-        pages: { live: 1, stage: 1 },
-        firstMismatch: null,
-        visible: { ok: true },
-      });
-      expect(result!.docSize.stage).toBe(result!.docSize.live);
-      expect(vi.mocked(mountExportStage)).toHaveBeenCalledWith(
-        expect.objectContaining({ schemaVersion }),
-      );
-      expect(document.querySelector(`[${STAGE_HOST_ATTR}]`)).toBeNull();
-    },
-  );
+  it('matches the live layout and leaves nothing behind', async () => {
+    const result = await runStageCheck(deps);
+    expect(result).toMatchObject({
+      ok: true,
+      pages: { live: 1, stage: 1 },
+      firstMismatch: null,
+      visible: { ok: true },
+    });
+    expect(result!.docSize.stage).toBe(result!.docSize.live);
+    expect(vi.mocked(mountExportStage)).toHaveBeenCalledWith(
+      expect.objectContaining({ schemaVersion }),
+    );
+    expect(document.querySelector(`[${STAGE_HOST_ATTR}]`)).toBeNull();
+  });
 
   it('passes the schema version and the live doc to the stage', async () => {
     await runStageCheck(deps);

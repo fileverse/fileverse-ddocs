@@ -1,5 +1,5 @@
 import { Extension, Node, type AnyExtension } from '@tiptap/core';
-import { ReactNodeViewRenderer } from '@tiptap/react';
+import { Editor, ReactNodeViewRenderer } from '@tiptap/react';
 import { getHeadlessExtensions } from '../hooks/use-headless-editor';
 import { Pagination } from '../extensions/pagination';
 import { makeEditor } from '../utils/make-editor';
@@ -184,6 +184,63 @@ describe('mountExportStage', () => {
     added.push(...observer.takeRecords().flatMap((r) => [...r.addedNodes]));
     observer.disconnect();
     expect(added).toEqual([stage.host]);
+  });
+
+  describe('never edits its document', () => {
+    const headless = (schemaVersion: 1 | 2) =>
+      getHeadlessExtensions({ schemaVersion }).filter(
+        (e) => !e.name.toLowerCase().startsWith('collaboration'),
+      );
+    // Read before any transaction, so no plugin has appended to it yet.
+    const source = (html: string, schemaVersion: 1 | 2) => {
+      const editor = new Editor({
+        extensions: headless(schemaVersion),
+        content: html,
+        textDirection: 'auto',
+      });
+      const json = editor.getJSON();
+      const size = editor.state.doc.content.size;
+      editor.destroy();
+      return { json, size };
+    };
+    const mountFrom = (html: string, schemaVersion: 1 | 2) => {
+      const { json, size } = source(html, schemaVersion);
+      return mountExportStage({
+        extensions: [...headless(schemaVersion), Pagination],
+        content: json,
+        schemaVersion,
+      }).then((stage) => ({ stage, json, size }));
+    };
+
+    it('keeps a v1 doc that ends in a heading as given', async () => {
+      const { stage, json, size } = await mountFrom('<p>a</p><h2>b</h2>', 1);
+      expect(json.content?.at(-1)?.content?.[0]?.type).toBe('heading');
+      expect(stage.editor.state.doc.content.size).toBe(size);
+      expect(stage.editor.getJSON()).toEqual(json);
+      expect(() =>
+        stage.editor.view.dispatch(stage.editor.state.tr.setMeta('x', 1)),
+      ).not.toThrow();
+      expect(stage.editor.getJSON()).toEqual(json);
+      stage.destroy();
+    });
+
+    it('keeps a v2 doc that ends in a table as given', async () => {
+      const { stage, json, size } = await mountFrom(
+        '<p>a</p><table><tr><td><p>b</p></td></tr></table>',
+        2,
+      );
+      expect(json.content?.at(-1)?.type).toBe('table');
+      expect(stage.editor.state.doc.content.size).toBe(size);
+      expect(stage.editor.getJSON()).toEqual(json);
+      stage.destroy();
+    });
+
+    it('refuses an edit made with a command', async () => {
+      const { stage, json } = await mountFrom('<p>a</p>', 2);
+      stage.editor.commands.insertContent('x');
+      expect(stage.editor.getJSON()).toEqual(json);
+      stage.destroy();
+    });
   });
 
   it('keeps two stages independent', async () => {
