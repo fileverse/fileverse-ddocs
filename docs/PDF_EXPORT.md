@@ -1,6 +1,6 @@
 # Print and PDF rework (TEC-3160)
 
-Status: design, not built. Scope (decision, 2026-11-26): every print and PDF path takes its layout from one shared off-screen layout, and the output stays the browser's print dialog. A PDF file without the dialog (TEC-3162) is deferred; what was learned about it is in Appendix A. Sub-tickets in scope: TEC-3076 (spacing matches the editor), TEC-2988 (appearance), TEC-3385 (non-white themes), TEC-3253 (blank lines only). Read `docs/PAGES_MODE.md` first: this builds on its layout engine and its print path.
+Status: M0 (the export stage) is built on branch `TEC-3160-m0`, stacked on the Tiptap 3.34 upgrade (TEC-3019); nothing user-visible uses it yet. Its gate passes in Chrome (336/336); Firefox is partly run and Safari is not run (§6.5). M1 and M2 are not built. Scope (decision, 2026-11-26): every print and PDF path takes its layout from one shared off-screen layout, and the output stays the browser's print dialog. A PDF file without the dialog (TEC-3162) is deferred; what was learned about it is in Appendix A. Sub-tickets in scope: TEC-3076 (spacing matches the editor), TEC-2988 (appearance), TEC-3385 (non-white themes), TEC-3253 (blank lines only). Read `docs/PAGES_MODE.md` first: this builds on its layout engine and its print path.
 
 Markers: **decision** = the user decided it, **my call** = the author's proposal the user can overrule, **to prove** = not yet shown to work, with the milestone that proves it.
 
@@ -83,7 +83,9 @@ A Tiptap editor mounted off screen and made inert, laid out exactly as Pages mod
 - **It renders what the owner's editor shows** (my call). Some node views draw content differently when the editor is not editable: a code block drops word wrap and line numbers when `!editor.isEditable` (`code-block-node-view.tsx`), while the print HTML wraps by the node's attribute. Paper cannot scroll, so the owner's rendering is the reference. The stage's editor is therefore editable, and its host's `inert` attribute keeps anyone from reaching it. Print reads only the stage's placement, never its DOM, so the editing chrome inside it is harmless. A viewer's printout can therefore differ from that viewer's screen where a code block wraps (§10).
 - **Inputs beyond content**: the image fetchers (`ipfsImageFetchFn`, `fetchV1ImageFn`), so secure images take their real height, and the doc's sanitised `customCSS`, which only the live `DdocEditor` injects today.
 - **Host**: one element appended to `document.body`, never painted, never focusable, out of the accessibility tree (`aria-hidden`, `inert`), `pointer-events: none`, positioned so it adds nothing to any scroll area. It must be laid out (not `display: none`), because the Pages engine measures it.
-- **Width**: the host gives the editor a fixed desktop width (my call: 1280px), with the container-query class the live root uses, so content rules resolve as on a desktop screen whatever the real window is. A phone therefore prints the same pages as a laptop. Pages content must not depend on editor width at or above 1024px; M0 checks it at 1024, 1280 and 1600.
+- **Nothing leaves the host.** A node view that appends to `document.body` (the table row's controls did) appends to the stage host when its editor's element is inside one. The stage's editor is created with an element already under the host, because Tiptap 3.34 builds node views once in a detached element before `EditorContent` moves them.
+- **It never edits its document.** A stage-only plugin refuses every doc-changing transaction. Without it the v1 `TrailingNode` appends an empty block to any editor built with its content in place, and the stage's doc is one block longer than the tab's.
+- **Width**: the host gives the editor a fixed desktop width (my call: 1280px), with the container-query class the live root uses and the root's `--ddoc-page-text-h` (media is capped to the page with it), so content rules resolve as on a desktop screen whatever the real window is. A phone therefore prints the same pages as a laptop. Pages content must not depend on editor width at or above 1024px; M0 checks it at 1024, 1280 and 1600.
 - **Pages engine**: `setPagination({ enabled: true, running: true, pageSetup, orientation, zoom: 1 })`, then `storage.pagination.flush()` for the placement. `pageSetup` is the doc's own when its mode is `pages`; otherwise `{ mode: 'pages', paper: 'a4' }` (decision). The stage does not use `isPagesActive`: that gate is about the live editor's width.
 - **Styling**: `documentStyling.fontFamily` and `customCSS` apply as they do on the live canvas wrapper. Theme colours do not reach the paper: that is already the job of the print host (`readLightThemeTokens`, `PAGES_MODE.md` §4.4). The stage only has to lay out, and colours do not move a line.
 - **Ready** means: the doc's fonts are loaded (`ensureLoaded` for each family used, then `document.fonts.ready`), images have decoded or failed, and the Pages engine reports settled. Each wait has a timeout that fails the print with a named stage (§5.5).
@@ -152,9 +154,42 @@ All additive.
 
 While a stage is mounted and a print is prepared, a `MutationObserver` on the document records every attribute and child-list change outside the stage host and the print host, and a layout-shift observer runs. The test passes only if both record nothing, the live editor's scroll position, selection and focused element are unchanged, and any `<style>` added has selectors scoped to those hosts or to `@media print`. This runs in the stage check and as a unit test where jsdom allows.
 
+As built (`package/export-stage/visible-change.ts`): a host is an element that was one when recording started or that arrived on `body` already marked, so marking a live element later hides nothing. Scroll, focus and selection also fail on any event outside a host between start and stop, so a move that returns is caught. Each mutation line names the node added or removed. What a `MutationObserver` cannot see: CSS rule changes (`insertRule`, `adoptedStyleSheets`), `document.fonts.add`, shadow roots and iframes, and a caret inside an `<input>` or `<textarea>`.
+
 ### 6.4 Unit tests (vitest)
 
 Stage teardown on failure; the new headless options; each path in §5.3 choosing its layout source; a Pageless doc getting the A4 Pages setup; `onExportError` stages. Behaviour that differs by schema gets a v1 and a v2 case.
+
+### 6.5 M0 results (2026-11-26, Tiptap 3.34)
+
+The check is `window.__ddocPages.stageCheck()` in the demo (the "Stage check" button in the Pages panel). `node scripts/stage-check.cjs` runs it in headless Chrome over the matrix of §6.2: 12 fixtures × v1/v2 × A4/Letter (landscape for 01 and 04) × light/dark × editor widths 1024/1280/1600 = 336 cases. A case passes when the page starts and the doc size are equal and the recorder of §6.3 is clean. A result holds for the Tiptap version it ran on; rerun the matrix when the base changes.
+
+| Browser | Result |
+| -- | -- |
+| Chrome (headless) | 336/336, no page error. One earlier run had 335/336: one case's demo page never became ready, before any stage was mounted; 120 reruns of that fixture passed. |
+| Firefox 160 | Partly run, through same-origin iframes of the demo sized to the editor width. Before the fixes below: v2 light 82/84, the two failures being the iframe rule. After the stage-side fixes, fixture 12 v1 passed by hand. The rest is not run: the window must stay visible, or its timers are throttled and cases time out. |
+| Safari | Not run (by hand). |
+
+What the check found, and the fix for each:
+
+| Found | Fix |
+| -- | -- |
+| A stage added one hidden `<section>` per table row to `document.body` | The table-row node view appends its controls to the stage host when inside one (`table-row.ts`). |
+| v1: the stage's doc was one empty block longer than the tab's (`TrailingNode`) | The stage refuses doc-changing transactions. `TrailingNode` itself is unchanged (see §10). |
+| Media taller than a page: 931px live, 2004px in the stage | The stage root sets `--ddoc-page-text-h` as the live root does. |
+| Fixture 12 at width 1024: an iframe 169px tall live, page-tall in the stage | The live editor's width leaked into its Pages layout: `editor.css` forced iframes to 16:9 at 1025px and below, and Pages turns on at 1024px. Those rules no longer match inside a Pages root. Pageless is unchanged. |
+| `Cannot read properties of null (reading 'naturalWidth')`, once in 336 cases | An image's `load` handler ran after its node view unmounted; it now returns when the ref is null. |
+| A node view that throws on render left the stage waiting for its timeout | An error boundary fails the mount at once as `stage-mount`, with teardown. |
+| Images rendered by React node views were not waited for (they render a microtask after the mount on 3.34) | Readiness watches the host for `load` and `error` from the start and waits for any image still pending. |
+
+No React context beyond `EditorProvider` and `EditingProvider` was needed by any fixture.
+
+Performance (headless Chrome, v2, A4, width 1280, three runs each), against §5.7:
+
+| Doc | Stage mount, median | Longest main-thread task | Target |
+| -- | -- | -- | -- |
+| Fixture 01, 15 pages | 160 ms | 53–61 ms | Under 1.5 s: met. |
+| Fixture 11, about 50,000 words, 179 pages | 624 ms | One task of about 520 ms | No block over 200 ms beyond a Pages pass: not met. The live editor's steady pass on this doc is about 15 ms, and its worst task while the page loads is 151 ms. Open for M1: yield during the mount, or accept it for a doc this size. |
 
 ## 7. Milestones
 
@@ -179,6 +214,15 @@ None that block this scope. The three questions that belong to the deferred down
 - A browser that fails the container-query safety check resolves the stage's breakpoints from the window, so a narrow window there may lay out differently.
 - The Pageless footer's page estimate uses the old print sheet and can disagree with the printed count.
 - A default ddocs.new doc is in the operating system's font (Appendix A.3), so the same Pages doc can paginate differently on two operating systems. Print is correct on each device; this rework does not change it.
+
+Found in M0, to settle in M1:
+
+- **Secure images.** `SecureImageV2` shows a 500×300 skeleton with no `<img>` until its fetch resolves, so readiness can settle on the skeleton's height. M1 readiness must wait for that state. The demo has no encrypted images.
+- **A stage with no editor mounted** (the folder view) is not clean under §6.3 today: Tiptap inserts and removes its base `<style>`, and the container-query probe runs once on `body`. Neither is visible, but the headless path has to account for them.
+- **The author's custom CSS** reaches a stage only while a live `DdocEditor` has injected it (§5.2 lists it as an input).
+- **`TrailingNode` (v1)** appends an empty block to any editor built with its content in place: its plugin `init` tests the last top-level node, which is always a dBlock. `getTemporaryEditor` and the headless editors are built that way, so today's v1 exports and prints may carry a trailing empty block. Fixing `init` changes their output, so it is left for a decision.
+- **Presentation mode** on a Pages doc in a window 1024–1025px wide loses the narrow 16:9 iframe rule, because its overlay sits inside the Pages root.
+- **Print at page width.** Width-keyed `@media` rules can match at the print page's width while the screen's Pages layout is wider. M1's print check should cover a doc with an iframe.
 
 ## Appendix A. A PDF file without the dialog (deferred)
 
