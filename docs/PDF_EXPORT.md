@@ -177,7 +177,7 @@ A result holds for the Tiptap version it ran on; rerun the matrix when the base 
 | -- | -- |
 | Chrome (headless) | 336/336, no page error. One earlier run had 335/336: one case's demo page never became ready, before any stage was mounted; 120 reruns of that fixture passed. |
 | Firefox 160 | 336/336, run through same-origin iframes of the demo sized to the editor width, one batch per schema, theme and width. The window must stay visible, or its timers are throttled and cases time out. |
-| Safari | Checked by hand with the Pages panel's "Stage check" (2026-11-27): ok. The cases run were not recorded, so this is not the full matrix. |
+| Safari | By hand with the Pages panel's "Stage check" (2026-11-27): every fixture, all ok. The schema, paper, theme and width of each run were not recorded, so this is not the 336-case matrix. |
 
 What the check found, and the fix for each:
 
@@ -235,7 +235,7 @@ Found in M0, to settle in M1:
 - **Not built in M0, small:** no way to cancel a mount in progress; the `schemaVersion` option is not checked against the extensions' schema; Tiptap silently repairs content that does not fit the schema, so a stage could lay out a stripped doc; the check has not been run at a zoom other than 100%; a Pageless doc that stores landscape becomes A4 portrait.
 - **A stage with no editor mounted** (the folder view) is not clean under §6.3 today: Tiptap inserts and removes its base `<style>`, and the container-query probe runs once on `body`. Neither is visible, but the headless path has to account for them.
 - **The author's custom CSS** reaches a stage only while a live `DdocEditor` has injected it (§5.2 lists it as an input).
-- **`TrailingNode` (v1)** appends an empty block to any editor built with its content in place: its plugin `init` tests the last top-level node, which is always a dBlock. `getTemporaryEditor` and the headless editors are built that way, so today's v1 exports and prints may carry a trailing empty block. Fixing `init` changes their output, so it is left for a decision.
+- **`TrailingNode` (v1)** appends an empty block to any editor built with its content in place: its plugin `init` tests the last top-level node, which is always a dBlock. `getTemporaryEditor` and the headless editors are built that way, so today's v1 exports and prints may carry a trailing empty block. It stays as it is (decision, 2026-11-27): fixing `init` would change their output. The stage is unaffected, because it refuses doc changes (§5.2).
 - **Presentation mode** on a Pages doc in a window 1024–1025px wide loses the narrow 16:9 iframe rule, because its overlay sits inside the Pages root.
 - **Print at page width.** Width-keyed `@media` rules can match at the print page's width while the screen's Pages layout is wider. M1's print check should cover a doc with an iframe.
 
