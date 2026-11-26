@@ -21,6 +21,7 @@ import { mountContentPrintHost } from '../../../package/utils/handle-print';
 import { getZoomScale } from '../../../package/utils/zoom';
 import type { DocumentStyling } from '../../../package/types';
 import { measurePrintParity } from './print-parity';
+import { runStageCheck, type StageCheckResult } from './stage-check';
 
 export type PagesDebugDeps = {
   getEditor: () => Editor | null | undefined;
@@ -51,6 +52,7 @@ export type PagesDebugApi = {
   mountPrint: (debugMarkers: boolean) => Promise<void>;
   unmountPrint: () => void;
   setZoomLevel: (zoom: string) => void;
+  stageCheck: () => Promise<StageCheckResult | null>;
 };
 
 declare global {
@@ -302,6 +304,7 @@ export const installPagesDebug = (deps: PagesDebugDeps) => {
       cleanup = null;
     },
     setZoomLevel: deps.setZoomLevel,
+    stageCheck: () => runStageCheck(deps),
   };
   window.__ddocPages = api;
   return api;
