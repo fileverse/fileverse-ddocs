@@ -159,6 +159,11 @@ function describeResult(r) {
     const lines = v.mutations.slice(0, 3).join(' | ');
     out.push(`visible: ${flags.join(' ')}${lines ? ` [${lines}]` : ''}`);
   }
+  if (!r.live.ok) {
+    const changed = ['rect', 'scroll', 'placement'].filter((k) => !r.live[k]);
+    out.push(`live: ${changed.join(' ')}`);
+  }
+  if (!r.yjsUnchanged) out.push('yjs written');
   if (!out.length) out.push('ok false');
   return out;
 }

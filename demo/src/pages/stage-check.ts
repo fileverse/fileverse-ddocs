@@ -1,5 +1,6 @@
 import type { Node as ProseMirrorNode } from '@tiptap/pm/model';
 import type { EditorView } from '@tiptap/pm/view';
+import * as Y from 'yjs';
 import {
   mountExportStage,
   type ExportStage,
@@ -31,8 +32,15 @@ export type StageCheckResult = {
     stage: number;
   };
   visible: VisibleChangeReport;
+  // Live box, scroll and page starts: unchanged from before the mount.
+  live: { ok: boolean; rect: boolean; scroll: boolean; placement: boolean };
+  yjsUnchanged: boolean;
   mountMs: number;
 };
+
+// Teardown effects land late: the outline at rAF + 100 ms, Pagination's
+// debounce at 300 ms, scroll events on the next frame.
+const LATE_EFFECTS_MS = 500;
 
 export function comparePlacements(
   live: { pageStarts: PageStartLike[] },
@@ -70,6 +78,48 @@ const typeOf = (node: ProseMirrorNode) =>
   node.type.name === 'dBlock'
     ? (node.firstChild?.type.name ?? 'dBlock')
     : node.type.name;
+
+type LiveReading = { rect: number[]; scroll: number[]; placement: string };
+
+const readLive = (
+  dom: HTMLElement,
+  scroller: HTMLElement | null,
+  placement: { pageStarts: PageStartLike[] } | null,
+): LiveReading => {
+  const r = dom.getBoundingClientRect();
+  return {
+    rect: [r.x, r.y, r.width, r.height],
+    scroll: [scroller?.scrollHeight ?? 0, scroller?.scrollTop ?? 0],
+    placement:
+      placement?.pageStarts.map((s) => `${s.pos}:${s.kind}`).join(',') ?? '',
+  };
+};
+
+const near = (a: number[], b: number[]) =>
+  a.every((value, i) => Math.abs(value - b[i]) <= 0.5);
+
+const compareLive = (
+  before: LiveReading,
+  after: LiveReading,
+): StageCheckResult['live'] => {
+  const rect = near(before.rect, after.rect);
+  const scroll = near(before.scroll, after.scroll);
+  const placement = before.placement === after.placement;
+  return { ok: rect && scroll && placement, rect, scroll, placement };
+};
+
+const sameBytes = (a: Uint8Array | null, b: Uint8Array | null) =>
+  a === b ||
+  (!!a && !!b && a.length === b.length && a.every((byte, i) => byte === b[i]));
+
+const nextFrame = () =>
+  new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+
+async function waitForLateEffects() {
+  await nextFrame();
+  await nextFrame();
+  await new Promise((resolve) => setTimeout(resolve, LATE_EFFECTS_MS));
+}
 
 const heightAt = (view: EditorView, pos: number) => {
   const dom = view.nodeDOM(pos);
@@ -124,18 +174,24 @@ export async function runStageCheck(
     return null;
   }
 
-  const recorder = recordVisibleChanges({
-    scroller: getEditorScrollContainer({ targetElement: editor.view.dom }),
-  });
+  const scroller = getEditorScrollContainer({ targetElement: editor.view.dom });
+  const recorder = recordVisibleChanges({ scroller });
+  const ydoc = deps.getYdoc?.() ?? null;
+  const vectorBefore = ydoc ? Y.encodeStateVector(ydoc) : null;
+  let liveBefore: LiveReading | null = null;
   let stage: ExportStage | undefined;
   let visible: VisibleChangeReport;
-  let checked: Omit<StageCheckResult, 'visible' | 'ok'> | null = null;
+  let checked: Omit<
+    StageCheckResult,
+    'visible' | 'ok' | 'live' | 'yjsUnchanged'
+  > | null = null;
   let placementsMatch = false;
   try {
     const live = pagination.flush();
     if (live) {
+      liveBefore = readLive(editor.view.dom, scroller, live);
       const schemaVersion =
-        deps.getYdoc?.()?.getMap('ddocMeta').get('schemaVersion') === 2 ? 2 : 1;
+        ydoc?.getMap('ddocMeta').get('schemaVersion') === 2 ? 2 : 1;
       const liveDoc = editor.state.doc;
       const started = performance.now();
       stage = await mountExportStage({
@@ -173,10 +229,25 @@ export async function runStageCheck(
   } finally {
     try {
       stage?.destroy();
+      if (stage) await waitForLateEffects();
     } finally {
       visible = recorder.stop();
     }
   }
-  if (!checked) return null;
-  return { ...checked, ok: placementsMatch && visible.ok, visible };
+  if (!checked || !liveBefore) return null;
+  const live = compareLive(
+    liveBefore,
+    readLive(editor.view.dom, scroller, pagination.flush()),
+  );
+  const yjsUnchanged = sameBytes(
+    vectorBefore,
+    ydoc ? Y.encodeStateVector(ydoc) : null,
+  );
+  const ok =
+    placementsMatch &&
+    checked.firstHeightDiff === null &&
+    visible.ok &&
+    live.ok &&
+    yjsUnchanged;
+  return { ...checked, ok, visible, live, yjsUnchanged };
 }

@@ -26,6 +26,9 @@ const visibleChanges = (v: StageCheckResult['visible']) =>
     .filter(Boolean)
     .join(', ');
 
+const liveChanges = (l: StageCheckResult['live']) =>
+  (['rect', 'scroll', 'placement'] as const).filter((k) => !l[k]).join(' ');
+
 const describeStageCheck = (r: StageCheckResult | null) => {
   if (!r) return 'stage check needs a Pages doc';
   const visible = r.visible.ok
@@ -45,6 +48,8 @@ const describeStageCheck = (r: StageCheckResult | null) => {
     parts.push(`doc size live ${r.docSize.live} / stage ${r.docSize.stage}`);
   }
   if (!r.visible.ok) parts.push(visible);
+  if (!r.live.ok) parts.push(`live: ${liveChanges(r.live)}`);
+  if (!r.yjsUnchanged) parts.push('yjs written');
   const h = r.firstHeightDiff;
   const height = h
     ? ` (first height diff: ${h.type} #${h.index} ${h.live} → ${h.stage})`

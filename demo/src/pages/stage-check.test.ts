@@ -22,6 +22,13 @@ vi.mock(
   },
 );
 
+const actualMount = async () =>
+  (
+    await vi.importActual<
+      typeof import('../../../package/export-stage/export-stage')
+    >('../../../package/export-stage/export-stage')
+  ).mountExportStage;
+
 describe('comparePlacements', () => {
   it('passes equal placements', () => {
     const p = {
@@ -83,8 +90,24 @@ describe.each([1, 2] as const)('runStageCheck, schema v%i', (schemaVersion) => {
     getYdoc: () => ydoc,
   };
 
+  // The check waits out late effects after teardown; fake time skips that wait.
+  const check = async () => {
+    let done = false;
+    const result = runStageCheck(deps).finally(() => (done = true));
+    while (!done) await vi.advanceTimersByTimeAsync(50);
+    return result;
+  };
+
   beforeEach(() => {
     stubLayout();
+    vi.useFakeTimers({
+      toFake: [
+        'setTimeout',
+        'clearTimeout',
+        'requestAnimationFrame',
+        'cancelAnimationFrame',
+      ],
+    });
     styling = pages;
     ydoc = new Y.Doc();
     // No marker means v1.
@@ -113,22 +136,26 @@ describe.each([1, 2] as const)('runStageCheck, schema v%i', (schemaVersion) => {
   afterEach(() => {
     editor.destroy();
     host.remove();
+    vi.useRealTimers();
     vi.unstubAllGlobals();
     vi.restoreAllMocks();
   });
 
   it('returns null for a Pageless doc', async () => {
     styling = { pageSetup: { mode: 'pageless', paper: 'a4' } };
-    expect(await runStageCheck(deps)).toBeNull();
+    expect(await check()).toBeNull();
   });
 
   it('matches the live layout and leaves nothing behind', async () => {
-    const result = await runStageCheck(deps);
+    const result = await check();
     expect(result).toMatchObject({
       ok: true,
       pages: { live: 1, stage: 1 },
       firstMismatch: null,
+      firstHeightDiff: null,
       visible: { ok: true },
+      live: { ok: true, rect: true, scroll: true, placement: true },
+      yjsUnchanged: true,
     });
     expect(result!.docSize.stage).toBe(result!.docSize.live);
     expect(vi.mocked(mountExportStage)).toHaveBeenCalledWith(
@@ -138,7 +165,7 @@ describe.each([1, 2] as const)('runStageCheck, schema v%i', (schemaVersion) => {
   });
 
   it('passes the schema version and the live doc to the stage', async () => {
-    await runStageCheck(deps);
+    await check();
     expect(vi.mocked(mountExportStage)).toHaveBeenCalledWith(
       expect.objectContaining({ schemaVersion, content: editor.getJSON() }),
     );
@@ -156,12 +183,53 @@ describe.each([1, 2] as const)('runStageCheck, schema v%i', (schemaVersion) => {
         return new DOMRect(0, 0, 100, tall ? 30 : 10);
       },
     );
-    const result = await runStageCheck(deps);
+    const result = await check();
     expect(result?.firstHeightDiff).toEqual({
       index: 1,
       type: 'paragraph',
       live: 10,
       stage: 30,
+    });
+    expect(result).toMatchObject({
+      ok: false,
+      firstMismatch: null,
+      visible: { ok: true },
+      live: { ok: true },
+      yjsUnchanged: true,
+    });
+  });
+
+  it('fails when Yjs is written after the stage is torn down', async () => {
+    const mount = await actualMount();
+    vi.mocked(mountExportStage).mockImplementationOnce(async (options) => {
+      const stage = await mount(options);
+      // Fires after destroy(), inside the wait before the recorder stops.
+      setTimeout(() => ydoc.getMap('stageCheckTest').set('written', true), 50);
+      return stage;
+    });
+    const result = await check();
+    expect(result).toMatchObject({ ok: false, yjsUnchanged: false });
+  });
+
+  it('fails when the live editor box changes during the check', async () => {
+    const mount = await actualMount();
+    let mounted = false;
+    vi.mocked(mountExportStage).mockImplementationOnce(async (options) => {
+      const stage = await mount(options);
+      mounted = true;
+      return stage;
+    });
+    const original = HTMLElement.prototype.getBoundingClientRect;
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(
+      function (this: HTMLElement) {
+        if (this !== editor.view.dom) return original.call(this);
+        return new DOMRect(0, 0, 600, mounted ? 120 : 100);
+      },
+    );
+    const result = await check();
+    expect(result).toMatchObject({
+      ok: false,
+      live: { ok: false, rect: false, scroll: true, placement: true },
     });
   });
 
