@@ -1121,14 +1121,16 @@
 }
 
 @container ddoc-editor (max-width: 1025px) {
-  .node-iframe iframe {
+  /* Pages layout must not follow the editor width. */
+  .node-iframe:where(:not([data-page-mode='pages'] *)) iframe {
     width: 100%;
     aspect-ratio: 16/9;
     height: auto;
   }
 }
 @media (max-width: 1025px) {
-  .node-iframe iframe:where(:not(.ddoc-editor-cq *)) {
+  .node-iframe:where(:not([data-page-mode='pages'] *))
+    iframe:where(:not(.ddoc-editor-cq *)) {
     width: 100%;
     aspect-ratio: 16/9;
     height: auto;
