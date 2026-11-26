@@ -1,0 +1,134 @@
+import { Extension, type AnyExtension } from '@tiptap/core';
+import { getHeadlessExtensions } from '../hooks/use-headless-editor';
+import { Pagination } from '../extensions/pagination';
+import { makeEditor } from '../utils/make-editor';
+import { mountExportStage, type ExportStageOptions } from './export-stage';
+import { STAGE_HOST_ATTR } from './stage-host';
+import { ExportStageError } from './stage-ready';
+import { stubLayout } from './test-layout';
+
+const exts = (): AnyExtension[] => [
+  ...getHeadlessExtensions().filter(
+    (e) => !e.name.toLowerCase().startsWith('collaboration'),
+  ),
+  Pagination,
+];
+
+const doc = (html: string) => {
+  const editor = makeEditor(html);
+  const json = editor.getJSON();
+  editor.destroy();
+  return json;
+};
+
+const mount = (
+  html = '<p>Hello</p>',
+  extra: Partial<ExportStageOptions> = {},
+) =>
+  mountExportStage({
+    extensions: exts(),
+    content: doc(html),
+    schemaVersion: 1,
+    ...extra,
+  });
+
+describe('mountExportStage', () => {
+  beforeEach(stubLayout);
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    document
+      .querySelectorAll(`[${STAGE_HOST_ATTR}]`)
+      .forEach((host) => host.remove());
+  });
+
+  it('mounts an inert, editable editor under a hidden host', async () => {
+    const stage = await mount();
+    expect(stage.host.parentElement).toBe(document.body);
+    const pm = stage.host.querySelector('.ProseMirror') as HTMLElement;
+    expect(pm.classList.contains('main-doc-editor')).toBe(true);
+    expect(pm.getAttribute('data-schema-version')).toBe('1');
+    expect(stage.editor.isEditable).toBe(true);
+    expect(stage.placement.pageStarts.length).toBeGreaterThanOrEqual(1);
+    stage.destroy();
+  });
+
+  it('runs a Pageless doc as Pages on A4', async () => {
+    const stage = await mount('<p>x</p>', {
+      documentStyling: { pageSetup: { mode: 'pageless', paper: 'letter' } },
+    });
+    expect(stage.editor.storage.pagination.pageSetup).toEqual({
+      mode: 'pages',
+      paper: 'a4',
+    });
+    expect(stage.pageSetup).toEqual({ mode: 'pages', paper: 'a4' });
+    stage.destroy();
+  });
+
+  it('gives an empty doc exactly one page', async () => {
+    const stage = await mount('<p></p>');
+    expect(stage.placement.pageStarts).toHaveLength(1);
+    stage.destroy();
+  });
+
+  it('renders a page break without a context error', async () => {
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const stage = await mount(
+      '<p>a</p><div data-type="page-break" data-page-break="true"></div><p>b</p>',
+    );
+    expect(errors.mock.calls.flat().join(' ')).not.toContain(
+      'must be used within',
+    );
+    expect(stage.placement.pageStarts.length).toBe(2);
+    stage.destroy();
+    errors.mockRestore();
+  });
+
+  it('destroy() removes the host and destroys the editor, twice safely', async () => {
+    const stage = await mount();
+    stage.destroy();
+    stage.destroy();
+    expect(document.querySelector(`[${STAGE_HOST_ATTR}]`)).toBeNull();
+    expect(stage.editor.isDestroyed).toBe(true);
+  });
+
+  it('tears down and reports the stage when layout fails', async () => {
+    // onBeforeCreate runs synchronously in the constructor; onCreate does not.
+    const failing = Extension.create({
+      name: 'failLayout',
+      onBeforeCreate() {
+        this.editor.storage.pagination.failed = true;
+      },
+    });
+    const error = await mountExportStage({
+      extensions: [...exts(), failing],
+      content: doc('<p>x</p>'),
+      schemaVersion: 1,
+    }).catch((e) => e);
+    expect(error).toBeInstanceOf(ExportStageError);
+    expect(error.stage).toBe('layout');
+    expect(document.querySelector(`[${STAGE_HOST_ATTR}]`)).toBeNull();
+  });
+
+  it('wraps an unexpected throw as stage "stage-mount"', async () => {
+    // No extensions means no schema: `new Editor` throws synchronously.
+    const error = await mountExportStage({
+      extensions: [],
+      content: doc('<p>x</p>'),
+      schemaVersion: 1,
+    }).catch((e) => e);
+    expect(error).toBeInstanceOf(ExportStageError);
+    expect(error.stage).toBe('stage-mount');
+    expect(error.cause).toBeInstanceOf(Error);
+    expect(document.querySelector(`[${STAGE_HOST_ATTR}]`)).toBeNull();
+  });
+
+  it('keeps two stages independent', async () => {
+    const [a, b] = await Promise.all([mount('<p>a</p>'), mount('<p>b</p>')]);
+    expect(document.querySelectorAll(`[${STAGE_HOST_ATTR}]`)).toHaveLength(2);
+    a.destroy();
+    expect(b.host.isConnected).toBe(true);
+    expect(b.editor.getText()).toContain('b');
+    b.destroy();
+  });
+});
