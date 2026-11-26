@@ -1,6 +1,6 @@
 # Print and PDF rework (TEC-3160)
 
-Status: M0 (the export stage) is built on branch `TEC-3160-m0`, stacked on the Tiptap 3.34 upgrade (TEC-3019); nothing user-visible uses it yet. Its gate passes in Chrome and Firefox (336/336 each); Safari is not run (§6.5). M1 and M2 are not built. Scope (decision, 2026-11-26): every print and PDF path takes its layout from one shared off-screen layout, and the output stays the browser's print dialog. A PDF file without the dialog (TEC-3162) is deferred; what was learned about it is in Appendix A. Sub-tickets in scope: TEC-3076 (spacing matches the editor), TEC-2988 (appearance), TEC-3385 (non-white themes), TEC-3253 (blank lines only). Read `docs/PAGES_MODE.md` first: this builds on its layout engine and its print path.
+Status: M0 (the export stage) is built on branch `TEC-3160-m0`, stacked on the Tiptap 3.34 upgrade (TEC-3019); nothing user-visible uses it yet. Its gate passes in Chrome and Firefox (336/336 each) and in Safari by hand (§6.5). M1 and M2 are not built. Scope (decision, 2026-11-26): every print and PDF path takes its layout from one shared off-screen layout, and the output stays the browser's print dialog. A PDF file without the dialog (TEC-3162) is deferred; what was learned about it is in Appendix A. Sub-tickets in scope: TEC-3076 (spacing matches the editor), TEC-2988 (appearance), TEC-3385 (non-white themes), TEC-3253 (blank lines only). Read `docs/PAGES_MODE.md` first: this builds on its layout engine and its print path.
 
 Markers: **decision** = the user decided it, **my call** = the author's proposal the user can overrule, **to prove** = not yet shown to work, with the milestone that proves it.
 
@@ -105,6 +105,7 @@ A Tiptap editor mounted off screen and made inert, laid out exactly as Pages mod
 | All-tabs print: every other tab | The stage, one tab at a time. Each tab and each tab-title page starts a new page, as today. |
 | Headless hook (`useExportHeadlessEditorContent`, the folder view) | The stage. |
 
+- **Print shows the clean document** (decision, 2026-11-27): pending suggestions do not take space on paper. Their inline widgets take space on screen, so a tab with pending suggestions takes its layout from the stage even when Pages is active, and the first row of the table applies only to a tab without them. M1 also checks what the print HTML itself carries for a suggestion.
 - `rootStyle` is read from whichever editor supplied the layout.
 - A Pageless doc prints on A4 through the Pages print CSS (decision). It gains what Pages print has: 1 inch margins, the editor's fonts and spacing, and the page number at the bottom right (my call: no special case).
 - The Pageless print sheet (`CONTENT_STYLES`, `MAIN_DOCUMENT_PRINT_BASELINE`, section splitting) is no longer used by the editor's own paths. `handleContentPrint(html)` stays exported with its current behaviour for a consumer that passes raw HTML.
@@ -132,7 +133,7 @@ All additive.
 ### 5.7 Performance (targets to confirm in M0, my call)
 
 - Stage mount to settled: under 1.5 s for a 20-page text doc on a mid-range laptop.
-- The 50,000-word fixture (11) stages without a main-thread block over 200 ms beyond what one Pages pass costs today.
+- ~~The 50,000-word fixture (11) stages without a main-thread block over 200 ms beyond what one Pages pass costs today.~~ Dropped (decision, 2026-11-27): M0 measured one block of about 520 ms for that doc (§6.5), and it is accepted. In return the user must see in-progress feedback: M1 shows it and lets it paint before the stage mount starts, so the block never lands on an unchanged screen.
 - The live editor stays responsive while a stage is up.
 
 ## 6. Verification
@@ -176,7 +177,7 @@ A result holds for the Tiptap version it ran on; rerun the matrix when the base 
 | -- | -- |
 | Chrome (headless) | 336/336, no page error. One earlier run had 335/336: one case's demo page never became ready, before any stage was mounted; 120 reruns of that fixture passed. |
 | Firefox 160 | 336/336, run through same-origin iframes of the demo sized to the editor width, one batch per schema, theme and width. The window must stay visible, or its timers are throttled and cases time out. |
-| Safari | Not run (by hand). |
+| Safari | Checked by hand with the Pages panel's "Stage check" (2026-11-27): ok. The cases run were not recorded, so this is not the full matrix. |
 
 What the check found, and the fix for each:
 
@@ -199,7 +200,7 @@ Performance (headless Chrome, v2, A4, width 1280, three runs each), against §5.
 | Doc | Stage mount, median | Longest main-thread task | Target |
 | -- | -- | -- | -- |
 | Fixture 01, 15 pages | 160 ms | 53–61 ms | Under 1.5 s: met. |
-| Fixture 11, about 50,000 words, 179 pages | 624 ms | One task of about 520 ms | No block over 200 ms beyond a Pages pass: not met. The live editor's steady pass on this doc is about 15 ms, and its worst task while the page loads is 151 ms. Open for M1: yield during the mount, or accept it for a doc this size. |
+| Fixture 11, about 50,000 words, 179 pages | 624 ms | One task of about 520 ms | No block over 200 ms beyond a Pages pass: not met. The live editor's steady pass on this doc is about 15 ms, and its worst task while the page loads is 151 ms. Accepted (decision, 2026-11-27), with in-progress feedback shown first (§5.7). |
 
 ## 7. Milestones
 
@@ -229,7 +230,7 @@ Found in M0, to settle in M1:
 
 - **The stage's extensions must not be the live editor's.** Extensions taken from a live editor carry its callbacks (outline updates, error toasts, comment callbacks), and a stage calls them: a probe showed the live `onTocUpdate` firing from a stage, with an empty list when the stage held other content. In M0's check the stage holds the same tab, so nothing visible changes. M1 stages other tabs, so it must build the stage's set with inert callbacks and test that live ones never fire.
 - **Readiness is "quiet for 100 ms".** It waits for images in the host and for fonts that are loading. It does not know about a node view that takes its height after a fetch (secure images below, tweets, a lazily imported diagram), and in a hidden tab no new pass is scheduled, so it can return the last placement. M1: a readiness signal per async node view, and a forced pass per check.
-- **Pending suggestions.** Add and replace suggestions draw inline widgets that take space on screen, and they resolve through the Yjs sync state a stage does not have. A doc with pending suggestions can paginate differently live and staged. Which layout is the reference is a product decision; no fixture has suggestions.
+- **Pending suggestions.** Add and replace suggestions draw inline widgets that take space on screen, and they resolve through the Yjs sync state a stage does not have. A doc with pending suggestions can paginate differently live and staged. The stage is the reference (decision, §5.3): print shows the clean document. No fixture has suggestions, so M1 adds one.
 - **Secure images.** `SecureImageV2` shows a 500×300 skeleton with no `<img>` until its fetch resolves, so readiness can settle on the skeleton's height. M1 readiness must wait for that state. The demo has no encrypted images.
 - **Not built in M0, small:** no way to cancel a mount in progress; the `schemaVersion` option is not checked against the extensions' schema; Tiptap silently repairs content that does not fit the schema, so a stage could lay out a stripped doc; the check has not been run at a zoom other than 100%; a Pageless doc that stores landscape becomes A4 portrait.
 - **A stage with no editor mounted** (the folder view) is not clean under §6.3 today: Tiptap inserts and removes its base `<style>`, and the container-query probe runs once on `body`. Neither is visible, but the headless path has to account for them.
