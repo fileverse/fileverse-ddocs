@@ -102,7 +102,9 @@ export async function mountExportStage({
       fontFamily: documentStyling?.fontFamily,
     });
 
+    // Node views are first built at construction; build them under the host.
     const stageEditor = new Editor({
+      element: stageHost.host.appendChild(document.createElement('div')),
       extensions,
       content,
       editable: true,

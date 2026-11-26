@@ -165,6 +165,27 @@ describe('mountExportStage', () => {
     }
   });
 
+  it('adds nothing to body but the stage host, even with table rows', async () => {
+    const content = doc(
+      '<table><tr><td><p>a</p></td></tr><tr><td><p>b</p></td></tr></table>',
+    );
+    const added: Node[] = [];
+    const observer = new MutationObserver((records) =>
+      records.forEach((r) => added.push(...r.addedNodes)),
+    );
+    observer.observe(document.body, { childList: true });
+    const stage = await mountExportStage({
+      extensions: exts(),
+      content,
+      schemaVersion: 1,
+    });
+    expect(stage.host.querySelectorAll('tr')).toHaveLength(2);
+    stage.destroy();
+    added.push(...observer.takeRecords().flatMap((r) => [...r.addedNodes]));
+    observer.disconnect();
+    expect(added).toEqual([stage.host]);
+  });
+
   it('keeps two stages independent', async () => {
     const [a, b] = await Promise.all([mount('<p>a</p>'), mount('<p>b</p>')]);
     expect(document.querySelectorAll(`[${STAGE_HOST_ATTR}]`)).toHaveLength(2);

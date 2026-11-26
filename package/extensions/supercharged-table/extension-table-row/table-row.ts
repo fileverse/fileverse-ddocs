@@ -1,6 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { mergeAttributes, Node } from '@tiptap/core';
 import { NodeSelection } from '@tiptap/pm/state';
+import { STAGE_HOST_ATTR } from '../../../export-stage/stage-host';
 
 export interface TableRowOptions {
   HTMLAttributes: Record<string, any>;
@@ -190,7 +191,13 @@ export const TableRow = Node.create<TableRowOptions>({
 
       controlSection.append(deleteButton);
 
-      document.body.append(controlSection);
+      // An export stage's editor must add nothing outside its host.
+      const { element } = editor.options;
+      const controlParent =
+        (element instanceof Element &&
+          element.closest(`[${STAGE_HOST_ATTR}]`)) ||
+        document.body;
+      controlParent.append(controlSection);
 
       let rectBefore = '';
 
