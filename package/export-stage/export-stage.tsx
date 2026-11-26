@@ -6,10 +6,12 @@ import { Plugin, PluginKey } from '@tiptap/pm/state';
 import { Editor, EditorContent } from '@tiptap/react';
 import { EditorProvider } from '../context/editor-context';
 import { EditingProvider } from '../hooks/use-editing-context';
+import { EditorWidthContext } from '../hooks/use-editor-media-query';
 import { TAB_EDITOR_ATTRIBUTES } from '../hooks/use-tab-editor';
 import type { Placement } from '../extensions/pagination/place';
 import type { DocumentStyling } from '../types';
-import { createStageHost, type StageHost } from './stage-host';
+import type { EditorWidthStore } from '../utils/editor-width-store';
+import { createStageHost, STAGE_WIDTH, type StageHost } from './stage-host';
 import { resolveStagePageSetup, type StagePageSetup } from './stage-page-setup';
 import {
   ExportStageError,
@@ -134,16 +136,26 @@ export async function mountExportStage({
     });
     editor = stageEditor;
 
+    // Node views answer width queries from the stage, never from the window.
+    const stageWidth = width ?? STAGE_WIDTH;
+    const widthStore: EditorWidthStore = {
+      get: () => stageWidth,
+      set: () => {},
+      subscribe: () => () => {},
+    };
+
     const stageRoot = createRoot(stageHost.mountPoint);
     root = stageRoot;
     flushSync(() => {
       stageRoot.render(
         <StageErrorBoundary onError={onRenderError}>
-          <EditorProvider documentStyling={documentStyling} theme="light">
-            <EditingProvider isPreviewMode={false}>
-              <EditorContent editor={stageEditor} className="w-full h-auto" />
-            </EditingProvider>
-          </EditorProvider>
+          <EditorWidthContext.Provider value={widthStore}>
+            <EditorProvider documentStyling={documentStyling} theme="light">
+              <EditingProvider isPreviewMode={false}>
+                <EditorContent editor={stageEditor} className="w-full h-auto" />
+              </EditingProvider>
+            </EditorProvider>
+          </EditorWidthContext.Provider>
         </StageErrorBoundary>,
       );
     });

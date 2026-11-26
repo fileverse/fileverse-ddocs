@@ -165,6 +165,44 @@ describe('mountExportStage', () => {
     }
   });
 
+  it('gives node views the stage width, not a phone window width', async () => {
+    const phone = (query: string) => {
+      const m = /\((min|max)-width:\s*([\d.]+)px\)/.exec(query);
+      const px = Number(m?.[2]);
+      return !!m && (m[1] === 'max' ? px >= 400 : px <= 400);
+    };
+    const matchMedia = vi.spyOn(window, 'matchMedia').mockImplementation(
+      (query) =>
+        ({
+          matches: phone(query),
+          media: query,
+          onchange: null,
+          addListener: () => {},
+          removeListener: () => {},
+          addEventListener: () => {},
+          removeEventListener: () => {},
+          dispatchEvent: () => false,
+        }) as MediaQueryList,
+    );
+    // The code block's own React warnings (nested buttons, refs) are not ours.
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+    let stage: Awaited<ReturnType<typeof mount>> | undefined;
+    try {
+      // On a phone the code block wraps this line at 36 characters, so two rows.
+      stage = await mount(
+        `<pre data-word-wrap="true" data-line-numbers="true"><code>${'x'.repeat(60)}</code></pre>`,
+      );
+      const rows = stage.host.querySelectorAll(
+        '[data-code-body] .text-right > .leading-5',
+      );
+      expect(rows).toHaveLength(1);
+    } finally {
+      stage?.destroy();
+      matchMedia.mockRestore();
+      errors.mockRestore();
+    }
+  });
+
   it('adds nothing to body but the stage host, even with table rows', async () => {
     const content = doc(
       '<table><tr><td><p>a</p></td></tr><tr><td><p>b</p></td></tr></table>',
