@@ -1,3 +1,4 @@
+import { Component, type ReactNode } from 'react';
 import { flushSync } from 'react-dom';
 import { createRoot, type Root } from 'react-dom/client';
 import type { AnyExtension, JSONContent } from '@tiptap/core';
@@ -34,6 +35,27 @@ export type ExportStage = StagePageSetup & {
   destroy: () => void; // idempotent
 };
 
+// React unmounts a tree that throws without a boundary, which moves the
+// editor out of the host; this one reports the error so the mount fails.
+class StageErrorBoundary extends Component<
+  { onError: (error: unknown) => void; children: ReactNode },
+  { failed: boolean }
+> {
+  state = { failed: false };
+
+  static getDerivedStateFromError() {
+    return { failed: true };
+  }
+
+  componentDidCatch(error: unknown) {
+    this.props.onError(error);
+  }
+
+  render() {
+    return this.state.failed ? null : this.props.children;
+  }
+}
+
 export async function mountExportStage({
   extensions,
   content,
@@ -46,6 +68,16 @@ export async function mountExportStage({
   let editor: Editor | undefined;
   let root: Root | undefined;
   let destroyed = false;
+  let renderError: { error: unknown } | undefined;
+  let rejectRender: (error: unknown) => void = () => {};
+  const renderFailed = new Promise<never>((_, reject) => {
+    rejectRender = reject;
+  });
+  renderFailed.catch(() => {});
+  const onRenderError = (error: unknown) => {
+    renderError ??= { error };
+    rejectRender(error);
+  };
 
   // The React root unmounts before the editor is destroyed (Tiptap 3.34).
   const destroy = () => {
@@ -89,13 +121,16 @@ export async function mountExportStage({
     root = stageRoot;
     flushSync(() => {
       stageRoot.render(
-        <EditorProvider documentStyling={documentStyling} theme="light">
-          <EditingProvider isPreviewMode={false}>
-            <EditorContent editor={stageEditor} className="w-full h-auto" />
-          </EditingProvider>
-        </EditorProvider>,
+        <StageErrorBoundary onError={onRenderError}>
+          <EditorProvider documentStyling={documentStyling} theme="light">
+            <EditingProvider isPreviewMode={false}>
+              <EditorContent editor={stageEditor} className="w-full h-auto" />
+            </EditingProvider>
+          </EditorProvider>
+        </StageErrorBoundary>,
       );
     });
+    if (renderError) throw renderError.error;
 
     stageEditor.commands.setPagination({
       enabled: true,
@@ -105,10 +140,19 @@ export async function mountExportStage({
       zoom: 1,
     });
 
-    const placement = await waitForStageReady(stageEditor, stageHost.host, {
-      fontFamily: documentStyling?.fontFamily,
-      timeouts,
-    });
+    const placement = await Promise.race([
+      waitForStageReady(stageEditor, stageHost.host, {
+        fontFamily: documentStyling?.fontFamily,
+        timeouts,
+      }),
+      renderFailed,
+    ]);
+    if (!stageHost.host.contains(stageEditor.view.dom)) {
+      throw new ExportStageError(
+        'stage-mount',
+        'The stage editor is not mounted in its host',
+      );
+    }
 
     return {
       ...setup,

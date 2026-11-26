@@ -1,4 +1,5 @@
-import { Extension, type AnyExtension } from '@tiptap/core';
+import { Extension, Node, type AnyExtension } from '@tiptap/core';
+import { ReactNodeViewRenderer } from '@tiptap/react';
 import { getHeadlessExtensions } from '../hooks/use-headless-editor';
 import { Pagination } from '../extensions/pagination';
 import { makeEditor } from '../utils/make-editor';
@@ -121,6 +122,47 @@ describe('mountExportStage', () => {
     expect(error.stage).toBe('stage-mount');
     expect(error.cause).toBeInstanceOf(Error);
     expect(document.querySelector(`[${STAGE_HOST_ATTR}]`)).toBeNull();
+  });
+
+  it('fails the mount promptly when a node view throws on render', async () => {
+    const boom = new Error('boom');
+    const Exploding = Node.create({
+      name: 'exploding',
+      group: 'block',
+      atom: true,
+      renderHTML: () => ['div'],
+      addNodeView: () =>
+        ReactNodeViewRenderer(() => {
+          throw boom;
+        }),
+    });
+    const content = doc('<p>a</p>');
+    content.content!.push({
+      type: 'dBlock',
+      content: [{ type: 'exploding' }],
+    });
+    // React reports a caught render error on console.error and, in dev, as a
+    // window error event; vitest turns an unhandled one into a failed run.
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const onWindowError = (event: ErrorEvent) => event.preventDefault();
+    window.addEventListener('error', onWindowError);
+    try {
+      const started = performance.now();
+      const error = await mountExportStage({
+        extensions: [...exts(), Exploding],
+        content,
+        schemaVersion: 1,
+        timeouts: { layout: 30_000 },
+      }).catch((e) => e);
+      expect(performance.now() - started).toBeLessThan(1000);
+      expect(error).toBeInstanceOf(ExportStageError);
+      expect(error.stage).toBe('stage-mount');
+      expect(error.cause).toBe(boom);
+      expect(document.querySelector(`[${STAGE_HOST_ATTR}]`)).toBeNull();
+    } finally {
+      window.removeEventListener('error', onWindowError);
+      errors.mockRestore();
+    }
   });
 
   it('keeps two stages independent', async () => {
