@@ -70,7 +70,7 @@ describe('comparePlacements', () => {
   });
 });
 
-describe('runStageCheck', () => {
+describe.each([1, 2] as const)('runStageCheck, schema v%i', (schemaVersion) => {
   const pages: DocumentStyling = { pageSetup: { mode: 'pages', paper: 'a4' } };
   let host: HTMLDivElement;
   let editor: Editor;
@@ -87,12 +87,13 @@ describe('runStageCheck', () => {
     stubLayout();
     styling = pages;
     ydoc = new Y.Doc();
-    ydoc.getMap('ddocMeta').set('schemaVersion', 2);
+    // No marker means v1.
+    if (schemaVersion === 2) ydoc.getMap('ddocMeta').set('schemaVersion', 2);
     host = document.body.appendChild(document.createElement('div'));
     editor = new Editor({
       element: host,
       extensions: [
-        ...getHeadlessExtensions({ ydoc, schemaVersion: 2 }),
+        ...getHeadlessExtensions({ ydoc, schemaVersion }),
         Pagination,
       ] as AnyExtension[],
       textDirection: 'auto',
@@ -121,19 +122,52 @@ describe('runStageCheck', () => {
     expect(await runStageCheck(deps)).toBeNull();
   });
 
-  it('matches the live layout and leaves nothing behind', async () => {
-    const result = await runStageCheck(deps);
-    expect(result).toMatchObject({
-      ok: true,
-      pages: { live: 1, stage: 1 },
-      firstMismatch: null,
-      visible: { ok: true },
-    });
-    expect(result!.docSize.stage).toBe(result!.docSize.live);
+  // v1 is out until TrailingNode's init is fixed: it is always true for a
+  // dBlock doc, so a stage built from content gains an empty trailing block.
+  it.skipIf(schemaVersion === 1)(
+    'matches the live layout and leaves nothing behind',
+    async () => {
+      const result = await runStageCheck(deps);
+      expect(result).toMatchObject({
+        ok: true,
+        pages: { live: 1, stage: 1 },
+        firstMismatch: null,
+        visible: { ok: true },
+      });
+      expect(result!.docSize.stage).toBe(result!.docSize.live);
+      expect(vi.mocked(mountExportStage)).toHaveBeenCalledWith(
+        expect.objectContaining({ schemaVersion }),
+      );
+      expect(document.querySelector(`[${STAGE_HOST_ATTR}]`)).toBeNull();
+    },
+  );
+
+  it('passes the schema version and the live doc to the stage', async () => {
+    await runStageCheck(deps);
     expect(vi.mocked(mountExportStage)).toHaveBeenCalledWith(
-      expect.objectContaining({ schemaVersion: 2 }),
+      expect.objectContaining({ schemaVersion, content: editor.getJSON() }),
     );
-    expect(document.querySelector(`[${STAGE_HOST_ATTR}]`)).toBeNull();
+  });
+
+  it('names the first top-level node whose height differs', async () => {
+    // Every block is 10px tall, except the stage's "Hello" block at 30px.
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(
+      function (this: HTMLElement) {
+        const text = this.textContent ?? '';
+        const tall =
+          !!this.closest(`[${STAGE_HOST_ATTR}]`) &&
+          text.includes('Hello') &&
+          !text.includes('Title');
+        return new DOMRect(0, 0, 100, tall ? 30 : 10);
+      },
+    );
+    const result = await runStageCheck(deps);
+    expect(result?.firstHeightDiff).toEqual({
+      index: 1,
+      type: 'paragraph',
+      live: 10,
+      stage: 30,
+    });
   });
 
   it('stops the recorder and rejects when the stage fails to mount', async () => {

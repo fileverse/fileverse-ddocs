@@ -1,5 +1,6 @@
 import type { AnyExtension } from '@tiptap/core';
 import { Editor } from '@tiptap/react';
+import StarterKit from '@tiptap/starter-kit';
 import { getHeadlessExtensions } from '../../../package/hooks/use-headless-editor';
 import { Pagination } from '../../../package/extensions/pagination';
 import {
@@ -9,6 +10,11 @@ import {
 import { STAGE_HOST_ATTR } from '../../../package/export-stage/stage-host';
 import { ExportStageError } from '../../../package/export-stage/stage-ready';
 import { stubLayout } from '../../../package/export-stage/test-layout';
+import {
+  recordVisibleChanges,
+  type VisibleChangeReport,
+} from '../../../package/export-stage/visible-change';
+import { canUseEditorContainerQueries } from '../../../package/utils/container-query-support';
 import { PAGES_FIXTURES } from '../fixtures/pages';
 
 const withoutCollaboration = (schemaVersion: 1 | 2): AnyExtension[] =>
@@ -52,10 +58,19 @@ describe('the stage mounts every Pages fixture', () => {
   let stage: ExportStage | undefined;
   let errors: ReturnType<typeof vi.spyOn>;
   let imagesComplete: ReturnType<typeof vi.spyOn>;
+  let live: Editor;
   // React reports a caught render error as a window error event too.
   const onWindowError = (event: ErrorEvent) => event.preventDefault();
 
-  beforeEach(() => {
+  // What the product has already done before any stage mounts: a live editor
+  // holds Tiptap's <style>, and the container-query probe has run.
+  beforeEach(async () => {
+    live = new Editor({
+      element: document.body.appendChild(document.createElement('div')),
+      extensions: [StarterKit],
+    });
+    canUseEditorContainerQueries();
+    await new Promise((resolve) => setTimeout(resolve, 0));
     stubLayout();
     // jsdom never loads an image, so the stage would wait out its timeout.
     imagesComplete = vi
@@ -68,6 +83,9 @@ describe('the stage mounts every Pages fixture', () => {
   afterEach(() => {
     stage?.destroy();
     stage = undefined;
+    const liveElement = live.options.element as HTMLElement;
+    live.destroy();
+    liveElement.remove();
     window.removeEventListener('error', onWindowError);
     errors.mockRestore();
     imagesComplete.mockRestore();
@@ -80,11 +98,20 @@ describe('the stage mounts every Pages fixture', () => {
   it.each(rows)(
     'fixture $id ($title), schema v$schemaVersion',
     async ({ html, schemaVersion }) => {
-      const result = await mountExportStage({
-        extensions: [...withoutCollaboration(schemaVersion), Pagination],
-        content: toJSON(html, schemaVersion),
-        schemaVersion,
-      }).catch((error: unknown) => error);
+      const content = toJSON(html, schemaVersion);
+      const recorder = recordVisibleChanges();
+      let result: unknown;
+      let visible: VisibleChangeReport;
+      try {
+        result = await mountExportStage({
+          extensions: [...withoutCollaboration(schemaVersion), Pagination],
+          content,
+          schemaVersion,
+        }).catch((error: unknown) => error);
+        if (!(result instanceof Error)) (result as ExportStage).destroy();
+      } finally {
+        visible = recorder.stop();
+      }
       expect(result, describeError(result)).not.toBeInstanceOf(Error);
       stage = result as ExportStage;
 
@@ -96,6 +123,10 @@ describe('the stage mounts every Pages fixture', () => {
         expect(logged, logged).not.toContain(text);
       }
       expect(stage.placement.pageStarts.length).toBeGreaterThanOrEqual(1);
+      expect(visible, JSON.stringify(visible)).toMatchObject({
+        ok: true,
+        mutations: [],
+      });
     },
     30_000,
   );
