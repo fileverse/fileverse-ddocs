@@ -52,9 +52,9 @@ const describeStageCheck = (r: StageCheckResult | null) => {
   if (!r.yjsUnchanged) parts.push('yjs written');
   const h = r.firstHeightDiff;
   const height = h
-    ? ` (first height diff: ${h.type} #${h.index} ${h.live} → ${h.stage})`
+    ? `(first height diff: ${h.type} #${h.index} ${h.live} → ${h.stage})`
     : '';
-  return `FAIL ${parts.join(' · ')}${height}`;
+  return `FAIL ${[parts.join(' · '), height].filter(Boolean).join(' ')}`;
 };
 
 // Pages M0 harness (docs/PAGES_MODE.md §6.1).

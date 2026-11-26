@@ -9,6 +9,8 @@ import {
   recordVisibleChanges,
   type VisibleChangeReport,
 } from '../../../package/export-stage/visible-change';
+import { SPACER_CLASS } from '../../../package/extensions/pagination/collect-leaves';
+import { SPACER_HEADER_CLASS } from '../../../package/extensions/pagination/spacers';
 import { getEditorScrollContainer } from '../../../package/utils/get-editor-scroll-container';
 import { extensionsWithoutCollaboration } from '../../../package/utils/helpers';
 import { getZoomScale } from '../../../package/utils/zoom';
@@ -121,9 +123,18 @@ async function waitForLateEffects() {
   await new Promise((resolve) => setTimeout(resolve, LATE_EFFECTS_MS));
 }
 
-const heightAt = (view: EditorView, pos: number) => {
+// In-text spacers and table spacer rows; a repeated header clone is content.
+const SPACERS = `.${SPACER_CLASS}:not(.${SPACER_HEADER_CLASS})`;
+
+// The engine's spacers are judged by the page starts, so compare content only.
+const contentHeightAt = (view: EditorView, pos: number, scale: number) => {
   const dom = view.nodeDOM(pos);
-  return dom instanceof HTMLElement ? dom.getBoundingClientRect().height : null;
+  if (!(dom instanceof HTMLElement)) return null;
+  let height = dom.getBoundingClientRect().height;
+  dom.querySelectorAll(SPACERS).forEach((spacer) => {
+    height -= spacer.getBoundingClientRect().height;
+  });
+  return height / scale;
 };
 
 function findHeightDiff(
@@ -137,17 +148,17 @@ function findHeightDiff(
   let livePos = 0;
   let stagePos = 0;
   for (let index = 0; index < count; index += 1) {
-    const liveHeight = heightAt(live, livePos);
-    const stageHeight = heightAt(stage, stagePos);
+    const liveHeight = contentHeightAt(live, livePos, scale);
+    const stageHeight = contentHeightAt(stage, stagePos, 1);
     if (
       liveHeight !== null &&
       stageHeight !== null &&
-      Math.abs(liveHeight / scale - stageHeight) > 0.5
+      Math.abs(liveHeight - stageHeight) > 0.5
     ) {
       return {
         index,
         type: typeOf(liveDoc.child(index)),
-        live: Math.round((liveHeight / scale) * 10) / 10,
+        live: Math.round(liveHeight * 10) / 10,
         stage: Math.round(stageHeight * 10) / 10,
       };
     }

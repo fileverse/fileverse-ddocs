@@ -4,7 +4,7 @@ import { SPACER_CLASS } from './collect-leaves';
 import type { Spacer } from './place';
 
 const SPACER_ROW_CLASS = 'ddoc-page-spacer-row';
-const SPACER_HEADER_CLASS = 'ddoc-page-spacer-header';
+export const SPACER_HEADER_CLASS = 'ddoc-page-spacer-header';
 
 // No pos: the key keeps the DOM node when only positions shift.
 export function spacerKey(s: Spacer): string {

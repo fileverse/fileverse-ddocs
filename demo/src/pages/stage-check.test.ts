@@ -1,8 +1,11 @@
-import type { AnyExtension } from '@tiptap/core';
+import { Extension, type AnyExtension } from '@tiptap/core';
+import { Plugin } from '@tiptap/pm/state';
+import { Decoration, DecorationSet } from '@tiptap/pm/view';
 import { Editor } from '@tiptap/react';
 import * as Y from 'yjs';
 import { getHeadlessExtensions } from '../../../package/hooks/use-headless-editor';
 import { Pagination } from '../../../package/extensions/pagination';
+import { SPACER_CLASS } from '../../../package/extensions/pagination/collect-leaves';
 import { mountExportStage } from '../../../package/export-stage/export-stage';
 import { STAGE_HOST_ATTR } from '../../../package/export-stage/stage-host';
 import { ExportStageError } from '../../../package/export-stage/stage-ready';
@@ -28,6 +31,27 @@ const actualMount = async () =>
       typeof import('../../../package/export-stage/export-stage')
     >('../../../package/export-stage/export-stage')
   ).mountExportStage;
+
+// An engine-style spacer widget inside the "Hello" paragraph.
+const spacerPlugin = () =>
+  new Plugin({
+    props: {
+      decorations(state) {
+        let at = -1;
+        state.doc.descendants((node, pos) => {
+          if (node.isText && node.text?.includes('Hello')) at = pos + 2;
+        });
+        const spacer = () => {
+          const el = document.createElement('div');
+          el.className = SPACER_CLASS;
+          return el;
+        };
+        return DecorationSet.create(state.doc, [
+          Decoration.widget(at, spacer, { side: -1, key: 'test-spacer' }),
+        ]);
+      },
+    },
+  });
 
 describe('comparePlacements', () => {
   it('passes equal placements', () => {
@@ -196,6 +220,59 @@ describe.each([1, 2] as const)('runStageCheck, schema v%i', (schemaVersion) => {
       visible: { ok: true },
       live: { ok: true },
       yjsUnchanged: true,
+    });
+  });
+
+  describe('with an engine spacer inside a block', () => {
+    // Live and stage spacers, and the whole "Hello" block, in px.
+    const withSpacer = async (heights: {
+      spacer: [number, number];
+      block: [number, number];
+    }) => {
+      const mount = await actualMount();
+      vi.mocked(mountExportStage).mockImplementationOnce((options) =>
+        mount({
+          ...options,
+          extensions: [
+            ...options.extensions,
+            Extension.create({
+              name: 'testSpacer',
+              addProseMirrorPlugins: () => [spacerPlugin()],
+            }),
+          ],
+        }),
+      );
+      editor.registerPlugin(spacerPlugin());
+      expect(editor.view.dom.querySelector(`.${SPACER_CLASS}`)).not.toBeNull();
+      vi.spyOn(
+        HTMLElement.prototype,
+        'getBoundingClientRect',
+      ).mockImplementation(function (this: HTMLElement) {
+        const side = this.closest(`[${STAGE_HOST_ATTR}]`) ? 1 : 0;
+        if (this.classList.contains(SPACER_CLASS)) {
+          return new DOMRect(0, 0, 100, heights.spacer[side]);
+        }
+        const text = this.textContent ?? '';
+        const hello = text.includes('Hello') && !text.includes('Title');
+        return new DOMRect(0, 0, 100, hello ? heights.block[side] : 10);
+      });
+      return check();
+    };
+
+    it('ignores a height difference that is only the spacer', async () => {
+      const result = await withSpacer({ spacer: [229, 228], block: [239, 238] });
+      expect(result).toMatchObject({ ok: true, firstHeightDiff: null });
+    });
+
+    it('still names a block whose content height differs', async () => {
+      const result = await withSpacer({ spacer: [229, 229], block: [239, 241] });
+      expect(result?.firstHeightDiff).toEqual({
+        index: 1,
+        type: 'paragraph',
+        live: 10,
+        stage: 12,
+      });
+      expect(result?.ok).toBe(false);
     });
   });
 
