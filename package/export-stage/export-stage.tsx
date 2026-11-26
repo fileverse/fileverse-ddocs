@@ -20,7 +20,10 @@ import {
 } from './stage-ready';
 
 export type ExportStageOptions = {
-  extensions: AnyExtension[]; // must include Pagination; must not include Collaboration
+  // Must include Pagination; must not include Collaboration. Extensions taken
+  // from a live editor carry its callbacks (outline updates, error toasts,
+  // comment callbacks), and a stage will call them.
+  extensions: AnyExtension[];
   content: JSONContent;
   schemaVersion: 1 | 2;
   documentStyling?: Pick<
@@ -191,7 +194,11 @@ export async function mountExportStage({
       destroy,
     };
   } catch (error) {
-    destroy();
+    try {
+      destroy();
+    } catch {
+      // The mount's own failure is the one to report.
+    }
     if (error instanceof ExportStageError) throw error;
     throw new ExportStageError(
       'stage-mount',

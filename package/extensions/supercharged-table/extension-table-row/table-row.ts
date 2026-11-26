@@ -1,7 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { mergeAttributes, Node } from '@tiptap/core';
 import { NodeSelection } from '@tiptap/pm/state';
-import { STAGE_HOST_ATTR } from '../../../export-stage/stage-host';
+import { STAGE_HOST_ATTR } from '../../../export-stage/stage-host-attr';
 
 export interface TableRowOptions {
   HTMLAttributes: Record<string, any>;

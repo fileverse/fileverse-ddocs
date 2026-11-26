@@ -3,10 +3,11 @@ import {
   PageGrid,
 } from '../extensions/pagination/page-grid';
 import { canUseEditorContainerQueries } from '../utils/container-query-support';
+import { STAGE_HOST_ATTR } from './stage-host-attr';
 import type { StagePageSetup } from './stage-page-setup';
 
+export { STAGE_HOST_ATTR };
 export const STAGE_WIDTH = 1280;
-export const STAGE_HOST_ATTR = 'data-ddoc-export-stage';
 
 export type StageHost = {
   host: HTMLDivElement;

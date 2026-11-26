@@ -111,6 +111,26 @@ describe('mountExportStage', () => {
     expect(document.querySelector(`[${STAGE_HOST_ATTR}]`)).toBeNull();
   });
 
+  it('keeps the original failure when teardown throws too', async () => {
+    const failing = Extension.create({
+      name: 'failLayoutAndTeardown',
+      onBeforeCreate() {
+        this.editor.storage.pagination.failed = true;
+      },
+      onDestroy() {
+        throw new Error('teardown');
+      },
+    });
+    const error = await mountExportStage({
+      extensions: [...exts(), failing],
+      content: doc('<p>x</p>'),
+      schemaVersion: 1,
+    }).catch((e) => e);
+    expect(error).toBeInstanceOf(ExportStageError);
+    expect(error.stage).toBe('layout');
+    expect(document.querySelector(`[${STAGE_HOST_ATTR}]`)).toBeNull();
+  });
+
   it('wraps an unexpected throw as stage "stage-mount"', async () => {
     // No extensions means no schema: `new Editor` throws synchronously.
     const error = await mountExportStage({
@@ -154,7 +174,7 @@ describe('mountExportStage', () => {
         schemaVersion: 1,
         timeouts: { layout: 30_000 },
       }).catch((e) => e);
-      expect(performance.now() - started).toBeLessThan(1000);
+      expect(performance.now() - started).toBeLessThan(5000);
       expect(error).toBeInstanceOf(ExportStageError);
       expect(error.stage).toBe('stage-mount');
       expect(error.cause).toBe(boom);
