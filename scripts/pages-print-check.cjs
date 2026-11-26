@@ -710,7 +710,11 @@ async function main() {
   process.exit(failed.length || extraFailed ? 1 : 0);
 }
 
-main().catch((e) => {
-  console.error(e);
-  process.exit(1);
-});
+if (require.main === module) {
+  main().catch((e) => {
+    console.error(e);
+    process.exit(1);
+  });
+}
+
+module.exports = { openChrome, open, waitReady };
