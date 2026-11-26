@@ -94,7 +94,7 @@ describe('recordVisibleChanges', () => {
       expect(report.mutations).toContain(
         'attributes body.ddoc-print-host class',
       );
-      expect(report.mutations).toContain('childList body.ddoc-print-host');
+      expect(report.mutations).toContain('childList body.ddoc-print-host +div');
       expect(report.mutations).toContain('attributes div data-x');
     } finally {
       recorder.stop();
@@ -112,10 +112,32 @@ describe('recordVisibleChanges', () => {
       await new Promise((r) => setTimeout(r, 0));
       const report = recorder.stop();
       expect(report.ok).toBe(false);
-      expect(report.mutations).toContain('childList body');
+      expect(report.mutations).toContain('childList body -div');
     } finally {
       recorder.stop();
       el.remove();
+    }
+  });
+
+  it('names the first added, or else removed, node of a childList change', async () => {
+    const recorder = recordVisibleChanges();
+    const section = document.createElement('section');
+    section.className = 'hidden';
+    const text = document.createTextNode('x');
+    try {
+      document.body.append(section);
+      document.body.append(text);
+      section.remove();
+      await new Promise((r) => setTimeout(r, 0));
+      expect(recorder.stop().mutations).toEqual([
+        'childList body +section.hidden',
+        'childList body +#text',
+        'childList body -section.hidden',
+      ]);
+    } finally {
+      recorder.stop();
+      section.remove();
+      text.remove();
     }
   });
 

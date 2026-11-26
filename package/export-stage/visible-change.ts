@@ -16,12 +16,25 @@ const LISTEN = { capture: true, passive: true } as const;
 const asElement = (node: Node): Element | null =>
   node instanceof Element ? node : node.parentElement;
 
-const describeRecord = (record: MutationRecord) => {
-  const element = asElement(record.target);
+const describeElement = (element: Element | null) => {
   const tag = element?.tagName.toLowerCase() ?? '#unknown';
   const firstClass = element?.classList[0];
-  const target = firstClass ? `${tag}.${firstClass}` : tag;
-  return [record.type, target, record.attributeName].filter(Boolean).join(' ');
+  return firstClass ? `${tag}.${firstClass}` : tag;
+};
+
+const describeNode = (node: Node) =>
+  node instanceof Element ? describeElement(node) : node.nodeName;
+
+const describeRecord = (record: MutationRecord) => {
+  const target = describeElement(asElement(record.target));
+  const line = [record.type, target, record.attributeName]
+    .filter(Boolean)
+    .join(' ');
+  const [added] = record.addedNodes;
+  const [removed] = record.removedNodes;
+  if (added) return `${line} +${describeNode(added)}`;
+  if (removed) return `${line} -${describeNode(removed)}`;
+  return line;
 };
 
 const selectionOf = () => {
