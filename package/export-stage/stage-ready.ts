@@ -114,7 +114,13 @@ async function settledPlacement(
       throw new ExportStageError('layout', 'The page layout pass failed');
     }
     const key = placementKey(placement);
-    if (key === previous && pagination.isIdle() && !imagesPending()) {
+    // Layout can start loading faces that fonts.ready did not wait for.
+    if (
+      key === previous &&
+      pagination.isIdle() &&
+      !imagesPending() &&
+      document.fonts?.status !== 'loading'
+    ) {
       return placement;
     }
     previous = key;

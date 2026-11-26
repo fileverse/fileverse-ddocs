@@ -49,6 +49,7 @@ describe('waitForStageReady', () => {
     host.remove();
     vi.useRealTimers();
     vi.unstubAllGlobals();
+    delete (document as { fonts?: unknown }).fonts;
   });
 
   it('resolves with a one-page placement for plain text', async () => {
@@ -120,6 +121,22 @@ describe('waitForStageReady', () => {
     const error = await caught;
     expect(error).toBeInstanceOf(ExportStageError);
     expect(error.stage).toBe('timeout');
+  });
+  it('does not settle while fonts are still loading', async () => {
+    // A late layout can start loading another face after fonts.ready.
+    const fonts = { status: 'loading', ready: Promise.resolve() };
+    Object.defineProperty(document, 'fonts', {
+      configurable: true,
+      value: fonts,
+    });
+    const p = waitForStageReady(editor, host);
+    let resolved = false;
+    void p.then(() => (resolved = true));
+    await vi.advanceTimersByTimeAsync(300);
+    expect(resolved).toBe(false);
+    fonts.status = 'loaded';
+    await vi.advanceTimersByTimeAsync(300);
+    expect(resolved).toBe(true);
   });
   it('lists the base family and every marked family once', () => {
     editor.commands.setContent(
