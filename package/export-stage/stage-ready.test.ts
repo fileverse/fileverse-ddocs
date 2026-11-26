@@ -1,0 +1,101 @@
+import { Editor } from '@tiptap/react';
+import type { AnyExtension } from '@tiptap/core';
+import { getHeadlessExtensions } from '../hooks/use-headless-editor';
+import { Pagination } from '../extensions/pagination';
+import {
+  ExportStageError,
+  fontFamiliesIn,
+  waitForStageReady,
+} from './stage-ready';
+import { stubLayout } from './test-layout';
+
+describe('waitForStageReady', () => {
+  let editor: Editor;
+  let host: HTMLDivElement;
+
+  // jsdom treats an img without a src as complete and never fetches one with
+  // a src, so a src keeps it pending until a test fires load or error.
+  const pendingImage = () => {
+    const img = host.appendChild(document.createElement('img'));
+    img.src = 'https://example.test/a.png';
+    return img;
+  };
+
+  beforeEach(() => {
+    stubLayout();
+    vi.useFakeTimers();
+    host = document.body.appendChild(document.createElement('div'));
+    editor = new Editor({
+      element: host,
+      extensions: [
+        ...getHeadlessExtensions().filter(
+          (e) => !e.name.toLowerCase().startsWith('collaboration'),
+        ),
+        Pagination,
+      ] as AnyExtension[],
+      content: '<p>hello</p>',
+    });
+    editor.commands.setPagination({
+      enabled: true,
+      running: true,
+      pageSetup: { mode: 'pages', paper: 'a4' },
+      orientation: 'portrait',
+      zoom: 1,
+    });
+  });
+
+  afterEach(() => {
+    editor.destroy();
+    host.remove();
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+  it('resolves with a one-page placement for plain text', async () => {
+    const p = waitForStageReady(editor, host);
+    await vi.advanceTimersByTimeAsync(300);
+    expect((await p).pageStarts).toHaveLength(1);
+  });
+  it('settles when an image errors', async () => {
+    const img = pendingImage();
+    const p = waitForStageReady(editor, host);
+    img.dispatchEvent(new Event('error'));
+    await vi.advanceTimersByTimeAsync(300);
+    await expect(p).resolves.toBeTruthy();
+  });
+  it('rejects with stage "images" when an image never settles', async () => {
+    pendingImage();
+    const p = waitForStageReady(editor, host);
+    const caught = p.catch((e) => e);
+    await vi.advanceTimersByTimeAsync(8001);
+    const error = await caught;
+    expect(error).toBeInstanceOf(ExportStageError);
+    expect(error.stage).toBe('images');
+  });
+  it('rejects with stage "layout" when the pass has failed', async () => {
+    editor.storage.pagination.failed = true;
+    const error = await waitForStageReady(editor, host).catch((e) => e);
+    expect(error.stage).toBe('layout');
+  });
+  it('rejects with stage "timeout" when the placement keeps changing', async () => {
+    let n = 0;
+    editor.storage.pagination.flush = () =>
+      ({
+        pageStarts: [{ pos: (n += 1), kind: 'before' }],
+        breaks: [],
+        spacers: [],
+      }) as never;
+    const caught = waitForStageReady(editor, host).catch((e) => e);
+    await vi.advanceTimersByTimeAsync(5200);
+    expect((await caught).stage).toBe('timeout');
+  });
+  it('lists the base family and every marked family once', () => {
+    editor.commands.setContent(
+      '<p><span style="font-family: Poppins, sans-serif">a</span><span style="font-family: Poppins, sans-serif">b</span></p>',
+    );
+    expect(fontFamiliesIn(editor.state.doc, 'Inter, sans-serif')).toEqual([
+      'Inter, sans-serif',
+      'Poppins, sans-serif',
+    ]);
+  });
+});
