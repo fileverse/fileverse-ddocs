@@ -1,3 +1,4 @@
+import { PageGrid } from '../extensions/pagination/page-grid';
 import { createStageHost, STAGE_HOST_ATTR } from './stage-host';
 
 const a4 = {
@@ -42,6 +43,24 @@ describe('createStageHost', () => {
       orientation: 'landscape',
     });
     expect(mountPoint.style.width).toBe('1056px');
+  });
+  it('gives the root the page text height that caps Pages media', () => {
+    const textH = (host: HTMLElement) =>
+      (host.firstElementChild as HTMLElement).style.getPropertyValue(
+        '--ddoc-page-text-h',
+      );
+    const portrait = createStageHost(a4);
+    expect(textH(portrait.host)).toBe(
+      `${new PageGrid('a4', 'portrait').textHeight}px`,
+    );
+    expect(textH(portrait.host)).toBe('931px');
+    const landscape = createStageHost({
+      pageSetup: { mode: 'pages', paper: 'letter' },
+      orientation: 'landscape',
+    });
+    expect(textH(landscape.host)).toBe(
+      `${new PageGrid('letter', 'landscape').textHeight}px`,
+    );
   });
   it('remove() detaches the host and can be called twice', () => {
     const stage = createStageHost(a4);

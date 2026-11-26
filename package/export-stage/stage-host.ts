@@ -1,4 +1,7 @@
-import { getPagesBaseWidth } from '../extensions/pagination/page-grid';
+import {
+  getPagesBaseWidth,
+  PageGrid,
+} from '../extensions/pagination/page-grid';
 import { canUseEditorContainerQueries } from '../utils/container-query-support';
 import type { StagePageSetup } from './stage-page-setup';
 
@@ -31,6 +34,10 @@ export function createStageHost({
     : 'ddoc-editor-root';
   root.setAttribute('data-page-mode', 'pages');
   root.style.width = `${width}px`;
+  root.style.setProperty(
+    '--ddoc-page-text-h',
+    `${new PageGrid(pageSetup.paper, orientation).textHeight}px`,
+  );
 
   const mountPoint = document.createElement('div');
   mountPoint.style.width = `${getPagesBaseWidth(pageSetup, orientation)}px`;
