@@ -89,6 +89,38 @@ describe('waitForStageReady', () => {
     await vi.advanceTimersByTimeAsync(5200);
     expect((await caught).stage).toBe('timeout');
   });
+  it('waits for an image added after the call, before the fonts step ends', async () => {
+    const p = waitForStageReady(editor, host);
+    let resolved = false;
+    void p.then(() => (resolved = true));
+    const img = pendingImage();
+    await vi.advanceTimersByTimeAsync(300);
+    expect(resolved).toBe(false);
+    img.dispatchEvent(new Event('load'));
+    await vi.advanceTimersByTimeAsync(300);
+    expect(resolved).toBe(true);
+  });
+  it('waits in the settle loop for an image added after the images step', async () => {
+    const p = waitForStageReady(editor, host);
+    let resolved = false;
+    void p.then(() => (resolved = true));
+    await vi.advanceTimersByTimeAsync(50);
+    const img = pendingImage();
+    await vi.advanceTimersByTimeAsync(300);
+    expect(resolved).toBe(false);
+    img.dispatchEvent(new Event('load'));
+    await vi.advanceTimersByTimeAsync(300);
+    expect(resolved).toBe(true);
+  });
+  it('rejects with stage "timeout" when an image added in the settle loop never settles', async () => {
+    const caught = waitForStageReady(editor, host).catch((e) => e);
+    await vi.advanceTimersByTimeAsync(50);
+    pendingImage();
+    await vi.advanceTimersByTimeAsync(5000);
+    const error = await caught;
+    expect(error).toBeInstanceOf(ExportStageError);
+    expect(error.stage).toBe('timeout');
+  });
   it('lists the base family and every marked family once', () => {
     editor.commands.setContent(
       '<p><span style="font-family: Poppins, sans-serif">a</span><span style="font-family: Poppins, sans-serif">b</span></p>',

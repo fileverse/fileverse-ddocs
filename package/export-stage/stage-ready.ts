@@ -75,18 +75,27 @@ function sleep(ms: number, signal: AbortSignal): Promise<void> {
   });
 }
 
-function imagesSettled(host: HTMLElement, signal: AbortSignal) {
-  const pending = [...host.querySelectorAll('img')].filter((i) => !i.complete);
-  return Promise.all(
-    pending.map(
-      (img) =>
-        new Promise<void>((resolve) => {
-          const done = () => resolve();
-          img.addEventListener('load', done, { once: true, signal });
-          img.addEventListener('error', done, { once: true, signal });
-        }),
-    ),
-  );
+// Node views render images late, so images are found when asked, not at call
+// time; load and error do not bubble but reach the host in the capture phase.
+function watchImages(host: HTMLElement, signal: AbortSignal) {
+  const settled = new WeakSet<EventTarget>();
+  const listen = (handler: (event: Event) => void) => {
+    host.addEventListener('load', handler, { capture: true, signal });
+    host.addEventListener('error', handler, { capture: true, signal });
+  };
+  listen((event) => event.target && settled.add(event.target));
+  const pending = () =>
+    [...host.querySelectorAll('img')].some(
+      (img) => !img.complete && !settled.has(img),
+    );
+  const settle = () =>
+    new Promise<void>((resolve) => {
+      if (!pending()) return resolve();
+      listen(() => {
+        if (!pending()) resolve();
+      });
+    });
+  return { pending, settle };
 }
 
 const placementKey = (p: Placement) =>
@@ -94,6 +103,7 @@ const placementKey = (p: Placement) =>
 
 async function settledPlacement(
   editor: Editor,
+  imagesPending: () => boolean,
   signal: AbortSignal,
 ): Promise<Placement> {
   const pagination = editor.storage.pagination;
@@ -104,7 +114,9 @@ async function settledPlacement(
       throw new ExportStageError('layout', 'The page layout pass failed');
     }
     const key = placementKey(placement);
-    if (key === previous && pagination.isIdle()) return placement;
+    if (key === previous && pagination.isIdle() && !imagesPending()) {
+      return placement;
+    }
     previous = key;
     await sleep(SETTLE_INTERVAL_MS, signal);
   }
@@ -119,21 +131,20 @@ export async function waitForStageReady(
   const timeouts = { ...STAGE_TIMEOUTS, ...options.timeouts };
   const abort = new AbortController();
   try {
-    // Listen now, so an image that settles while fonts load is not missed.
-    const images = imagesSettled(host, abort.signal);
+    const images = watchImages(host, abort.signal);
     // ensureLoaded swallows a failed load: the screen falls back too.
     const fonts = Promise.all(
       fontFamiliesIn(editor.state.doc, options.fontFamily).map(ensureLoaded),
     ).then(() => document.fonts?.ready);
     await within(fonts, timeouts.fonts, 'fonts', 'Fonts did not load in time');
     await within(
-      images,
+      images.settle(),
       timeouts.images,
       'images',
       'Images did not load in time',
     );
     return await within(
-      settledPlacement(editor, abort.signal),
+      settledPlacement(editor, images.pending, abort.signal),
       timeouts.layout,
       'timeout',
       'The page layout did not settle in time',
