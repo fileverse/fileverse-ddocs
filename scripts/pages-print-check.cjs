@@ -259,6 +259,62 @@ async function setTheme(ev, theme) {
   }
 }
 
+// A stage always shows Mermaid as a diagram, the demo's live editor shows its
+// source until toggled: switch every live block through its own toggle, wait
+// for its SVG, then for the layout. Any block left unswitched throws.
+const PREVIEW_MERMAID_JS = `new Promise((resolve) => {
+  const outside = (el) =>
+    !el.closest('[data-ddoc-export-stage], .ddoc-print-host');
+  const editor = window.__ddoc.current.getEditor();
+  let expected = 0;
+  editor.state.doc.descendants((node) => {
+    if (node.type.name === 'codeBlock' && node.attrs.language === 'mermaid') {
+      expected += 1;
+    }
+  });
+  const blocks = () =>
+    [...editor.view.dom.querySelectorAll('pre[data-mermaid-view]')].filter(outside);
+  const found = blocks();
+  if (found.length !== expected) {
+    return resolve({ error: found.length + ' Mermaid views in the page, ' + expected + ' in the doc' });
+  }
+  for (const pre of found) {
+    if (pre.getAttribute('data-mermaid-view') === 'preview') continue;
+    const toggle = pre.querySelector('button[role="switch"][data-testid="toggle"]');
+    if (!toggle) return resolve({ error: 'a Mermaid block has no toggle' });
+    toggle.click();
+  }
+  const deadline = Date.now() + 15000;
+  const tick = () => {
+    const now = blocks();
+    const failed = now.find((pre) => pre.querySelector('.color-text-danger'));
+    if (failed) {
+      return resolve({ error: 'a Mermaid block failed to render: ' + failed.querySelector('.color-text-danger').textContent.slice(0, 120) });
+    }
+    const done = now.every(
+      (pre) =>
+        pre.getAttribute('data-mermaid-view') === 'preview' &&
+        pre.querySelector('svg[id^="mermaid-"]') &&
+        !pre.closest('[data-ddoc-pending]'),
+    );
+    if (done) return resolve({ switched: now.length });
+    if (Date.now() > deadline) {
+      const left = now.filter((pre) => pre.getAttribute('data-mermaid-view') !== 'preview').length;
+      return resolve({ error: left + ' of ' + now.length + ' Mermaid blocks not in preview after 15 s' });
+    }
+    setTimeout(tick, 100);
+  };
+  tick();
+})`;
+
+async function previewLiveMermaid(ev) {
+  const out = await ev(PREVIEW_MERMAID_JS);
+  if (!out || out.error) {
+    throw new Error(`live Mermaid preview: ${out ? out.error : 'no result'}`);
+  }
+  return out.switched;
+}
+
 let navigations = 0;
 async function open(chrome, base, c, extra = {}) {
   // One doc per schema: the schema is stamped when a doc is created.
@@ -790,6 +846,7 @@ async function stageCase(chrome, base, ctx, c) {
   const name = `${c.id}-${c.schema}-${c.paper}`;
   const problems = [];
   await open(chrome, base, c);
+  if (await previewLiveMermaid(chrome.ev)) await sleep(300);
   await waitSettled(chrome.ev);
   const breaks = await chrome.ev('window.__ddocPages.breaks()');
   const live = await printWith(chrome, ctx, ...LIVE, `${name}-live`);
@@ -858,6 +915,7 @@ async function customCssCase(chrome, base, ctx, c) {
   const name = `${c.id}-${c.schema}-${c.paper}-css`;
   const params = { customCSS: CUSTOM_CSS };
   await open(chrome, base, c, { params });
+  if (await previewLiveMermaid(chrome.ev)) await sleep(300);
   await waitSettled(chrome.ev);
   const live = await printWith(chrome, ctx, ...LIVE, `${name}-live`);
   const stage = await printWith(chrome, ctx, ...STAGE, `${name}-stage`);
@@ -1031,4 +1089,11 @@ if (require.main === module) {
   });
 }
 
-module.exports = { openChrome, open, waitReady, setTheme, THEMES };
+module.exports = {
+  openChrome,
+  open,
+  waitReady,
+  setTheme,
+  previewLiveMermaid,
+  THEMES,
+};

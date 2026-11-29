@@ -26,8 +26,10 @@ import {
 import { useResponsive } from '../../../utils/responsive';
 import { useEditingContext } from '../../../hooks/use-editing-context';
 import { getMermaid } from '../lazy-mermaid';
+import { renderMermaid } from '../render-mermaid-html';
 import { GUTTER_SPACER_CLASS, gutterSpacers } from '../gutter-spacers';
 import { STAGE_PENDING_ATTR } from '../../../export-stage/stage-pending-attr';
+import { STAGE_HOST_ATTR } from '../../../export-stage/stage-host-attr';
 
 const LANGUAGE_GROUPS = [
   {
@@ -138,6 +140,12 @@ export default function CodeBlockNodeView({
   const language = node.attrs.language || 'plaintext';
   const isMermaid = language === 'mermaid';
   const isPreviewMode = !editor.isEditable || !!isSuggestionMode;
+  // An export stage is editable but always prints the diagram.
+  const [stageHost] = useState(() =>
+    editor.view.dom.closest(`[${STAGE_HOST_ATTR}]`),
+  );
+  const inExportStage = stageHost !== null;
+  const autoPreview = isPreviewMode || inExportStage;
   const lineNumbers = node.attrs.lineNumbers && !isPreviewMode && !isMermaid;
   const wordWrap = node.attrs.wordWrap && !isPreviewMode && !isMermaid;
   const tabSize = node.attrs.tabSize ?? 2;
@@ -177,6 +185,8 @@ export default function CodeBlockNodeView({
       }
     },
     initialMermaidState,
+    (state): MermaidState =>
+      inExportStage ? { ...state, view: 'preview' } : state,
   );
 
   const {
@@ -193,23 +203,21 @@ export default function CodeBlockNodeView({
     svg: '',
   });
   const prevViewRef = useRef(mermaidView);
+  const isPreview = mermaidView === 'preview' || autoPreview;
   // True while a preview render can still change the block's height.
-  const [mermaidPending, setMermaidPending] = useState(
-    () => isMermaid && isPreviewMode && !!code.trim(),
-  );
+  const pendingNow = isMermaid && !!code.trim() && isPreview;
+  const [mermaidPending, setMermaidPending] = useState(() => pendingNow);
 
   useEffect(() => {
     if (!isMermaid) return;
+    setMermaidPending(pendingNow);
     if (!code.trim()) {
-      setMermaidPending(false);
       if (mermaidError) dispatchMermaid({ type: 'parsed' });
       return;
     }
 
-    const isPreview = mermaidView === 'preview' || isPreviewMode;
     const justToggledToPreview = isPreview && prevViewRef.current === 'source';
     prevViewRef.current = mermaidView;
-    setMermaidPending(isPreview);
 
     // Cache hit: previewing source we already rendered. No work, no flicker.
     if (
@@ -229,14 +237,13 @@ export default function CodeBlockNodeView({
     let cancelled = false;
     const t = setTimeout(async () => {
       try {
-        const mermaid = await getMermaid();
         if (isPreview) {
-          const { svg } = await mermaid.render(mermaidId, code);
+          const { svg } = await renderMermaid(mermaidId, code, stageHost);
           if (cancelled) return;
           lastRenderedRef.current = { source: code, svg };
           dispatchMermaid({ type: 'rendered', svg });
         } else {
-          await mermaid.parse(code);
+          await (await getMermaid()).parse(code);
           if (!cancelled) dispatchMermaid({ type: 'parsed' });
         }
         if (!cancelled) setMermaidPending(false);
@@ -258,7 +265,7 @@ export default function CodeBlockNodeView({
     // mermaidSvg/mermaidError are read but not deps — using them as deps would
     // re-run after every dispatch. The reducer no-ops when nothing changes.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [code, isMermaid, mermaidView, isPreviewMode, mermaidId]);
+  }, [code, isMermaid, mermaidView, autoPreview, mermaidId]);
 
   useEffect(() => {
     if (!isMermaid) {
@@ -268,7 +275,7 @@ export default function CodeBlockNodeView({
   }, [isMermaid]);
 
   useEffect(() => {
-    if (!isPreviewMode) return;
+    if (!autoPreview) return;
     if (mermaidError) {
       dispatchMermaid({
         type: 'setView',
@@ -281,7 +288,7 @@ export default function CodeBlockNodeView({
       });
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isPreviewMode, mermaidError]);
+  }, [autoPreview, mermaidError]);
 
   const { codeLines, rowStarts } = useMemo(() => {
     const lines = code.split('\n');

@@ -7,6 +7,7 @@
  *   node scripts/stage-check.cjs [--base http://localhost:5174/] [--only 01,04]
  *     [--widths 1024,1280,1600] [--themes light,dark] [--zoom 1.5]
  *
+ * Live Mermaid blocks are switched to preview first, as the stage shows them.
  * --zoom sets the demo's zoom level before each case. Width is the width of
  * .ddoc-editor-root. Prints one line per case, then N/M passed; exits 1 if
  * any case fails or a page error was logged.
@@ -20,6 +21,7 @@ const {
   openChrome,
   open,
   setTheme,
+  previewLiveMermaid,
   THEMES,
 } = require('./pages-print-check.cjs');
 
@@ -169,6 +171,8 @@ async function runCase(chrome, base, c, rootDiff, zoom) {
       );
       await sleep(400);
     }
+    // The stage shows Mermaid as diagrams; so must the live editor compared.
+    if (await previewLiveMermaid(chrome.ev)) await sleep(300);
     await waitStable(chrome.ev);
     const { root } = await chrome.ev(measureJs);
     if (root === null || Math.abs(root - c.width) > 1) {

@@ -6,6 +6,7 @@ import { getZoomScale } from '../../utils/zoom';
 import type { ExportErrorHandler } from '../../utils/export-watchdog';
 import type { ContentPrintOptions } from '../../utils/handle-print';
 import { renderMermaidBlocks } from '../code-block/render-mermaid-html';
+import { STAGE_HOST_ATTR } from '../../export-stage/stage-host-attr';
 import { searchForSecureImageNodeAndEmbedImageContent } from '../mardown-paste-handler';
 import { ExportStageError } from '../../export-stage/stage-ready';
 import { collectLeaves } from './collect-leaves';
@@ -271,10 +272,10 @@ export async function buildPrintHtml(args: {
     html = temporaryEditor.getHTML();
     temporaryEditor.destroy();
   }
-  html = await renderMermaidBlocks(
-    html,
-    isPages ? { skip: (pre) => pre.hasAttribute(MERMAID_SOURCE) } : {},
-  );
+  html = await renderMermaidBlocks(html, {
+    ...(isPages ? { skip: (pre) => pre.hasAttribute(MERMAID_SOURCE) } : {}),
+    container: editor.view.dom.closest(`[${STAGE_HOST_ATTR}]`),
+  });
   if (args.debugMarkers) html = addDebugMarkers(html);
 
   return {
