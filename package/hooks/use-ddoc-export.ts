@@ -27,6 +27,8 @@ interface UseDdocExportArgs {
   editor: Editor | null;
   tabs: Tab[];
   ydoc: Y.Doc | null;
+  // When given, all-tabs PDF parts read their fragments from it.
+  contentDoc?: Y.Doc;
   exportOptions: (IEditorToolElement | null)[];
   copyAo3Html?: CopyAo3Html;
   onExportError?: ExportErrorHandler;
@@ -38,6 +40,7 @@ const useDdocExport = ({
   editor,
   tabs,
   ydoc,
+  contentDoc,
   exportOptions,
   copyAo3Html,
   onExportError,
@@ -152,7 +155,7 @@ const useDdocExport = ({
             : {
                 kind: 'stage',
                 content: yXmlFragmentToProsemirrorJSON(
-                  ydoc.getXmlFragment(tab.id),
+                  (contentDoc ?? ydoc).getXmlFragment(tab.id),
                 ) as JSONContent,
               },
         );
@@ -182,6 +185,7 @@ const useDdocExport = ({
       signal: jobSignal,
     });
   }, [
+    contentDoc,
     editor,
     escapeHtml,
     jobSignal,

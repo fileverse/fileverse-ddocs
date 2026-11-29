@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Editor, JSONContent } from '@tiptap/react';
 import { yXmlFragmentToProsemirrorJSON } from 'y-prosemirror';
 import * as Y from 'yjs';
+import { toUint8Array } from 'js-base64';
 import {
   DdocExportModalProps,
   ExportTabOption,
@@ -10,6 +11,7 @@ import { IEditorToolElement } from '../components/editor-utils';
 import {
   DEFAULT_TAB_ID,
   deriveTabsFromEncodedState,
+  mergeTabAwareYjsUpdates,
   Tab,
 } from '../components/tabs/utils/tab-utils';
 import { useDdocExport } from './use-ddoc-export';
@@ -24,6 +26,7 @@ import { runPrintJob } from '../export-stage/print-job';
 import { buildHeadlessStageExtensions } from '../export-stage/stage-extensions';
 import { registerFonts } from '../utils/font-loader';
 import { getDocSchemaVersion } from '../utils/schema-version';
+import { isJSONString } from '../utils/isJsonString';
 import type {
   DdocProps,
   ExportErrorContext,
@@ -55,6 +58,9 @@ export interface HeadlessEditorExportOption {
 interface DdocExportSession {
   editor: Editor;
   ydoc: Y.Doc;
+  // The doc as stored, bound to no editor: the session editor rewrites its
+  // own fragments in its (v1) schema, so print content is read from here.
+  contentDoc: Y.Doc;
   tabs: Tab[];
   activeTabId: string;
   exportName: string;
@@ -70,6 +76,16 @@ const HEADLESS_EXPORT_FORMATS: HeadlessEditorExportFormat[] = [
   'txt',
   'odt',
 ];
+
+// The same decoding as the headless setContent; JSON content has no stored
+// doc, so its copy is taken from the session doc it was written into.
+const decodeContent = (content: string | string[], sessionDoc: Y.Doc) => {
+  if (Array.isArray(content)) {
+    return toUint8Array(mergeTabAwareYjsUpdates(content));
+  }
+  if (!isJSONString(content)) return toUint8Array(content);
+  return Y.encodeStateAsUpdate(sessionDoc);
+};
 
 const isSupportedFormat = (
   format?: string,
@@ -122,6 +138,7 @@ export const useExportHeadlessEditorContent = (
       if (previousSession) {
         previousSession.abortController.abort();
         destroyEditorAndDoc(previousSession.editor, previousSession.ydoc);
+        previousSession.contentDoc.destroy();
       }
 
       activeSessionRef.current = nextSession;
@@ -155,6 +172,7 @@ export const useExportHeadlessEditorContent = (
           activeSessionRef.current.editor,
           activeSessionRef.current.ydoc,
         );
+        activeSessionRef.current.contentDoc.destroy();
         activeSessionRef.current = null;
       }
     };
@@ -198,14 +216,17 @@ export const useExportHeadlessEditorContent = (
         icon: 'FileExport',
         title: 'PDF document (.pdf)',
         onClick: async () => {
-          const { stageSource, activeTabId, ydoc, abortController } =
+          const { stageSource, activeTabId, contentDoc, abortController } =
             ddocExportSession;
           await runPrintJob({
             build: async (signal) => {
               signal.throwIfAborted();
               return buildPrintDocument({
                 parts: [
-                  { kind: 'stage', content: getTabContent(ydoc, activeTabId) },
+                  {
+                    kind: 'stage',
+                    content: getTabContent(contentDoc, activeTabId),
+                  },
                 ],
                 stage: stageSource,
                 signal,
@@ -375,6 +396,7 @@ export const useExportHeadlessEditorContent = (
     editor: ddocExportSession?.editor ?? null,
     tabs: ddocExportSession?.tabs ?? [],
     ydoc: ddocExportSession?.ydoc ?? null,
+    contentDoc: ddocExportSession?.contentDoc,
     exportOptions,
     onExportError: exportErrorHandler,
     stageSource: ddocExportSession?.stageSource,
@@ -400,9 +422,11 @@ export const useExportHeadlessEditorContent = (
       setExportSession(null);
 
       const { editor, ydoc } = getEditor();
+      const contentDoc = new Y.Doc();
 
       try {
         setContent(option.content, editor, ydoc);
+        Y.applyUpdate(contentDoc, decodeContent(option.content, ydoc));
 
         const { tabList, activeTabId } = deriveTabsFromEncodedState(
           option.content,
@@ -412,7 +436,7 @@ export const useExportHeadlessEditorContent = (
           activeTabId || tabList[0]?.id || DEFAULT_TAB_ID;
         const exportName = option.fileName || 'Untitled';
 
-        const schemaVersion = getDocSchemaVersion(ydoc) >= 2 ? 2 : 1;
+        const schemaVersion = getDocSchemaVersion(contentDoc) >= 2 ? 2 : 1;
         const {
           pageSetup,
           orientation,
@@ -426,6 +450,7 @@ export const useExportHeadlessEditorContent = (
         const nextSession: DdocExportSession = {
           editor,
           ydoc,
+          contentDoc,
           tabs: tabList,
           activeTabId: resolvedActiveTabId,
           exportName,
@@ -462,6 +487,7 @@ export const useExportHeadlessEditorContent = (
         setDdocExportModalOpen(true);
       } catch (error) {
         destroyEditorAndDoc(editor, ydoc);
+        contentDoc.destroy();
         throw error;
       }
     },
