@@ -571,6 +571,37 @@ describe.each([1, 2] as const)(
       expect(mocks.runPrintJob.mock.calls[0][0].signal).toBe(signal);
     });
 
+    it('without a signal, aborts its job when the editor is destroyed', async () => {
+      let release: () => void = () => {};
+      mocks.runPrintJob.mockImplementationOnce(
+        () => new Promise((resolve) => (release = () => resolve('cancelled'))),
+      );
+      const { result } = renderHook(() =>
+        useDdocExport({ editor, tabs, ydoc, exportOptions: [] }),
+      );
+      const job = result.current.handleExportAsync({
+        format: 'pdf',
+        tab: 'all',
+      });
+      try {
+        await vi.waitFor(() => expect(mocks.runPrintJob).toHaveBeenCalled());
+        const signal: AbortSignal = mocks.runPrintJob.mock.calls[0][0].signal;
+        expect(signal.aborted).toBe(false);
+        editor.destroy();
+        expect(signal.aborted).toBe(true);
+      } finally {
+        release();
+        await job;
+      }
+    });
+
+    it('stops listening for the editor’s destroy once the job ends', async () => {
+      await exportAll();
+      const signal: AbortSignal = mocks.runPrintJob.mock.calls[0][0].signal;
+      editor.destroy();
+      expect(signal.aborted).toBe(false);
+    });
+
     it('does not read the Y.Doc when the job is already aborted', async () => {
       const controller = new AbortController();
       controller.abort();

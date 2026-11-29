@@ -45,13 +45,18 @@ const anchor = (overrides: Partial<CommentAnchor> = {}): CommentAnchor => ({
 
 let editors: Editor[] = [];
 let anchors: CommentAnchor[] = [];
+let anchorReads = 0;
 
 const makeEditor = (schemaVersion: 1 | 2 = 1, withDecoration = true) => {
   const editor = new Editor({
     extensions: [
       ...getHeadlessExtensions({ schemaVersion }),
       ...(withDecoration
-        ? [CommentDecorationExtension.configure({ getAnchors: () => anchors })]
+        ? [
+            CommentDecorationExtension.configure({
+              getAnchors: () => ((anchorReads += 1), anchors),
+            }),
+          ]
         : []),
     ],
     textDirection: 'auto',
@@ -264,6 +269,59 @@ describe('printTabThroughLayout', () => {
     });
     expect(result).toBe('busy');
     expect(mocks.runPrintJob.mock.calls[0][0].rethrow).toBe(true);
+  });
+
+  it('aborts its job when the editor is destroyed, and stops listening once it ends', async () => {
+    const editor = makeEditor();
+    let release!: () => void;
+    mocks.runPrintJob.mockImplementationOnce(
+      () => new Promise((resolve) => (release = () => resolve('cancelled'))),
+    );
+    const job = printTabThroughLayout(editor, { format: 'print' });
+    const signal: AbortSignal = mocks.runPrintJob.mock.calls[0][0].signal;
+    expect(signal.aborted).toBe(false);
+    editor.destroy();
+    expect(signal.aborted).toBe(true);
+    release();
+    expect(await job).toBe('cancelled');
+
+    const next = makeEditor();
+    await printTabThroughLayout(next, { format: 'print' });
+    const done: AbortSignal = mocks.runPrintJob.mock.calls[1][0].signal;
+    next.destroy();
+    expect(done.aborted).toBe(false);
+  });
+
+  it('serialises the tab inside the job, so a busy request reads nothing', async () => {
+    const editor = makeEditor();
+    const getJSON = vi.spyOn(editor, 'getJSON');
+    mocks.runPrintJob.mockResolvedValueOnce('busy');
+    expect(await printTabThroughLayout(editor, { format: 'print' })).toBe(
+      'busy',
+    );
+    expect(getJSON).not.toHaveBeenCalled();
+
+    getJSON.mockImplementation(() => {
+      throw new Error('serialise failed');
+    });
+    let built: Promise<unknown> | undefined;
+    mocks.runPrintJob.mockImplementationOnce(async (args) => {
+      built = args.build(new AbortController().signal);
+      return 'failed';
+    });
+    await printTabThroughLayout(editor, { format: 'print' });
+    await expect(built).rejects.toThrow('serialise failed');
+  });
+
+  it('decides the layout source once per print', async () => {
+    const editor = makeEditor();
+    setPrintInputs(editor, () => liveInputs());
+    anchorReads = 0;
+    await printTabThroughLayout(editor, { format: 'print' });
+    expect(anchorReads).toBe(1);
+    expect(mocks.buildPrintDocument.mock.calls[0][0].parts[0].kind).toBe(
+      'live',
+    );
   });
 
   it('prints a tab with a pending suggestion from the stage, without its text', async () => {

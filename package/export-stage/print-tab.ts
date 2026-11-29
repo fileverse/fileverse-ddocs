@@ -71,11 +71,27 @@ export function stageSourceFor(
   };
 }
 
-export function tabPrintPart(editor: Editor, inputs?: PrintInputs): PrintPart {
-  if (inputs && layoutSourceFor(editor, inputs) === 'live') {
+export function tabPrintPart(
+  editor: Editor,
+  inputs?: PrintInputs,
+  source = layoutSourceFor(editor, inputs),
+): PrintPart {
+  if (inputs && source === 'live') {
     return { kind: 'live', editor, inputs };
   }
   return { kind: 'stage', content: editor.getJSON() };
+}
+
+// A print for an editor ends when the editor is destroyed (the user left);
+// release() removes the listener once the job is over.
+export function abortOnDestroy(editor: Editor) {
+  const controller = new AbortController();
+  const abort = () => controller.abort();
+  editor.on('destroy', abort);
+  return {
+    signal: controller.signal,
+    release: () => editor.off('destroy', abort),
+  };
 }
 
 export function printTabThroughLayout(
@@ -90,11 +106,11 @@ export function printTabThroughLayout(
 ): Promise<PrintJobResult> {
   const inputs = getPrintInputs(editor);
   const source = layoutSourceFor(editor, inputs);
-  const part = tabPrintPart(editor, inputs);
+  const job = abortOnDestroy(editor);
   return runPrintJob({
-    build: (signal) =>
+    build: async (signal) =>
       buildPrintDocument({
-        parts: [part],
+        parts: [tabPrintPart(editor, inputs, source)],
         stage:
           source === 'stage'
             ? stageSourceFor(editor, inputs, options.fetchers)
@@ -111,5 +127,6 @@ export function printTabThroughLayout(
     stage: 'pages-build',
     onExportError: options.onExportError ?? inputs?.onExportError,
     rethrow: options.rethrow,
-  });
+    signal: job.signal,
+  }).finally(job.release);
 }

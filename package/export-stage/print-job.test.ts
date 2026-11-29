@@ -1,5 +1,6 @@
 import { runPrintJob, PRINT_FAILED_TOAST } from './print-job';
 import { ExportStageError } from './stage-ready';
+import { startExportWatchdog } from '../utils/export-watchdog';
 
 const mocks = vi.hoisted(() => ({
   handleContentPrint: vi.fn(),
@@ -15,6 +16,14 @@ vi.mock('@fileverse/ui', () => ({ toast: mocks.toast }));
 vi.mock('./progress', () => ({
   showExportProgress: mocks.showExportProgress,
 }));
+vi.mock('../utils/export-watchdog', async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import('../utils/export-watchdog')>();
+  return {
+    ...actual,
+    startExportWatchdog: vi.fn(actual.startExportWatchdog),
+  };
+});
 
 const { handleContentPrint, toast, showExportProgress, remove } = mocks;
 
@@ -110,10 +119,38 @@ describe('runPrintJob', () => {
     ).toBe('failed');
     expect(remove).toHaveBeenCalled();
     expect(onExportError).toHaveBeenCalledTimes(1);
+    // The build succeeded, so the failure is the print's.
     expect(onExportError.mock.calls[0][1]).toEqual({
       format: 'pdf',
-      stage: args.stage,
+      stage: 'print',
     });
+  });
+
+  it('is cancelled without building when the signal aborts while progress paints', async () => {
+    const controller = new AbortController();
+    const onExportError = vi.fn();
+    showExportProgress.mockReturnValue({
+      painted: Promise.resolve().then(() => controller.abort()),
+      remove,
+    });
+    const result = await runPrintJob({
+      ...args,
+      onExportError,
+      showProgress: true,
+      signal: controller.signal,
+    });
+    expect(result).toBe('cancelled');
+    expect(build).not.toHaveBeenCalled();
+    expect(onExportError).not.toHaveBeenCalled();
+    expect(remove).toHaveBeenCalled();
+  });
+
+  it('leaves no job running when the watchdog fails to start', async () => {
+    vi.mocked(startExportWatchdog).mockImplementationOnce(() => {
+      throw new Error('no timers');
+    });
+    expect(await runPrintJob(args)).toBe('failed');
+    expect(await runPrintJob(args)).toBe('printed');
   });
 
   it('returns cancelled without a report when the signal aborts', async () => {

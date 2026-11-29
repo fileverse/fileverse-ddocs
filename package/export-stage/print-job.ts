@@ -22,25 +22,29 @@ export async function runPrintJob(args: {
   showProgress: boolean;
   progressText: string;
   format: string;
-  stage: string; // reported when the error is not an ExportStageError
+  stage: string; // reported for a build error that is not an ExportStageError
   onExportError?: ExportErrorHandler;
   signal?: AbortSignal;
   rethrow?: boolean;
 }): Promise<PrintJobResult> {
   if (running) return 'busy';
-  running = true;
 
   const { format, stage, onExportError, rethrow } = args;
   const signal = args.signal ?? new AbortController().signal;
-  const stopWatchdog = startExportWatchdog(format, () => stage, onExportError);
+  let stopWatchdog = () => {};
   let progress: ReturnType<typeof showExportProgress> | undefined;
+  let built = false;
+  running = true;
   try {
+    stopWatchdog = startExportWatchdog(format, () => stage, onExportError);
     signal.throwIfAborted();
     if (args.showProgress) {
       progress = showExportProgress(args.progressText);
       await progress.painted;
+      signal.throwIfAborted();
     }
     const { html, options } = await args.build(signal);
+    built = true;
     signal.throwIfAborted();
     progress?.remove();
     // rAF pauses in a hidden tab, so a parked print is not a hang.
@@ -57,7 +61,12 @@ export async function runPrintJob(args: {
     });
     onExportError?.(error, {
       format,
-      stage: error instanceof ExportStageError ? error.stage : stage,
+      stage:
+        error instanceof ExportStageError
+          ? error.stage
+          : built
+            ? 'print'
+            : stage,
     });
     if (rethrow) throw error;
     return 'failed';

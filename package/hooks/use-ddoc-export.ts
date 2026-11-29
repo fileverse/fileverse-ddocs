@@ -15,7 +15,11 @@ import {
   type StagePrintSource,
 } from '../export-stage/print-document';
 import { runPrintJob } from '../export-stage/print-job';
-import { layoutSourceFor, stageSourceFor } from '../export-stage/print-tab';
+import {
+  abortOnDestroy,
+  layoutSourceFor,
+  stageSourceFor,
+} from '../export-stage/print-tab';
 import { htmlToOdt } from 'odf-kit';
 import { preprocessHtml } from '../extensions/odt-export';
 import {
@@ -163,6 +167,8 @@ const useDdocExport = ({
       return parts;
     };
 
+    // The hook passes its own signal; in the editor the job ends with it.
+    const job = jobSignal ? null : abortOnDestroy(editor);
     await runPrintJob({
       build: async (signal) => {
         signal.throwIfAborted();
@@ -182,8 +188,8 @@ const useDdocExport = ({
       format: 'pdf',
       stage: 'all-tabs:pages',
       onExportError: onExportError ?? inputs?.onExportError,
-      signal: jobSignal,
-    });
+      signal: jobSignal ?? job?.signal,
+    }).finally(() => job?.release());
   }, [
     contentDoc,
     editor,
