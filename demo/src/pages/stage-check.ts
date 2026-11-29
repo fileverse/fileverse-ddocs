@@ -1,6 +1,5 @@
 import type { Node as ProseMirrorNode } from '@tiptap/pm/model';
 import type { EditorView } from '@tiptap/pm/view';
-import * as Y from 'yjs';
 import {
   mountExportStage,
   type ExportStage,
@@ -110,10 +109,6 @@ const compareLive = (
   return { ok: rect && scroll && placement, rect, scroll, placement };
 };
 
-const sameBytes = (a: Uint8Array | null, b: Uint8Array | null) =>
-  a === b ||
-  (!!a && !!b && a.length === b.length && a.every((byte, i) => byte === b[i]));
-
 const nextFrame = () =>
   new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
 
@@ -188,7 +183,10 @@ export async function runStageCheck(
   const scroller = getEditorScrollContainer({ targetElement: editor.view.dom });
   const recorder = recordVisibleChanges({ scroller });
   const ydoc = deps.getYdoc?.() ?? null;
-  const vectorBefore = ydoc ? Y.encodeStateVector(ydoc) : null;
+  // Counted, not compared: a state vector does not show a write that only deletes.
+  let yjsUpdates = 0;
+  const onUpdate = () => (yjsUpdates += 1);
+  ydoc?.on('update', onUpdate);
   let liveBefore: LiveReading | null = null;
   let stage: ExportStage | undefined;
   let visible: VisibleChangeReport;
@@ -243,6 +241,7 @@ export async function runStageCheck(
       if (stage) await waitForLateEffects();
     } finally {
       visible = recorder.stop();
+      ydoc?.off('update', onUpdate);
     }
   }
   if (!checked || !liveBefore) return null;
@@ -250,10 +249,7 @@ export async function runStageCheck(
     liveBefore,
     readLive(editor.view.dom, scroller, pagination.flush()),
   );
-  const yjsUnchanged = sameBytes(
-    vectorBefore,
-    ydoc ? Y.encodeStateVector(ydoc) : null,
-  );
+  const yjsUnchanged = yjsUpdates === 0;
   const ok =
     placementsMatch &&
     checked.firstHeightDiff === null &&

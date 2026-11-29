@@ -5,24 +5,29 @@
  * Usage:
  *   cd demo && npx vite --port 5174       # in another terminal
  *   node scripts/stage-check.cjs [--base http://localhost:5174/] [--only 01,04]
- *     [--widths 1024,1280,1600] [--themes light,dark]
+ *     [--widths 1024,1280,1600] [--themes light,dark] [--zoom 1.5]
  *
- * Width is the width of .ddoc-editor-root. Prints one line per case, then
- * N/M passed; exits 1 if any case fails or a page error was logged.
+ * --zoom sets the demo's zoom level before each case. Width is the width of
+ * .ddoc-editor-root. Prints one line per case, then N/M passed; exits 1 if
+ * any case fails or a page error was logged.
  */
 const path = require('path');
 const fs = require('fs');
 const os = require('os');
 const http = require('http');
 const { spawnSync } = require('child_process');
-const { openChrome, open } = require('./pages-print-check.cjs');
+const {
+  openChrome,
+  open,
+  setTheme,
+  THEMES,
+} = require('./pages-print-check.cjs');
 
 const REPO = path.resolve(__dirname, '..');
 const PORT = 9381;
 const HEIGHT = 1100;
 const CHECK_TIMEOUT = 90000;
 const OPEN_TIMEOUT = 90000;
-const THEMES = { light: 'Light mode', dark: 'Dark mode' };
 
 const args = process.argv.slice(2);
 const flag = (name) => {
@@ -78,30 +83,6 @@ const measureJs = `(() => {
     root: root ? root.getBoundingClientRect().width : null,
   };
 })()`;
-
-async function setTheme(ev, theme) {
-  const clicked = await ev(`(() => {
-    const button = document.querySelector('button[aria-label=${JSON.stringify(THEMES[theme])}]');
-    if (!button) return false;
-    button.click();
-    return true;
-  })()`);
-  if (!clicked) throw new Error(`theme button "${THEMES[theme]}" missing`);
-  const matched = await ev(`new Promise((resolve) => {
-    const deadline = Date.now() + 5000;
-    const tick = () => {
-      const classes = document.documentElement.classList;
-      if (classes.contains(${JSON.stringify(theme)})) return resolve(true);
-      if (Date.now() > deadline) return resolve(false);
-      setTimeout(tick, 50);
-    };
-    tick();
-  })`);
-  if (!matched) {
-    const className = await ev('document.documentElement.className');
-    throw new Error(`theme ${theme} not applied (html class "${className}")`);
-  }
-}
 
 // Settled: the page count reads the same twice, 300 ms apart, and no pass is pending.
 async function waitStable(ev) {
@@ -168,7 +149,7 @@ function describeResult(r) {
   return out;
 }
 
-async function runCase(chrome, base, c, rootDiff) {
+async function runCase(chrome, base, c, rootDiff, zoom) {
   const errorsBefore = chrome.errors.length;
   const problems = [];
   let result = null;
@@ -182,6 +163,12 @@ async function runCase(chrome, base, c, rootDiff) {
     );
     if (wrongSchema) throw new Error(wrongSchema);
     await setTheme(chrome.ev, c.theme);
+    if (zoom) {
+      await chrome.ev(
+        `window.__ddocPages.setZoomLevel(${JSON.stringify(zoom)})`,
+      );
+      await sleep(400);
+    }
     await waitStable(chrome.ev);
     const { root } = await chrome.ev(measureJs);
     if (root === null || Math.abs(root - c.width) > 1) {
@@ -218,14 +205,14 @@ async function runCase(chrome, base, c, rootDiff) {
   };
 }
 
-const label = (c) =>
+const label = (c, zoom) =>
   `${c.id} ${c.schema} ${c.paper}${c.landscape ? ' landscape' : ''} ${
     c.theme
-  } w${c.width}`;
+  } w${c.width}${zoom ? ` zoom ${zoom}` : ''}`;
 
 const usage = () => {
   console.error(
-    'usage: node scripts/stage-check.cjs [--base url] [--only 01,04] [--widths 1024,1280,1600] [--themes light,dark]',
+    'usage: node scripts/stage-check.cjs [--base url] [--only 01,04] [--widths 1024,1280,1600] [--themes light,dark] [--zoom 1.5]',
   );
   process.exit(2);
 };
@@ -235,6 +222,7 @@ async function main(profileRoot) {
   const only = flag('--only')?.split(',');
   const widths = (flag('--widths') || '1024,1280,1600').split(',').map(Number);
   const themes = (flag('--themes') || 'light,dark').split(',');
+  const zoom = flag('--zoom');
   if (
     widths.some((w) => !Number.isInteger(w) || w <= 0) ||
     themes.some((t) => !THEMES[t])
@@ -296,11 +284,11 @@ async function main(profileRoot) {
         );
       }
       for (const c of cases) {
-        const row = await runCase(chrome, base, c, rootDiff);
+        const row = await runCase(chrome, base, c, rootDiff, zoom);
         total += 1;
         if (row.ok) passed += 1;
         console.log(
-          `${row.ok ? 'PASS' : 'FAIL'} ${label(c)}  ${row.pages}${
+          `${row.ok ? 'PASS' : 'FAIL'} ${label(c, zoom)}  ${row.pages}${
             row.ok ? '' : `  ${row.problems.join('; ')}`
           }`,
         );

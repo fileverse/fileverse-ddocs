@@ -7,12 +7,20 @@
  *   node scripts/pages-print-check.cjs "$(mktemp -d)" [--base http://localhost:5174/] [--only 01,04]
  *   node scripts/pages-print-check.cjs "$(mktemp -d)" --invariants   # I1, I2, Enter at the end
  *   node scripts/pages-print-check.cjs --pdf-dir <folder>   # PDFs printed by hand, debug markers on
+ *   node scripts/pages-print-check.cjs [dir] --stage   # print through the export stage (M1 gate)
  *
  * Each case loads a fixture in a real (headless) Chrome, waits for the passes
  * to settle (and checks none runs in the next 2 s), checks every leaf sits on a
  * sheet (I4), checks screen vs print-root block heights, prints to PDF with
  * §Pn§ markers on every page start of the plugin's placement, and reads them
  * back: page n must carry exactly §Pn§, and the PDF has the store's page count.
+ *
+ * --stage (docs/PDF_EXPORT.md §6.2, M1): per fixture, schema and paper, the
+ * live print, the editor page's stage print and the folder page's export give
+ * the same page count and first text on every page; the folder export changes
+ * nothing visible; Pageless prints as its A4 Pages layout; the stage print's
+ * colours do not follow the theme or the canvas background; custom CSS
+ * reaches the folder export as it reaches the editor.
  */
 const path = require('path');
 const fs = require('fs');
@@ -41,7 +49,9 @@ async function loadPdfText() {
     console.error('pdfjs-dist missing: npm i --no-save pdfjs-dist@4.10.38');
     process.exit(2);
   }
-  return async (bytes) => {
+  // `byPosition`: items top to bottom, then left to right, not in stream
+  // order (Chrome emits a run with a debug marker after its neighbours).
+  return async (bytes, { byPosition = false } = {}) => {
     const doc = await pdfjs.getDocument({
       data: new Uint8Array(bytes),
       disableFontFace: true,
@@ -50,7 +60,12 @@ async function loadPdfText() {
     const pages = [];
     for (let n = 1; n <= doc.numPages; n += 1) {
       const content = await (await doc.getPage(n)).getTextContent();
-      pages.push(content.items.map((item) => item.str).join(''));
+      const items = content.items.filter((item) => item.str);
+      if (byPosition) {
+        const y = (item) => Math.round(item.transform[5]);
+        items.sort((a, b) => y(b) - y(a) || a.transform[4] - b.transform[4]);
+      }
+      pages.push(items.map((item) => item.str).join(''));
     }
     return pages;
   };
@@ -188,6 +203,32 @@ const waitSettled = (ev) =>
     tick();
   })`);
 
+const THEMES = { light: 'Light mode', dark: 'Dark mode' };
+
+async function setTheme(ev, theme) {
+  const clicked = await ev(`(() => {
+    const button = document.querySelector('button[aria-label=${JSON.stringify(THEMES[theme])}]');
+    if (!button) return false;
+    button.click();
+    return true;
+  })()`);
+  if (!clicked) throw new Error(`theme button "${THEMES[theme]}" missing`);
+  const matched = await ev(`new Promise((resolve) => {
+    const deadline = Date.now() + 5000;
+    const tick = () => {
+      const classes = document.documentElement.classList;
+      if (classes.contains(${JSON.stringify(theme)})) return resolve(true);
+      if (Date.now() > deadline) return resolve(false);
+      setTimeout(tick, 50);
+    };
+    tick();
+  })`);
+  if (!matched) {
+    const className = await ev('document.documentElement.className');
+    throw new Error(`theme ${theme} not applied (html class "${className}")`);
+  }
+}
+
 let navigations = 0;
 async function open(chrome, base, c, extra = {}) {
   // One doc per schema: the schema is stamped when a doc is created.
@@ -200,6 +241,7 @@ async function open(chrome, base, c, extra = {}) {
   if (c.landscape) query.set('orientation', 'landscape');
   if (c.schema === 'v1') query.set('v1', '1');
   if (extra.mode) query.set('mode', extra.mode);
+  Object.entries(extra.params ?? {}).forEach(([k, v]) => query.set(k, v));
   // A fresh URL every time, so waitReady never sees the previous page.
   query.set('n', String((navigations += 1)));
   await chrome.send('Page.navigate', { url: `${base}?${query}` });
@@ -609,6 +651,230 @@ async function invariants(chrome, base, schema) {
   return results;
 }
 
+// --stage: the folder page renders FolderExport, no editor.
+async function openFolder(chrome, base, c, extra = {}) {
+  const query = new URLSearchParams({ folderExport: c.id, paper: c.paper });
+  if (c.schema === 'v1') query.set('v1', '1');
+  if (extra.mode) query.set('mode', extra.mode);
+  Object.entries(extra.params ?? {}).forEach(([k, v]) => query.set(k, v));
+  query.set('n', String((navigations += 1)));
+  await chrome.send('Page.navigate', { url: `${base}?${query}` });
+  await chrome.ev(`new Promise((resolve, reject) => {
+    const deadline = Date.now() + 60000;
+    const tick = () => {
+      const isThisPage = location.search === ${JSON.stringify(`?${query}`)};
+      if (isThisPage && window.__ddocFolder?.ready) return resolve(true);
+      if (Date.now() > deadline) return reject(new Error('folder page never ready'));
+      setTimeout(tick, 150);
+    };
+    tick();
+  })`);
+}
+
+// Mounts a print host with `mountJs`, prints it, unmounts, reads the text back.
+async function printWith(chrome, ctx, mountJs, unmountJs, name) {
+  await chrome.ev(mountJs);
+  const pdf = await chrome.send('Page.printToPDF', {
+    preferCSSPageSize: true,
+    printBackground: true,
+  });
+  await chrome.ev(unmountJs);
+  if (!pdf.result) throw new Error(`printToPDF: ${JSON.stringify(pdf.error)}`);
+  const bytes = Buffer.from(pdf.result.data, 'base64');
+  fs.writeFileSync(path.join(ctx.pdfDir, `${name}.pdf`), bytes);
+  const pages = await ctx.pdfText(bytes, { byPosition: true });
+  // Stream order for the marker check.
+  pages.stream = await ctx.pdfText(bytes);
+  return pages;
+}
+
+const LIVE = [
+  'window.__ddocPages.mountPrint(true)',
+  'window.__ddocPages.unmountPrint()',
+];
+const STAGE = [
+  'window.__ddocPages.mountStagePrint(true)',
+  'window.__ddocPages.unmountPrint()',
+];
+const TAB = [
+  'window.__ddocPages.mountTabPrint(true)',
+  'window.__ddocPages.unmountPrint()',
+];
+const FOLDER = [
+  'window.__ddocFolder.mountPrint(true)',
+  'window.__ddocFolder.unmountPrint()',
+];
+
+// Same page count and the same first text on every page as `ref`.
+// Whitespace is left out: pdf.js emits spaces as items or not, by run.
+const firstChars = (text) =>
+  text
+    .replace(/§\s*P\s*\d+\s*§/g, '')
+    .replace(/\s+/g, '')
+    .slice(0, 40);
+
+function samePages(what, ref, pages) {
+  if (ref.length !== pages.length) {
+    return [`${what}: ${pages.length} pages, expected ${ref.length}`];
+  }
+  const i = ref.findIndex(
+    (text, n) => firstChars(text) !== firstChars(pages[n]),
+  );
+  return i < 0
+    ? []
+    : [
+        `${what}: page ${i + 1} starts "${firstText(pages[i])}", expected "${firstText(ref[i])}"`,
+      ];
+}
+
+async function folderVisible(chrome) {
+  const v = await chrome.ev('window.__ddocFolder.visible()');
+  if (!v) return ['folder: no visible-change report'];
+  if (v.ok) return [];
+  const flags = ['scrollMoved', 'selectionMoved', 'focusMoved'].filter(
+    (k) => v[k],
+  );
+  if (v.layoutShifts) flags.push(`layoutShifts=${v.layoutShifts}`);
+  return [
+    `folder visible change: ${[...flags, ...v.mutations.slice(0, 3)].join(', ')}`,
+  ];
+}
+
+// The custom CSS case: paragraph text enlarged, through the demo's styling.
+const CUSTOM_CSS = 'p { font-size: 20px; line-height: 1.9; }';
+
+async function stageCase(chrome, base, ctx, c) {
+  const name = `${c.id}-${c.schema}-${c.paper}`;
+  const problems = [];
+  await open(chrome, base, c);
+  await waitSettled(chrome.ev);
+  const breaks = await chrome.ev('window.__ddocPages.breaks()');
+  const live = await printWith(chrome, ctx, ...LIVE, `${name}-live`);
+  const continued = breaks.pageStarts
+    .map((start, i) => (start.kind === 'continued' ? i + 1 : 0))
+    .filter(Boolean);
+  const markers = ctx.checkMarkers(live.stream, breaks.pageCount, continued);
+  problems.push(...markers.problems.slice(0, 2).map((p) => `live ${p}`));
+  const stage = await printWith(chrome, ctx, ...STAGE, `${name}-stage`);
+  problems.push(...samePages('stage', live, stage));
+  const tab = await printWith(chrome, ctx, ...TAB, `${name}-tab`);
+  problems.push(...samePages('tab print', live, tab));
+
+  await openFolder(chrome, base, c);
+  const folder = await printWith(chrome, ctx, ...FOLDER, `${name}-folder`);
+  problems.push(...samePages('folder', live, folder));
+  problems.push(...(await folderVisible(chrome)));
+  return { live, stage, problems };
+}
+
+// A4 only: Pageless prints as the A4 Pages PDF, on the editor and folder pages.
+async function pagelessCase(chrome, base, ctx, c, a4Pages) {
+  const name = `${c.id}-${c.schema}-pageless`;
+  const problems = [];
+  await open(chrome, base, c, { mode: 'pageless' });
+  const editor = await printWith(chrome, ctx, ...TAB, `${name}-tab`);
+  problems.push(...samePages('pageless tab print', a4Pages, editor));
+  await openFolder(chrome, base, c, { mode: 'pageless' });
+  const folder = await printWith(chrome, ctx, ...FOLDER, `${name}-folder`);
+  problems.push(...samePages('pageless folder', a4Pages, folder));
+  problems.push(...(await folderVisible(chrome)));
+  return problems;
+}
+
+// A4 only: the stage print's colours in light, dark and a custom canvas.
+async function colorsCase(chrome, base, c) {
+  const read = async () => {
+    await chrome.ev(STAGE[0]);
+    const colors = await chrome.ev('window.__ddocPages.printColors()');
+    await chrome.ev(STAGE[1]);
+    return colors;
+  };
+  await open(chrome, base, c);
+  await setTheme(chrome.ev, 'light');
+  const light = await read();
+  await setTheme(chrome.ev, 'dark');
+  const dark = await read();
+  await setTheme(chrome.ev, 'light');
+  await open(chrome, base, c, { params: { canvasBackground: '#1e3a5f' } });
+  const canvas = await read();
+  const diff = (what, other) => {
+    if (!light.length) return [`colors: nothing read in light`];
+    const i = light.findIndex((value, n) => value !== other[n]);
+    return i < 0 && light.length === other.length
+      ? []
+      : [`colors ${what}: #${i} ${light[i]} -> ${other[i]}`];
+  };
+  return [...diff('dark', dark), ...diff('canvasBackground', canvas)];
+}
+
+// Custom CSS on the editor page and the folder page: the same pages.
+async function customCssCase(chrome, base, ctx, c) {
+  const name = `${c.id}-${c.schema}-${c.paper}-css`;
+  const params = { customCSS: CUSTOM_CSS };
+  await open(chrome, base, c, { params });
+  await waitSettled(chrome.ev);
+  const live = await printWith(chrome, ctx, ...LIVE, `${name}-live`);
+  const stage = await printWith(chrome, ctx, ...STAGE, `${name}-stage`);
+  const tab = await printWith(chrome, ctx, ...TAB, `${name}-tab`);
+  await openFolder(chrome, base, c, { params });
+  const folder = await printWith(chrome, ctx, ...FOLDER, `${name}-folder`);
+  return {
+    pages: `${live.length}/${stage.length}/${folder.length}`,
+    problems: [
+      ...samePages('css stage', live, stage),
+      ...samePages('css tab print', live, tab),
+      ...samePages('css folder', live, folder),
+      ...(await folderVisible(chrome)),
+    ],
+  };
+}
+
+async function runStageGate(chrome, ctx, base, fixtures, schema, rows) {
+  const report = (label, problems, pages) => {
+    const result = problems.length ? 'FAIL' : 'PASS';
+    rows.push({ result });
+    console.log(
+      `${result.padEnd(5)} ${label}${pages ? `  pages ${pages}` : ''}`,
+    );
+    problems.forEach((p) => console.log(`        ${p}`));
+  };
+  const guard = async (label, fn) => {
+    try {
+      return await fn();
+    } catch (e) {
+      report(label, [`ERROR ${String(e.message || e).slice(0, 200)}`]);
+      return null;
+    }
+  };
+  for (const f of fixtures) {
+    let a4 = null;
+    for (const paper of ['a4', 'letter']) {
+      const c = { id: f.id, schema, paper };
+      const label = `${f.id} ${schema} ${paper} live/stage/tab/folder`;
+      const r = await guard(label, () => stageCase(chrome, base, ctx, c));
+      if (!r) continue;
+      if (paper === 'a4') a4 = r.live;
+      report(label, r.problems, `${r.live.length}/${r.stage.length}`);
+    }
+    const c = { id: f.id, schema, paper: 'a4' };
+    if (a4) {
+      const label = `${f.id} ${schema} pageless -> A4 Pages`;
+      const problems = await guard(label, () =>
+        pagelessCase(chrome, base, ctx, c, a4),
+      );
+      if (problems) report(label, problems, String(a4.length));
+    }
+    const colorsLabel = `${f.id} ${schema} colors light/dark/canvasBackground`;
+    const colors = await guard(colorsLabel, () => colorsCase(chrome, base, c));
+    if (colors) report(colorsLabel, colors);
+  }
+  const cssLabel = `01 ${schema} a4 custom CSS live/stage/folder`;
+  const css = await guard(cssLabel, () =>
+    customCssCase(chrome, base, ctx, { id: '01', schema, paper: 'a4' }),
+  );
+  if (css) report(cssLabel, css.problems, css.pages);
+}
+
 async function main() {
   const { checkMarkers } = await import(
     path.join(REPO, 'demo/src/pages/pdf-markers.ts')
@@ -617,13 +883,10 @@ async function main() {
   if (flag('--pdf-dir'))
     return checkFolder(flag('--pdf-dir'), pdfText, checkMarkers);
 
-  const profile = args[0];
-  if (!profile || profile.startsWith('--')) {
-    console.error(
-      'usage: node scripts/pages-print-check.cjs <tmpProfileDir> [...]',
-    );
-    process.exit(2);
-  }
+  const profile =
+    args[0] && !args[0].startsWith('--')
+      ? args[0]
+      : fs.mkdtempSync(path.join(require('os').tmpdir(), 'ddoc-print-check-'));
   const base = flag('--base') || 'http://localhost:5174/';
   const only = flag('--only')?.split(',');
   const { PAGES_FIXTURES_META } = await import(
@@ -638,6 +901,7 @@ async function main() {
   const rows = [];
   const extra = [];
   const runInvariants = args.includes('--invariants');
+  const runStage = args.includes('--stage');
   for (const schema of ['v2', 'v1']) {
     // The schema is stamped once per new doc, so each gets its own profile.
     const chrome = await openChrome(path.join(profile, schema));
@@ -646,7 +910,11 @@ async function main() {
       if (runInvariants) {
         extra.push(...(await invariants(chrome, base, schema)));
       }
-      for (const f of runInvariants ? [] : fixtures) {
+      if (runStage) {
+        const ctx = { pdfDir, pdfText, checkMarkers };
+        await runStageGate(chrome, ctx, base, fixtures, schema, rows);
+      }
+      for (const f of runInvariants || runStage ? [] : fixtures) {
         for (const paper of ['a4', 'letter']) {
           const cases = [{ id: f.id, schema, paper }];
           if (f.landscape)
@@ -681,7 +949,7 @@ async function main() {
           }
         }
       }
-      if (!runInvariants && (!only || only.includes('01'))) {
+      if (!runInvariants && !runStage && (!only || only.includes('01'))) {
         const zoom = await zoomCheck(chrome, base, schema);
         extra.push(zoom.ok);
         console.log(
@@ -717,4 +985,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { openChrome, open, waitReady };
+module.exports = { openChrome, open, waitReady, setTheme, THEMES };

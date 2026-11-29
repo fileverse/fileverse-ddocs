@@ -288,6 +288,20 @@ describe.each([1, 2] as const)('runStageCheck, schema v%i', (schemaVersion) => {
     expect(result).toMatchObject({ ok: false, yjsUnchanged: false });
   });
 
+  it('fails on a Yjs write that only deletes', async () => {
+    const text = ydoc.getText('stageCheckTest');
+    text.insert(0, 'abc');
+    const mount = await actualMount();
+    vi.mocked(mountExportStage).mockImplementationOnce(async (options) => {
+      const stage = await mount(options);
+      // A delete leaves the state vector as it was.
+      ydoc.transact(() => text.delete(0, 1));
+      return stage;
+    });
+    const result = await check();
+    expect(result).toMatchObject({ ok: false, yjsUnchanged: false });
+  });
+
   it('fails when the live editor box changes during the check', async () => {
     const mount = await actualMount();
     let mounted = false;
