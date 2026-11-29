@@ -111,6 +111,7 @@ import { PageSheets } from './components/page-sheets';
 import {
   buildPrintHtml,
   resolvePrintPlacement,
+  type PrintInputs,
 } from './extensions/pagination/print';
 import { handleContentPrint } from './utils/handle-print';
 import {
@@ -302,9 +303,7 @@ const DdocEditor = forwardRef(
     >(null);
     // Latest print inputs for the imperative handle, which is memoised on
     // [editor, awareness] and created before isPagesMode is computed.
-    const printInputsRef = useRef<
-      Omit<Parameters<typeof buildPrintHtml>[0], 'editor'>
-    >({ isPagesActive: false });
+    const printInputsRef = useRef<PrintInputs>({ isPagesActive: false });
 
     /**
      * Document styling system with dark mode support
@@ -432,6 +431,7 @@ const DdocEditor = forwardRef(
       duplicateTab,
       orderTab,
       deleteTab,
+      buildStageExtensions,
       commentAnchorsRef,
       draftAnchorsRef,
       storeApiRef,
@@ -863,6 +863,9 @@ const DdocEditor = forwardRef(
       isPagesActive: isPagesMode,
       ipfsImageFetchFn,
       fetchV1ImageFn,
+      fontFamily: documentStyling?.fontFamily,
+      stageExtensions: buildStageExtensions,
+      onExportError,
     };
     const baseWidth =
       isPagesMode && pageSetup

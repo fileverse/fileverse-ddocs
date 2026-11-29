@@ -1,8 +1,9 @@
-import type { Editor } from '@tiptap/core';
+import type { AnyExtension, Editor } from '@tiptap/core';
 import type { EditorView } from '@tiptap/pm/view';
 import type { DdocProps, PageSetup } from '../../types';
 import { getTemporaryEditor } from '../../utils/helpers';
 import { getZoomScale } from '../../utils/zoom';
+import type { ExportErrorHandler } from '../../utils/export-watchdog';
 import {
   handleContentPrint,
   type ContentPrintOptions,
@@ -286,10 +287,17 @@ export async function buildPrintHtml(args: {
   };
 }
 
-export type PrintInputs = Omit<
-  Parameters<typeof buildPrintHtml>[0],
-  'editor' | 'placement'
->;
+export type PrintInputs = {
+  pageSetup?: PageSetup;
+  orientation?: 'portrait' | 'landscape';
+  isPagesActive: boolean;
+  ipfsImageFetchFn?: DdocProps['ipfsImageFetchFn'];
+  fetchV1ImageFn?: DdocProps['fetchV1ImageFn'];
+  debugMarkers?: boolean;
+  fontFamily?: string;
+  stageExtensions?: () => AnyExtension[];
+  onExportError?: ExportErrorHandler;
+};
 
 const printInputsByEditor = new WeakMap<Editor, () => PrintInputs>();
 

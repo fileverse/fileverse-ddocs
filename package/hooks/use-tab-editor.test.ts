@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { Editor } from '@tiptap/react';
+import { Extension, getSchema, type AnyExtension } from '@tiptap/core';
 import { renderHook } from '@testing-library/react';
 import * as Y from 'yjs';
 import {
@@ -15,6 +16,8 @@ import {
 import { getHeadlessExtensions } from './use-headless-editor';
 import {
   TAB_EDITOR_ATTRIBUTES,
+  buildTabExtensions,
+  type ExtensionSetDeps,
   printTab,
   useExtensionSyncWithCollaboration,
 } from './use-tab-editor';
@@ -27,6 +30,7 @@ import {
 } from '../extensions/caret-marks/test-helpers';
 import { printPagesTab } from '../extensions/pagination/print';
 import { handleContentPrint } from '../utils/handle-print';
+import { DEFAULT_DBLOCK_RUNTIME_STATE } from '../extensions/d-block/dblock-runtime';
 
 vi.mock('../extensions/pagination/print', () => ({
   printPagesTab: vi.fn(),
@@ -168,3 +172,107 @@ describe('useExtensionSyncWithCollaboration', () => {
     awB.destroy();
   });
 });
+
+describe.each([1, 2] as const)(
+  'buildTabExtensions stage set (schema v%i)',
+  (docSchemaVersion) => {
+    const onTocUpdate = vi.fn();
+    const onError = vi.fn();
+    const onCommentActivated = vi.fn();
+    const onCopyHeadingLink = vi.fn();
+    const ydocs: Y.Doc[] = [];
+
+    const makeDeps = (): ExtensionSetDeps => {
+      const ydoc = new Y.Doc();
+      ydocs.push(ydoc);
+      return {
+        ydoc,
+        handleExtensionError: onError,
+        handleCopyHeadingLink: onCopyHeadingLink,
+        onTocUpdateForTab: onTocUpdate,
+        onCommentActivated,
+        hasAvailableModels: false,
+        dBlockRuntimeStateRef: { current: DEFAULT_DBLOCK_RUNTIME_STATE },
+        createSlashCommand: () => {
+          throw new Error('the slash command is not part of the stage set');
+        },
+        docSchemaVersion,
+        commentAnchorsRef: { current: [] },
+        draftAnchorsRef: { current: [] },
+        activeCommentIdRef: { current: null },
+        isSuggestionModeRef: { current: false },
+        storeApiRef: { current: null },
+      };
+    };
+
+    const fakeSlashCommand = () => Extension.create({ name: 'slash-command' });
+
+    const names = (extensions: AnyExtension[]) => {
+      const schema = getSchema(extensions);
+      return {
+        nodes: Object.keys(schema.nodes).sort(),
+        marks: Object.keys(schema.marks).sort(),
+      };
+    };
+
+    const heading = {
+      type: 'heading',
+      attrs: { level: 1 },
+      content: [{ type: 'text', text: 'Title' }],
+    };
+    const docWithHeadings = {
+      type: 'doc',
+      content: [
+        docSchemaVersion === 1
+          ? { type: 'dBlock', content: [heading] }
+          : heading,
+      ],
+    };
+
+    afterEach(() => {
+      vi.clearAllMocks();
+      ydocs.splice(0).forEach((doc) => doc.destroy());
+    });
+
+    it('has the tab set’s nodes and marks', () => {
+      const deps = { ...makeDeps(), createSlashCommand: fakeSlashCommand };
+      expect(names(buildTabExtensions(deps, null))).toEqual(
+        names(buildTabExtensions(deps, 'default')),
+      );
+    });
+
+    it('leaves out the editing-only extensions', () => {
+      const list = buildTabExtensions(makeDeps(), null).map((e) => e.name);
+      expect(list).toContain('pagination');
+      expect(list).toContain('comment');
+      expect(list).not.toContain('slash-command');
+      expect(list).not.toContain('customTextInputRules');
+      expect(list.some((n) => /^collaboration/i.test(n))).toBe(false);
+    });
+
+    it('a stage editor never calls the live callbacks', async () => {
+      const editor = new Editor({
+        extensions: buildTabExtensions(makeDeps(), null),
+        content: docWithHeadings,
+      });
+      await new Promise((r) => setTimeout(r, 0));
+      editor.destroy();
+      expect(onTocUpdate).not.toHaveBeenCalled();
+      expect(onError).not.toHaveBeenCalled();
+      expect(onCommentActivated).not.toHaveBeenCalled();
+    });
+
+    it('the tab set does call them, so the check above can fail', async () => {
+      const editor = new Editor({
+        extensions: buildTabExtensions(
+          { ...makeDeps(), createSlashCommand: fakeSlashCommand },
+          'default',
+        ),
+      });
+      editor.commands.setContent(docWithHeadings);
+      await new Promise((r) => setTimeout(r, 0));
+      editor.destroy();
+      expect(onTocUpdate).toHaveBeenCalled();
+    });
+  },
+);
