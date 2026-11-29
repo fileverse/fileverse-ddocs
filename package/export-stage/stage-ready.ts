@@ -2,6 +2,7 @@ import type { Editor } from '@tiptap/core';
 import type { Node as ProseMirrorNode } from '@tiptap/pm/model';
 import type { Placement } from '../extensions/pagination/place';
 import { ensureLoaded } from '../utils/font-loader';
+import { STAGE_FAILED_ATTR, STAGE_PENDING_ATTR } from './stage-pending-attr';
 
 export type StageFailure =
   | 'stage-mount'
@@ -77,6 +78,8 @@ function sleep(ms: number, signal: AbortSignal): Promise<void> {
 
 // Node views render images late, so images are found when asked, not at call
 // time; load and error do not bubble but reach the host in the capture phase.
+// Node views whose height arrives late (secure images, mermaid, tweets) mark
+// themselves pending, and a secure image that gave up marks itself failed.
 function watchImages(host: HTMLElement, signal: AbortSignal) {
   const settled = new WeakSet<EventTarget>();
   const listen = (handler: (event: Event) => void) => {
@@ -87,15 +90,31 @@ function watchImages(host: HTMLElement, signal: AbortSignal) {
   const pending = () =>
     [...host.querySelectorAll('img')].some(
       (img) => !img.complete && !settled.has(img),
-    );
+    ) || host.querySelector(`[${STAGE_PENDING_ATTR}]`) !== null;
+  const assertNoFailure = () => {
+    if (host.querySelector(`[${STAGE_FAILED_ATTR}]`)) {
+      throw new ExportStageError('images', 'A secure image failed to load');
+    }
+  };
   const settle = () =>
     new Promise<void>((resolve) => {
       if (!pending()) return resolve();
-      listen(() => {
+      const check = () => {
         if (!pending()) resolve();
+      };
+      listen(check);
+      const observer = new MutationObserver(check);
+      observer.observe(host, {
+        subtree: true,
+        childList: true,
+        attributes: true,
+        attributeFilter: [STAGE_PENDING_ATTR, STAGE_FAILED_ATTR],
+      });
+      signal.addEventListener('abort', () => observer.disconnect(), {
+        once: true,
       });
     });
-  return { pending, settle };
+  return { pending, settle, assertNoFailure };
 }
 
 const placementKey = (p: Placement) =>
@@ -103,12 +122,13 @@ const placementKey = (p: Placement) =>
 
 async function settledPlacement(
   editor: Editor,
-  imagesPending: () => boolean,
+  images: ReturnType<typeof watchImages>,
   signal: AbortSignal,
 ): Promise<Placement> {
   const pagination = editor.storage.pagination;
   let previous: string | null = null;
   for (;;) {
+    images.assertNoFailure();
     const placement = pagination.flush({ force: true });
     if (!placement || pagination.failed) {
       throw new ExportStageError('layout', 'The page layout pass failed');
@@ -118,7 +138,7 @@ async function settledPlacement(
     if (
       key === previous &&
       pagination.isIdle() &&
-      !imagesPending() &&
+      !images.pending() &&
       document.fonts?.status !== 'loading'
     ) {
       return placement;
@@ -149,8 +169,9 @@ export async function waitForStageReady(
       'images',
       'Images did not load in time',
     );
+    images.assertNoFailure();
     return await within(
-      settledPlacement(editor, images.pending, abort.signal),
+      settledPlacement(editor, images, abort.signal),
       timeouts.layout,
       'timeout',
       'The page layout did not settle in time',

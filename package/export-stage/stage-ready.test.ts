@@ -7,6 +7,7 @@ import {
   fontFamiliesIn,
   waitForStageReady,
 } from './stage-ready';
+import { STAGE_FAILED_ATTR, STAGE_PENDING_ATTR } from './stage-pending-attr';
 import { stubLayout } from './test-layout';
 
 describe('waitForStageReady', () => {
@@ -145,6 +146,64 @@ describe('waitForStageReady', () => {
     fonts.status = 'loaded';
     await vi.advanceTimersByTimeAsync(300);
     expect(resolved).toBe(true);
+  });
+  it('waits while an element in the host is marked pending', async () => {
+    const marker = host.appendChild(document.createElement('div'));
+    marker.setAttribute(STAGE_PENDING_ATTR, '');
+    let done = false;
+    const ready = waitForStageReady(editor, host).then(() => (done = true));
+    await vi.advanceTimersByTimeAsync(250);
+    expect(done).toBe(false);
+    marker.removeAttribute(STAGE_PENDING_ATTR);
+    await vi.advanceTimersByTimeAsync(300);
+    await ready;
+    expect(done).toBe(true);
+  });
+  it('fails as images when a pending marker never clears', async () => {
+    host
+      .appendChild(document.createElement('div'))
+      .setAttribute(STAGE_PENDING_ATTR, '');
+    const caught = waitForStageReady(editor, host, {
+      timeouts: { images: 60 },
+    }).catch((e) => e);
+    await vi.advanceTimersByTimeAsync(100);
+    const error = await caught;
+    expect(error).toBeInstanceOf(ExportStageError);
+    expect(error.stage).toBe('images');
+  });
+  it('fails as images when a node view is marked failed', async () => {
+    host
+      .appendChild(document.createElement('div'))
+      .setAttribute(STAGE_FAILED_ATTR, '');
+    await expect(waitForStageReady(editor, host)).rejects.toMatchObject({
+      stage: 'images',
+    });
+  });
+  it('fails as images when a node view fails while it was pending', async () => {
+    const marker = host.appendChild(document.createElement('div'));
+    marker.setAttribute(STAGE_PENDING_ATTR, '');
+    const caught = waitForStageReady(editor, host).catch((e) => e);
+    await vi.advanceTimersByTimeAsync(150);
+    marker.removeAttribute(STAGE_PENDING_ATTR);
+    marker.setAttribute(STAGE_FAILED_ATTR, '');
+    await vi.advanceTimersByTimeAsync(150);
+    expect((await caught).stage).toBe('images');
+  });
+  it('fails as images when a node view fails in the settle loop', async () => {
+    const caught = waitForStageReady(editor, host).catch((e) => e);
+    await vi.advanceTimersByTimeAsync(50);
+    host
+      .appendChild(document.createElement('div'))
+      .setAttribute(STAGE_FAILED_ATTR, '');
+    await vi.advanceTimersByTimeAsync(300);
+    expect((await caught).stage).toBe('images');
+  });
+  it('does not fail on a plain image that errors', async () => {
+    const img = pendingImage();
+    const ready = waitForStageReady(editor, host);
+    img.dispatchEvent(new Event('error'));
+    await vi.advanceTimersByTimeAsync(300);
+    await expect(ready).resolves.toBeDefined();
   });
   it('lists the base family and every marked family once', () => {
     editor.commands.setContent(

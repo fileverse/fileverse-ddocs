@@ -2,6 +2,10 @@ import { useState, useEffect, forwardRef } from 'react';
 import { Skeleton } from '@fileverse/ui';
 import { IpfsImageFetchPayload } from '../types.ts';
 import {
+  STAGE_FAILED_ATTR,
+  STAGE_PENDING_ATTR,
+} from '../export-stage/stage-pending-attr.ts';
+import {
   normalizeSvgDimensions,
   readFileText,
 } from '../utils/svg-normalize.ts';
@@ -89,6 +93,10 @@ export const SecureImageV2 = forwardRef<HTMLImageElement, Props>(
           URL.revokeObjectURL(result.url);
           return;
         }
+        if (!result.url) {
+          setFailed(true);
+          return;
+        }
         settled = true;
         const objectUrl =
           result.file?.type === 'image/svg+xml' || mimeType === 'image/svg+xml'
@@ -136,7 +144,11 @@ export const SecureImageV2 = forwardRef<HTMLImageElement, Props>(
         );
       };
 
-      if (imageReadyForDecryption) load(1);
+      if (imageReadyForDecryption && typeof ipfsImageFetchFn === 'function') {
+        load(1);
+      } else {
+        setFailed(true);
+      }
 
       return () => {
         isMounted = false;
@@ -167,7 +179,10 @@ export const SecureImageV2 = forwardRef<HTMLImageElement, Props>(
 
     if (failed) {
       return (
-        <div className="w-[500px] max-w-full h-[300px] rounded-lg border color-border-default flex flex-col items-center justify-center gap-2 text-center">
+        <div
+          {...{ [STAGE_FAILED_ATTR]: '' }}
+          className="w-[500px] max-w-full h-[300px] rounded-lg border color-border-default flex flex-col items-center justify-center gap-2 text-center"
+        >
           <span className="text-sm color-text-secondary">
             Failed to load image
           </span>
@@ -183,6 +198,11 @@ export const SecureImageV2 = forwardRef<HTMLImageElement, Props>(
       );
     }
 
-    return <Skeleton className={`w-[500px] h-[300px] rounded-lg`} />;
+    return (
+      <Skeleton
+        {...{ [STAGE_PENDING_ATTR]: '' }}
+        className={`w-[500px] h-[300px] rounded-lg`}
+      />
+    );
   },
 );

@@ -27,6 +27,7 @@ import { useResponsive } from '../../../utils/responsive';
 import { useEditingContext } from '../../../hooks/use-editing-context';
 import { getMermaid } from '../lazy-mermaid';
 import { GUTTER_SPACER_CLASS, gutterSpacers } from '../gutter-spacers';
+import { STAGE_PENDING_ATTR } from '../../../export-stage/stage-pending-attr';
 
 const LANGUAGE_GROUPS = [
   {
@@ -192,10 +193,15 @@ export default function CodeBlockNodeView({
     svg: '',
   });
   const prevViewRef = useRef(mermaidView);
+  // True while a preview render can still change the block's height.
+  const [mermaidPending, setMermaidPending] = useState(
+    () => isMermaid && isPreviewMode && !!code.trim(),
+  );
 
   useEffect(() => {
     if (!isMermaid) return;
     if (!code.trim()) {
+      setMermaidPending(false);
       if (mermaidError) dispatchMermaid({ type: 'parsed' });
       return;
     }
@@ -203,6 +209,7 @@ export default function CodeBlockNodeView({
     const isPreview = mermaidView === 'preview' || isPreviewMode;
     const justToggledToPreview = isPreview && prevViewRef.current === 'source';
     prevViewRef.current = mermaidView;
+    setMermaidPending(isPreview);
 
     // Cache hit: previewing source we already rendered. No work, no flicker.
     if (
@@ -213,6 +220,7 @@ export default function CodeBlockNodeView({
       if (mermaidSvg !== lastRenderedRef.current.svg) {
         dispatchMermaid({ type: 'rendered', svg: lastRenderedRef.current.svg });
       }
+      setMermaidPending(false);
       return;
     }
 
@@ -231,12 +239,14 @@ export default function CodeBlockNodeView({
           await mermaid.parse(code);
           if (!cancelled) dispatchMermaid({ type: 'parsed' });
         }
+        if (!cancelled) setMermaidPending(false);
       } catch (err) {
         if (!cancelled) {
           dispatchMermaid({
             type: 'failed',
             error: err instanceof Error ? err.message : String(err),
           });
+          setMermaidPending(false);
         }
       }
     }, delay);
@@ -346,7 +356,10 @@ export default function CodeBlockNodeView({
   };
 
   return (
-    <NodeViewWrapper className="w-full">
+    <NodeViewWrapper
+      className="w-full"
+      {...(isMermaid && mermaidPending ? { [STAGE_PENDING_ATTR]: '' } : {})}
+    >
       <pre
         data-mermaid-view={
           isMermaid ? (showMermaidPreview ? 'preview' : 'source') : undefined

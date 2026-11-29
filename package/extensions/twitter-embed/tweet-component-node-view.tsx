@@ -3,6 +3,7 @@ import { Component, ReactNode, useEffect, useState } from 'react';
 import { NodeViewProps } from '@tiptap/core';
 import { NodeViewWrapper } from '@tiptap/react';
 import { EmbeddedTweet } from 'react-tweet';
+import { STAGE_PENDING_ATTR } from '../../export-stage/stage-pending-attr';
 
 // react-tweet's getEntities iterates over hashtags/user_mentions/urls/symbols
 // unconditionally. Missing OR null arrays both throw "is not iterable" — coerce
@@ -112,6 +113,7 @@ export const TweetComponentNodeView = ({ node }: NodeViewProps) => {
     <NodeViewWrapper
       as="div"
       data-page-atom
+      {...(!tweetData && !error ? { [STAGE_PENDING_ATTR]: '' } : {})}
       className="flex gap-2 group w-full relative justify-center items-start"
     >
       {error ? (
