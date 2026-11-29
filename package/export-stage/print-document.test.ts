@@ -56,6 +56,16 @@ describe('buildPrintDocument', () => {
     );
   });
 
+  it('gives a print stage 30 s for its images', async () => {
+    await buildPrintDocument({
+      parts: [{ kind: 'stage', content: docA }],
+      stage: stageSource,
+    });
+    expect(vi.mocked(mountExportStage).mock.calls[0][0].timeouts).toEqual({
+      images: 30000,
+    });
+  });
+
   it('mounts one stage for several stage parts and swaps in order', async () => {
     const out = await buildPrintDocument({
       parts: [

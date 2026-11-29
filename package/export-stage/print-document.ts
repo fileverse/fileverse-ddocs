@@ -26,6 +26,10 @@ export type PrintPart =
   | { kind: 'stage'; content: JSONContent }
   | { kind: 'html'; html: string }; // a tab title page
 
+// A secure image may take 60 s with a retry; a print allows 30 s for a tab's
+// images, behind the progress element and the 60 s watchdog.
+const PRINT_TIMEOUTS = { images: 30000 };
+
 export const PRINT_PART_BREAK =
   '\n<div data-type="page-break" data-page-break="true"></div>\n';
 
@@ -75,6 +79,7 @@ export async function buildPrintDocument(args: {
             schemaVersion: source!.schemaVersion,
             documentStyling: source!.documentStyling,
             customCSS: source!.customCSS,
+            timeouts: PRINT_TIMEOUTS,
             signal,
           });
         }
