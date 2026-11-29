@@ -1,6 +1,6 @@
 # Print and PDF rework (TEC-3160)
 
-Status: M0 (the export stage) and M1 (print through the stage) are built on the one branch `TEC-3160`, on top of `main` with the Tiptap 3.34 upgrade. Every print and PDF path the package owns now takes its breaks from the live Pages layout or from the stage. M0's gate passed in Chrome and Firefox (336/336 each) and in Safari by hand (§6.5); after the rebase onto `main` Chrome was rerun (336/336). M1's gate ran in headless Chrome only (§6.6). Firefox and Safari have not been run for M1, and the Firefox rerun of the M0 matrix on `main` is still pending. M2 is not built. Scope (decision, 2026-11-26): every print and PDF path takes its layout from one shared off-screen layout, and the output stays the browser's print dialog. A PDF file without the dialog (TEC-3162) is deferred; what was learned about it is in Appendix A. Sub-tickets in scope: TEC-3076 (spacing matches the editor), TEC-2988 (appearance), TEC-3385 (non-white themes), TEC-3253 (blank lines only). Read `docs/PAGES_MODE.md` first: this builds on its layout engine and its print path.
+Status: M0 (the export stage) and M1 (print through the stage) are built on the one branch `TEC-3160`, on top of `main` with the Tiptap 3.34 upgrade. Every print and PDF path of the editor and the headless export hook now takes its breaks from the live Pages layout or from the stage. M0's gate passed in Chrome and Firefox (336/336 each) and in Safari by hand (§6.5); after the rebase onto `main` Chrome was rerun (336/336). M1's gate ran in headless Chrome only (§6.6). Firefox and Safari have not been run for M1, and the Firefox rerun of the M0 matrix on `main` is still pending. M2 is not built. Scope (decision, 2026-11-26): every print and PDF path takes its layout from one shared off-screen layout, and the output stays the browser's print dialog. A PDF file without the dialog (TEC-3162) is deferred; what was learned about it is in Appendix A. Sub-tickets in scope: TEC-3076 (spacing matches the editor), TEC-2988 (appearance), TEC-3385 (non-white themes), TEC-3253 (blank lines only). Read `docs/PAGES_MODE.md` first: this builds on its layout engine and its print path.
 
 Markers: **decision** = the user decided it, **my call** = the author's proposal the user can overrule, **to prove** = not yet shown to work, with the milestone that proves it.
 
@@ -112,8 +112,8 @@ A Tiptap editor mounted off screen and made inert, laid out exactly as Pages mod
 **The job runner.** `runPrintJob` (`export-stage/print-job.ts`) runs every print and PDF export that the package starts, one at a time.
 
 - It takes a `build(signal)` function that returns the print HTML and options, and it ends in `handleContentPrint`. It returns `'printed'`, `'busy'`, `'failed'` or `'cancelled'`.
-- A job already running makes the next request return `'busy'`. Nothing is shown and nothing is reported.
-- It starts the 60 s export watchdog, and stops it just before the print dialog opens, because `requestAnimationFrame` pauses in a hidden tab and a parked dialog is not a hang.
+- A job already running makes the next request return `'busy'`. Nothing is shown and nothing is reported (my call).
+- It starts the 60 s export watchdog, and stops it just before the print dialog opens, because `requestAnimationFrame` pauses in a hidden tab and a parked dialog is not a hang (my call).
 - When `showProgress` is set it shows the progress element and waits until it has painted (two frames, with a 100 ms timer behind them) before `build` starts, so the main-thread block of a large stage never lands on an unchanged screen.
 - An abort of the caller's `signal` ends the job as `'cancelled'`, with no toast and no report.
 - Any other failure runs the failure path of §5.5.
@@ -123,11 +123,11 @@ A Tiptap editor mounted off screen and made inert, laid out exactly as Pages mod
 - The stage's source for an in-editor print is `stageSourceFor`: the schema version from the editor's schema, the extensions from `inputs.stageExtensions()` (else the headless set), the doc's font (`inputs.fontFamily`, else the editor's computed `font-family`), the page setup, and the image fetchers from the inputs or the caller. It passes no custom CSS (§10).
 - An all-tabs PDF finds the open tab through the Collaboration extension's `field` (`'default'` when there is none).
 
-**The progress element.** `showExportProgress(text)` (`export-stage/progress.ts`) puts a floating `div[data-ddoc-export-progress]` with `role="status"` on `body`, styled as the pill the inline loader used. It shows for every PDF export and for any print that needs a stage. The text is "Exporting PDF file ..." for PDF and "Preparing to print ..." for print. It is the one visible addition a print makes, and it sits outside the editor. A print that takes its layout from the live editor and is not a PDF export shows nothing and opens as fast as before.
+**The progress element.** `showExportProgress(text)` (`export-stage/progress.ts`) puts a floating `div[data-ddoc-export-progress]` with `role="status"` on `body`, styled as the pill the inline loader used. It shows for every PDF export and for any print that needs a stage. The text is "Exporting PDF file ..." for PDF and "Preparing to print ..." for print (my call: the copy). It is the one visible addition a print makes, and it sits outside the editor. A print that takes its layout from the live editor and is not a PDF export shows nothing and opens as fast as before.
 
 **Calls made in M1** (the user has not confirmed them):
 
-- A Pageless doc prints on A4 through the Pages print CSS, with 1 inch margins, the editor's fonts and spacing, and the page number at the bottom right (decision, §2). A Pageless doc that stores landscape prints on A4 landscape (my call; M0 turned it into A4 portrait). A doc in Pages mode keeps its own paper and orientation.
+- A Pageless doc prints on A4 through the Pages print CSS, (decision, §2). It gains 1 inch margins, the editor's fonts and spacing, and the page number at the bottom right (my call: no special case). A Pageless doc that stores landscape prints on A4 landscape (my call; M0 turned it into A4 portrait). A doc in Pages mode keeps its own paper and orientation.
 - Print and PDF export show the progress element on `body`, and PDF export no longer uses the in-text inline loader (my call).
 - The editor's own print paths no longer fall back to printing `editor.getHTML()` or to the plain Pageless path when the layout cannot be built (my call). Cmd/Ctrl+P, toolbar Print and Export ▸ PDF used to fall back to the plain Pageless path when the Pages print threw.
 
@@ -163,7 +163,7 @@ All additive.
   `pageSetup` and `orientation` stay.
 - The headless hook's `onExportError` takes the same `(error, context)` shape as the editor's. Non-PDF export failures and the 60 s watchdog now reach it too, with `{ format, stage: 'current-tab' | 'all-tabs' }` (the first argument is unchanged). Without a handler a non-PDF failure propagates as before.
 - Closing the export modal does not cancel an export, because closing and starting an export are the same event in `DdocExportModal`. Unmounting the hook does: it aborts the session's signal, which ends a PDF job in the middle of staging as `'cancelled'` and destroys the session's `Y.Doc`.
-- `printCurrentTab()` keeps its signature and has a published type, `DdocEditorPrintHandle = { printCurrentTab: () => Promise<void> }`, exported from `@fileverse-dev/ddoc/types` (ddocs.new's `print-action.ts` noted it was missing).
+- `printCurrentTab()` keeps its signature and has a published type, `DdocEditorPrintHandle = { printCurrentTab: () => Promise<void> }`, exported from `@fileverse-dev/ddoc/types`. `DdocEditor`'s ref is not declared with this type yet (ddocs.new's `print-action.ts` noted it was missing).
 - `ContentPrintOptions` (`utils/handle-print.ts`) gains `customCSS` and `baseCSS`. `handleContentPrint` is otherwise unchanged.
 - ddocs.new (M2): the folder view passes the doc's font, its catalog, its custom CSS and the image fetchers; Sentry wiring for the new stages.
 
@@ -185,7 +185,7 @@ All additive.
 | Milestone | Gate |
 | -- | -- |
 | M0 | Stage placement equals live placement on every Pages fixture × v1/v2 × A4/Letter (landscape where the fixture lists it), in dark and light themes, at editor widths 1024, 1280 and 1600, in Chrome, Safari and Firefox. Zero visible change (§6.3). |
-| M1 | Goal 5 through the print check: folder-view export and File ▸ Print give the same page count and first lines, on every fixture. A Pageless doc prints as its Pages A4 layout. Dark and custom-background themes print light. The paths in §5.3 each have a test. |
+| M1 | Goal 5 through the print check: folder-view export and File ▸ Print give the same page count and the same text on every line of every page, on every fixture. A Pageless doc prints as its Pages A4 layout. Dark and custom-background themes print light. The paths in §5.3 each have a test. |
 | M2 | The same in ddocs.new on a real doc with a chosen font, secure images and custom CSS. |
 
 ### 6.3 The no-visible-change test
@@ -206,7 +206,7 @@ The check is `window.__ddocPages.stageCheck()` in the demo (the "Stage check" bu
 - no top-level block differs in content height by more than 0.5px (the engine's own spacers are subtracted: in headless Chrome an in-text spacer rounds to 228 or 229px between otherwise identical runs);
 - the recorder of §6.3 is clean, from before the mount until two frames and 500 ms after the stage is destroyed;
 - the live editor's `.ProseMirror` rect, its scroller's `scrollHeight` and `scrollTop`, and its own placement read the same before and after (the only layout measure in Firefox and Safari, which have no layout-shift entries);
-- the Yjs state vector is unchanged. A state vector does not show a write that only deletes; M1 should count Yjs updates instead.
+- the Yjs state vector is unchanged. A state vector does not show a write that only deletes; M1 counts Yjs updates instead (`ydoc.on('update')`, §6.6).
 
 A result holds for the Tiptap version it ran on; rerun the matrix when the base changes. The table is the run on the upgrade branch. After the rebase onto `main` (2026-11-29, v7.3.0) Chrome was rerun: 336/336. Firefox has not been rerun on `main` yet.
 
@@ -248,6 +248,8 @@ The M1 gate ran in headless Chrome against the demo (`http://localhost:5173/`). 
 | `node scripts/stage-check.cjs` | 336/336, 622 s, no page error. Run at `67677d8d`; the later commits touch only print assembly, the print host, the scripts and the demo's debug page, not the stage's layout. |
 | `node scripts/stage-check.cjs --only 01,04,12 --zoom 1.5` | 120/120. The stage's placement equals the live editor's with the zoom layer at 1.5. |
 | `node scripts/pages-print-check.cjs --stage` | 98/98 cases, 0 other checks failed (at `35679ad7`). |
+
+The stage check also changed how it detects a Yjs write: it counts `ydoc.on('update')` events from before the mount to after the late-effects wait, and zero means unchanged, so a write that only deletes is caught (the state vector of §6.5 cannot show one).
 
 The `--stage` print check prints through `Page.printToPDF` and reads each PDF back with pdf.js, grouped by baseline into lines. Per non-perf fixture and schema, at A4 and Letter (portrait), it compares four prints of the same doc, and every line of every page must be equal, not only the page count and first line:
 
@@ -309,7 +311,7 @@ Open after M1:
 
 - **Custom CSS on in-editor stage prints.** `stageSourceFor` and `PrintInputs` carry no `customCSS`. A stage built for an in-editor print (a Pageless doc, an editor under 1024px, Split View, the other tabs of an all-tabs print) gets the author's CSS only because `DdocEditor` injects it as a global style (`.ProseMirror.ProseMirror`). If that injection is ever scoped to the editor's root, those prints lose it. The folder view and the headless hook pass it explicitly and do not depend on this.
 - **Presentation mode** on a Pages doc in a window 1024–1025px wide loses the narrow 16:9 iframe rule, because its overlay sits inside the Pages root.
-- **A second print request while a job runs is ignored without a message** (`'busy'`, §5.3).
+- **A second print request while a job runs is ignored without a message** (`'busy'`, §5.3; my call).
 - **A new async node view must mark itself.** Readiness waits only for images, fonts and node views that set `data-ddoc-pending`. A node view whose height arrives after a fetch or a lazy import and sets no marker can settle on its placeholder's height. When one secure image has failed and another is still pending, the failure shows only after the images timeout ("Images did not load in time"), not at once.
 - **`setContent` does not check that the swap was applied.** Another plugin's `filterTransaction` could refuse it, and the previous tab's document would print under the new tab's title page. Two `setContent` calls at once can resolve out of order, and after a swap whose settle fails `stage.placement` still holds the previous placement. Callers destroy the stage on failure and call it one at a time, so none of this happens today.
 - **Pending suggestions.** The layout-source rule is unit-tested, but nothing checks that the print HTML carries no suggestion content. Suggestions are decorations over the document, not content (AGENTS.md), and the print copy is built from the document, so it should not; no test shows it.
@@ -320,6 +322,7 @@ Open after M1:
 Found in M0, settled in M1:
 
 - **The stage's extensions are not the live editor's.** The stage's set is built with inert callbacks (§5.2), so a stage cannot call the live outline, error or comment callbacks.
+- **Progress feedback.** Print and PDF export show the floating progress element on `body` (§5.3), not the in-text loader (my call).
 - **Readiness.** Node views that load late mark themselves pending, and each check forces a layout pass, so a hidden tab no longer returns the last placement (§5.2).
 - **Pending suggestions.** Print shows the clean document: a tab with a pending suggestion takes its layout from the stage (§5.3).
 - **Secure images.** Readiness waits for the pending state and fails with stage `images` when an image cannot load (§5.2).

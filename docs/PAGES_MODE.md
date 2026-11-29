@@ -29,7 +29,7 @@ Evidence that the gate is not a formality: Edentext abandoned browser print for 
 
 **Anti-goals** — a failure even if the gate passes:
 
-- Any Yjs write, any change to Pageless rendering, or any change to Pageless print output. A doc without `pageSetup` (or with `mode: 'pageless'`) must render and print byte-for-byte as before.
+- Any Yjs write, any change to Pageless rendering, or any change to Pageless print output. A doc without `pageSetup` (or with `mode: 'pageless'`) must render and print byte-for-byte as before. (The print half was superseded by `docs/PDF_EXPORT.md` §5.3, TEC-3160 M1.)
 - A new runtime dependency. Dev dependencies for the checker are fine (§6.3).
 - Measuring the gate in a way that cannot fail (e.g. comparing print against print, or a checker that passes when a page is missing).
 
@@ -217,7 +217,7 @@ M1 turns the M0 column into sheets of paper while you write: the live editor run
 
 **Tables in M1** (my call): collected as one atomic leaf, not one leaf per row, on screen and therefore in print too (§12.10). A table that fits a page moves to the next page whole; a table taller than a page follows the tall-leaf rule (§12.3) and is the one known place where screen and paper differ until M2: its drawing runs over the sheet edges, and its printed page count can differ by one (§12.3, §12.13). M0's row-break print code stays, unused by the live path until M2 turns rows back on. (Superseded in M2: rows are leaves, §13.6.)
 
-**Anti-goals** (from §2, unchanged): no Yjs write, no change to Pageless rendering or print, no new runtime dependency. Pageless pays nothing: the extension is registered but inert.
+**Anti-goals** (from §2, unchanged; the Pageless print half was superseded by `docs/PDF_EXPORT.md` §5.3, TEC-3160 M1): no Yjs write, no change to Pageless rendering or print, no new runtime dependency. Pageless pays nothing: the extension is registered but inert.
 
 ### 12.2 The extension
 
@@ -414,7 +414,7 @@ M1 put pages on screen. M2 closes the places where the screen and the printout s
 
 **Not in M2**: anything in ddocs.new (M3: wiring `printCurrentTab()` to its File ▸ Print, the page setup UI, `onPagesError` to Sentry); headless export (`useExportHeadlessEditorContent`, §13.2); Pageless print gaining image embedding or Mermaid on the paths that skip them (the tech spec suggests it; it changes Pageless output, an anti-goal); the M1 manual QA checklist (§12.13), which the user still runs.
 
-**Anti-goals** (§2, unchanged): no Yjs write, no change to Pageless rendering or Pageless print output, no new runtime dependency.
+**Anti-goals** (§2, unchanged; the Pageless print half was superseded by `docs/PDF_EXPORT.md` §5.3, TEC-3160 M1): no Yjs write, no change to Pageless rendering or Pageless print output, no new runtime dependency.
 
 **Departures from the Linear specs** (decision, user, 2026-11-03): the product and tech specs keep ⌘+Enter on the link popup and give Mac users no page-break shortcut. M2 makes ⌘+Enter a page break and moves the link popup to ⌘/Ctrl+K (§13.3). The Linear product spec should be updated to match.
 
@@ -587,7 +587,7 @@ Run on 2026-11-03 at the M2 head (`b4b7191f`), demo on 5174, headless Chrome 156
 
 **Known limits** (M1's in §12.13 stand, except those M2 closed: the max wait, quiet passes in tall blocks, `packRows`):
 
-- Tables: a header row with a rowspan clones with rowSpan 1 (the clone can be taller than the reserve); links and iframes inside a header clone stay interactive, and clone content outside the doc JSON (comment highlights, late node views) can go stale until the header is edited; the degraded print path (image embedding changed the structure, §4.3) drops headers from split pieces. The spacer `tr` is `aria-hidden` (a separator role is invalid inside `tbody`), so a screen reader hears no page boundary inside a table.
+- Tables: a header row with a rowspan clones with rowSpan 1 (the clone can be taller than the reserve); links and iframes inside a header clone stay interactive, and clone content outside the doc JSON (comment highlights, late node views) can go stale until the header is edited; image embedding that changes the structure fails the print instead of printing without breaks (`docs/PDF_EXPORT.md` §5.5). The spacer `tr` is `aria-hidden` (a separator role is invalid inside `tbody`), so a screen reader hears no page boundary inside a table.
 - In-cell and in-column split: a cell or column whose first line already crosses the bottom keeps that line in the margin (the mask hides its lower part); a row or columns block whose split would put a non-text block or kept line in the band, and a columns block whose grid wraps onto a second row, fall back to the unmasked tall-leaf rule, so they run over the margins instead of splitting. Safari's print of a split columns block is not gated (§13.5).
 - Media: a caption longer than one line makes the block taller than its cap (§13.5); the caption allowance is in px and drifts if the root font size is not 16px. Tall Mermaid: the screen crops it, print scales the `svg` to the clip (same height, different look).
 - Clipped wrappers (`overflow: hidden` on AI writer and action button) would clip a future popover drawn inside them.

@@ -390,7 +390,7 @@ const fonts: FontDescriptor[] = [
 
 ## Headless export
 
-`useExportHeadlessEditorContent` exports a doc without mounting the editor (the folder view uses it). `exportContent(option)` prepares the doc and opens the export modal (render `DdocExportModal` with the hook's `exportModalProps`). PDF export opens the browser's print dialog, with page breaks taken from an off-screen layout of the doc. Pass the doc's styling so the printout matches the editor.
+`useExportHeadlessEditorContent` is for exporting a document without mounting the editor, as a document list does. `exportContent(option)` prepares the doc and opens the export modal (render `DdocExportModal` with the hook's `exportModalProps`). PDF export opens the browser's print dialog, with page breaks taken from an off-screen layout of the doc. Pass the doc's styling so the printout matches the editor.
 
 | Option                                              | Type                                    | Description                                                                          |
 | --------------------------------------------------- | --------------------------------------- | ------------------------------------------------------------------------------------ |
@@ -403,7 +403,7 @@ const fonts: FontDescriptor[] = [
 | `customCSS`                                         | `string`                                | The doc's custom CSS, sanitised and applied to the printout                          |
 | `ipfsImageFetchFn`, `fetchV1ImageFn`                | as on `DdocEditor`                      | Fetch secure images; without them a doc with secure images fails with stage `images` |
 
-The hook's `onExportError(error, { format, stage })` receives every export failure, including the 60 s watchdog. A failed PDF export also shows an error toast. Unmounting the hook cancels an export in progress.
+`onExportError` is an option of the hook, `useExportHeadlessEditorContent({ onExportError })`, and is called as `onExportError(error, { format, stage })`. It receives every export failure, including the 60 s watchdog. A failed PDF export also shows an error toast. Unmounting the hook cancels an export in progress.
 
 ## Steps to run this example locally
 
