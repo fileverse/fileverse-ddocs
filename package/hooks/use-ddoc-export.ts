@@ -429,14 +429,15 @@ const useDdocExport = ({
       );
 
       try {
+        // runPrintJob owns the watchdog and the failure report for every PDF.
+        if (format === 'pdf') stopWatchdog();
+
         if (isAllTabs) {
           if (format === 'ao3-html') {
             await copyAllTabsAsAo3Html();
             return;
           }
           if (format === 'pdf') {
-            // runPrintJob owns the watchdog and the failure report for this job.
-            stopWatchdog();
             await exportAllTabsAsPdf();
             return;
           }

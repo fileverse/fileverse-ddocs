@@ -647,3 +647,65 @@ describe.each([1, 2] as const)(
     });
   },
 );
+
+describe('useDdocExport PDF watchdog', () => {
+  let editor: Editor;
+
+  afterEach(() => {
+    editor?.destroy();
+    mocks.stopWatchdog.mockReset();
+  });
+
+  it('stops its own watchdog before a single-tab PDF runs', async () => {
+    editor = makeEditor('<p>Hello</p>');
+    const onClick = vi.fn();
+    const { result } = renderHook(() =>
+      useDdocExport({
+        editor,
+        tabs: [{ id: 'default', name: 'One', emoji: null }],
+        ydoc: new Y.Doc(),
+        exportOptions: [
+          { icon: 'FileExport', title: 'PDF (.pdf)', onClick, isActive: false },
+        ],
+      }),
+    );
+
+    await act(async () => {
+      await result.current.handleExportAsync({ format: 'pdf', tab: 'current' });
+    });
+
+    expect(onClick).toHaveBeenCalledOnce();
+    expect(mocks.stopWatchdog.mock.invocationCallOrder[0]).toBeLessThan(
+      onClick.mock.invocationCallOrder[0],
+    );
+  });
+
+  it('keeps its watchdog running through a single-tab export of another format', async () => {
+    editor = makeEditor('<p>Hello</p>');
+    const onClick = vi.fn();
+    const { result } = renderHook(() =>
+      useDdocExport({
+        editor,
+        tabs: [{ id: 'default', name: 'One', emoji: null }],
+        ydoc: new Y.Doc(),
+        exportOptions: [
+          {
+            icon: 'FileText',
+            title: 'Plain Text (.txt)',
+            onClick,
+            isActive: false,
+          },
+        ],
+      }),
+    );
+
+    await act(async () => {
+      await result.current.handleExportAsync({ format: 'txt', tab: 'current' });
+    });
+
+    expect(mocks.stopWatchdog).toHaveBeenCalledOnce();
+    expect(mocks.stopWatchdog.mock.invocationCallOrder[0]).toBeGreaterThan(
+      onClick.mock.invocationCallOrder[0],
+    );
+  });
+});
