@@ -12,6 +12,7 @@ import {
   publishMediaRatios,
 } from '../extensions/resizable-media/media-ratio';
 import { applyMarkerFonts } from '../extensions/list-toggle/marker-font';
+import { sanitizeCustomCss } from './sanitize-css';
 
 const A4_HEIGHT_INCHES = 11.69;
 const A4_WIDTH_INCHES = 8.27;
@@ -963,6 +964,8 @@ export type ContentPrintOptions = {
       string
     >
   >;
+  // Raw author CSS; sanitised and scoped to the print host in Pages mode.
+  customCSS?: string;
 };
 
 // Pages mode prints with the editor's own CSS (docs/PAGES_MODE.md §4.4): no
@@ -1150,6 +1153,12 @@ export const mountContentPrintHost = (
     isPages && options.pageSetup
       ? buildPagesPrintStyles(options.pageSetup, options.orientation)
       : buildMainDocumentPrintStyles();
+  if (isPages && options.customCSS) {
+    styleEl.textContent += `\n${sanitizeCustomCss(
+      options.customCSS,
+      '.ddoc-print-host .ProseMirror.ProseMirror',
+    )}`;
+  }
 
   const host = document.createElement('div');
   host.className = PRINT_HOST_CLASS;

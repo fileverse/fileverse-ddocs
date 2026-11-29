@@ -10,6 +10,7 @@ import {
 } from '../../utils/handle-print';
 import { renderMermaidBlocks } from '../code-block/render-mermaid-html';
 import { searchForSecureImageNodeAndEmbedImageContent } from '../mardown-paste-handler';
+import { ExportStageError } from '../../export-stage/stage-ready';
 import { collectLeaves } from './collect-leaves';
 import { PageGrid } from './page-grid';
 import { place, type Placement } from './place';
@@ -224,7 +225,7 @@ export async function buildPrintHtml(args: {
   const liveDoc = editor.state.doc;
   const isPages = pageSetup?.mode === 'pages';
 
-  let placement: Placement | null =
+  const placement: Placement | null =
     isPages && isPagesActive
       ? (args.placement ??
         getPrintBreaks(editor.view, new PageGrid(pageSetup.paper, orientation)))
@@ -238,10 +239,10 @@ export async function buildPrintHtml(args: {
   );
   // Break positions are only valid while the structure is the same.
   if (placement && embedded.content.size !== liveDoc.content.size) {
-    console.warn(
-      `ddoc pages: image embedding changed the document size (${liveDoc.content.size} -> ${embedded.content.size}); printing without page breaks`,
+    throw new ExportStageError(
+      'images',
+      'Image embedding changed the document; the page breaks no longer fit',
     );
-    placement = null;
   }
 
   let html: string;

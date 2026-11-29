@@ -1,0 +1,243 @@
+import type { Editor, JSONContent } from '@tiptap/core';
+import { buildPrintHtml } from '../extensions/pagination/print';
+import { mountExportStage } from './export-stage';
+import {
+  buildPrintDocument,
+  PRINT_PART_BREAK,
+  type StagePrintSource,
+} from './print-document';
+import { buildHeadlessStageExtensions } from './stage-extensions';
+import { STAGE_HOST_ATTR } from './stage-host';
+import { stubLayout } from './test-layout';
+
+vi.mock('./export-stage', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('./export-stage')>();
+  return { ...actual, mountExportStage: vi.fn(actual.mountExportStage) };
+});
+vi.mock('../extensions/pagination/print', async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import('../extensions/pagination/print')>();
+  return { ...actual, buildPrintHtml: vi.fn(actual.buildPrintHtml) };
+});
+
+const pageSetup = { mode: 'pages', paper: 'a4' } as const;
+const orientation = 'portrait' as const;
+const docA = { type: 'doc', content: [{ type: 'a' }] } as JSONContent;
+const docB = { type: 'doc', content: [{ type: 'b' }] } as JSONContent;
+
+const stageSource: StagePrintSource = {
+  extensions: [],
+  schemaVersion: 1,
+  customCSS: 'p { color: red }',
+};
+
+describe('buildPrintDocument', () => {
+  const fakeStage = {
+    editor: { fake: true } as unknown as Editor,
+    pageSetup,
+    orientation,
+    placement: { breaks: [], pageStarts: [], pageCount: 1, spacers: [] },
+    setContent: vi.fn(),
+    destroy: vi.fn(),
+  };
+  let label = 0;
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    label = 0;
+    fakeStage.setContent.mockResolvedValue(fakeStage.placement);
+    vi.mocked(mountExportStage).mockResolvedValue(fakeStage as never);
+    vi.mocked(buildPrintHtml).mockImplementation(
+      async () =>
+        ({
+          html: `<p>${++label}</p>`,
+          options: { pageSetup, orientation },
+        }) as never,
+    );
+  });
+
+  it('mounts one stage for several stage parts and swaps in order', async () => {
+    const out = await buildPrintDocument({
+      parts: [
+        { kind: 'html', html: '<h1>A</h1>' },
+        { kind: 'stage', content: docA },
+        { kind: 'html', html: '<h1>B</h1>' },
+        { kind: 'stage', content: docB },
+      ],
+      stage: stageSource,
+    });
+    expect(mountExportStage).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(mountExportStage).mock.calls[0][0].content).toBe(docA);
+    expect(fakeStage.setContent).toHaveBeenCalledTimes(1);
+    expect(fakeStage.setContent).toHaveBeenCalledWith(docB);
+    expect(out.html).toBe(
+      ['<h1>A</h1>', '<p>1</p>', '<h1>B</h1>', '<p>2</p>'].join(
+        PRINT_PART_BREAK,
+      ),
+    );
+    expect(fakeStage.destroy).toHaveBeenCalledTimes(1);
+  });
+
+  it('prints each stage part with the stage layout', async () => {
+    await buildPrintDocument({
+      parts: [{ kind: 'stage', content: docA }],
+      stage: { ...stageSource, schemaVersion: 2 },
+      debugMarkers: true,
+    });
+    expect(buildPrintHtml).toHaveBeenCalledWith(
+      expect.objectContaining({
+        editor: fakeStage.editor,
+        pageSetup,
+        orientation,
+        isPagesActive: true,
+        placement: fakeStage.placement,
+        debugMarkers: true,
+      }),
+    );
+  });
+
+  it('destroys the stage when a part fails', async () => {
+    const failure = new Error('second part');
+    vi.mocked(buildPrintHtml)
+      .mockResolvedValueOnce({ html: '<p>1</p>', options: {} } as never)
+      .mockRejectedValueOnce(failure);
+    await expect(
+      buildPrintDocument({
+        parts: [
+          { kind: 'stage', content: docA },
+          { kind: 'stage', content: docB },
+        ],
+        stage: stageSource,
+      }),
+    ).rejects.toBe(failure);
+    expect(fakeStage.destroy).toHaveBeenCalledTimes(1);
+  });
+
+  it('takes options from the live part when there is one', async () => {
+    const liveOptions = {
+      pageSetup,
+      orientation,
+      rootStyle: { fontSize: '9' },
+    };
+    vi.mocked(buildPrintHtml)
+      .mockResolvedValueOnce({
+        html: '<p>s</p>',
+        options: { rootStyle: {} },
+      } as never)
+      .mockResolvedValueOnce({
+        html: '<p>l</p>',
+        options: liveOptions,
+      } as never);
+    const out = await buildPrintDocument({
+      parts: [
+        { kind: 'stage', content: docA },
+        {
+          kind: 'live',
+          editor: { storage: {} } as unknown as Editor,
+          inputs: { isPagesActive: false, pageSetup },
+        },
+      ],
+      stage: stageSource,
+    });
+    expect(out.options).toEqual({
+      ...liveOptions,
+      customCSS: 'p { color: red }',
+    });
+  });
+
+  it('mounts no stage when every part is live or html', async () => {
+    const out = await buildPrintDocument({
+      parts: [
+        { kind: 'html', html: '<h1>A</h1>' },
+        {
+          kind: 'live',
+          editor: { storage: {} } as unknown as Editor,
+          inputs: { isPagesActive: false, pageSetup },
+        },
+      ],
+    });
+    expect(mountExportStage).not.toHaveBeenCalled();
+    expect(out.html).toBe(`<h1>A</h1>${PRINT_PART_BREAK}<p>1</p>`);
+    expect(out.options).toEqual({ pageSetup, orientation });
+  });
+
+  it('passes customCSS to the stage and into options', async () => {
+    const out = await buildPrintDocument({
+      parts: [{ kind: 'stage', content: docA }],
+      stage: stageSource,
+    });
+    expect(vi.mocked(mountExportStage).mock.calls[0][0].customCSS).toBe(
+      'p { color: red }',
+    );
+    expect(out.options.customCSS).toBe('p { color: red }');
+  });
+
+  it('forwards the abort signal to the stage', async () => {
+    const { signal } = new AbortController();
+    await buildPrintDocument({
+      parts: [{ kind: 'stage', content: docA }],
+      stage: stageSource,
+      signal,
+    });
+    expect(vi.mocked(mountExportStage).mock.calls[0][0].signal).toBe(signal);
+  });
+
+  it('throws stage-mount for a stage part without a stage source', async () => {
+    await expect(
+      buildPrintDocument({ parts: [{ kind: 'stage', content: docA }] }),
+    ).rejects.toMatchObject({ name: 'ExportStageError', stage: 'stage-mount' });
+    expect(mountExportStage).not.toHaveBeenCalled();
+  });
+});
+
+describe('buildPrintDocument through a real stage', () => {
+  beforeEach(async () => {
+    vi.clearAllMocks();
+    stubLayout();
+    const [stageMod, printMod] = await Promise.all([
+      vi.importActual<typeof import('./export-stage')>('./export-stage'),
+      vi.importActual<typeof import('../extensions/pagination/print')>(
+        '../extensions/pagination/print',
+      ),
+    ]);
+    vi.mocked(mountExportStage).mockImplementation(stageMod.mountExportStage);
+    vi.mocked(buildPrintHtml).mockImplementation(printMod.buildPrintHtml);
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    document
+      .querySelectorAll(`[${STAGE_HOST_ATTR}]`)
+      .forEach((host) => host.remove());
+  });
+
+  const paragraph: JSONContent = { type: 'paragraph' };
+  const docs = (schemaVersion: 1 | 2) => {
+    const wrap = (block: JSONContent): JSONContent =>
+      schemaVersion === 1 ? { type: 'dBlock', content: [block] } : block;
+    return {
+      empty: { type: 'doc', content: [wrap(paragraph)] } as JSONContent,
+      pageBreak: {
+        type: 'doc',
+        content: [{ type: 'pageBreak' }], // top level in both schemas
+      } as JSONContent,
+    };
+  };
+
+  it.each([1, 2] as const)(
+    'prints an empty doc and a page-break-only doc, schema v%i',
+    async (schemaVersion) => {
+      const content = docs(schemaVersion);
+      for (const doc of [content.empty, content.pageBreak]) {
+        const out = await buildPrintDocument({
+          parts: [{ kind: 'stage', content: doc }],
+          stage: {
+            extensions: buildHeadlessStageExtensions({ schemaVersion }),
+            schemaVersion,
+          },
+        });
+        expect(typeof out.html).toBe('string');
+      }
+      expect(document.querySelector(`[${STAGE_HOST_ATTR}]`)).toBeNull();
+    },
+  );
+});

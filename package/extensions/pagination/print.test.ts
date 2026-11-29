@@ -73,8 +73,7 @@ describe('buildPrintHtml', () => {
     expect(options.rootStyle).toBeDefined();
   });
 
-  it('prints without breaks when image embedding changes the structure', async () => {
-    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+  it('fails with an images error when image embedding changes the structure', async () => {
     vi.mocked(
       searchForSecureImageNodeAndEmbedImageContent,
     ).mockImplementationOnce(async () => {
@@ -84,14 +83,14 @@ describe('buildPrintHtml', () => {
       other.destroy();
       return doc;
     });
-    const { html } = await buildPrintHtml({
-      editor,
-      pageSetup: pages,
-      isPagesActive: true,
-      placement,
-    });
-    expect(count(html, '[data-print-break]')).toBe(0);
-    expect(warn).toHaveBeenCalled();
+    await expect(
+      buildPrintHtml({
+        editor,
+        pageSetup: pages,
+        isPagesActive: true,
+        placement,
+      }),
+    ).rejects.toMatchObject({ name: 'ExportStageError', stage: 'images' });
   });
 
   it('pages doc printed while pages is inactive: pages CSS, no breaks', async () => {

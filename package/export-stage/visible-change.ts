@@ -1,3 +1,4 @@
+import { EXPORT_PROGRESS_ATTR } from './progress';
 import { STAGE_HOST_ATTR } from './stage-host';
 
 export type VisibleChangeReport = {
@@ -10,7 +11,7 @@ export type VisibleChangeReport = {
 };
 
 const MAX_MUTATIONS = 20;
-const HOST_SELECTOR = `[${STAGE_HOST_ATTR}], .ddoc-print-host`;
+const HOST_SELECTOR = `[${STAGE_HOST_ATTR}], [${EXPORT_PROGRESS_ATTR}], .ddoc-print-host`;
 const LISTEN = { capture: true, passive: true } as const;
 
 const asElement = (node: Node): Element | null =>

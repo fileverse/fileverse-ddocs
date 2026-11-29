@@ -4,6 +4,7 @@ import { Pagination } from '../extensions/pagination';
 import { makeEditor } from '../utils/make-editor';
 import { mountExportStage } from './export-stage';
 import { STAGE_HOST_ATTR } from './stage-host';
+import { showExportProgress } from './progress';
 import { stubLayout } from './test-layout';
 import { recordVisibleChanges } from './visible-change';
 
@@ -58,6 +59,22 @@ describe('recordVisibleChanges', () => {
       recorder?.stop();
       live.destroy();
     }
+  });
+
+  it('counts the export progress element as a host', async () => {
+    const recorder = recordVisibleChanges();
+    const progress = showExportProgress('Preparing ...');
+    await new Promise((r) => setTimeout(r, 0));
+    progress.remove();
+    await new Promise((r) => setTimeout(r, 0));
+    expect(recorder.stop()).toEqual({
+      ok: true,
+      mutations: [],
+      layoutShifts: 0,
+      scrollMoved: false,
+      selectionMoved: false,
+      focusMoved: false,
+    });
   });
 
   it('reports a mutation outside the host', async () => {

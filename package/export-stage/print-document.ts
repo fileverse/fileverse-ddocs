@@ -1,0 +1,103 @@
+import type { AnyExtension, Editor, JSONContent } from '@tiptap/core';
+import {
+  buildPrintHtml,
+  resolvePrintPlacement,
+  type PrintInputs,
+} from '../extensions/pagination/print';
+import type { DdocProps, DocumentStyling } from '../types';
+import type { ContentPrintOptions } from '../utils/handle-print';
+import { mountExportStage, type ExportStage } from './export-stage';
+import { ExportStageError } from './stage-ready';
+
+export type StagePrintSource = {
+  extensions: AnyExtension[];
+  schemaVersion: 1 | 2;
+  documentStyling?: Pick<
+    DocumentStyling,
+    'fontFamily' | 'pageSetup' | 'orientation'
+  >;
+  customCSS?: string;
+  ipfsImageFetchFn?: DdocProps['ipfsImageFetchFn'];
+  fetchV1ImageFn?: DdocProps['fetchV1ImageFn'];
+};
+
+export type PrintPart =
+  | { kind: 'live'; editor: Editor; inputs: PrintInputs }
+  | { kind: 'stage'; content: JSONContent }
+  | { kind: 'html'; html: string }; // a tab title page
+
+export const PRINT_PART_BREAK =
+  '\n<div data-type="page-break" data-page-break="true"></div>\n';
+
+export async function buildPrintDocument(args: {
+  parts: PrintPart[];
+  stage?: StagePrintSource;
+  debugMarkers?: boolean;
+  signal?: AbortSignal;
+}): Promise<{ html: string; options: ContentPrintOptions }> {
+  const { parts, stage: source, debugMarkers, signal } = args;
+  if (!source && parts.some((part) => part.kind === 'stage')) {
+    throw new ExportStageError(
+      'stage-mount',
+      'A stage part needs a stage source',
+    );
+  }
+
+  let stage: ExportStage | undefined;
+  try {
+    const htmls: string[] = [];
+    let liveOptions: ContentPrintOptions | undefined;
+    let stageOptions: ContentPrintOptions | undefined;
+
+    for (const part of parts) {
+      signal?.throwIfAborted();
+      if (part.kind === 'html') {
+        htmls.push(part.html);
+      } else if (part.kind === 'live') {
+        const built = await buildPrintHtml({
+          editor: part.editor,
+          ...part.inputs,
+          placement: resolvePrintPlacement(
+            part.editor,
+            part.inputs.isPagesActive,
+          ),
+        });
+        liveOptions ??= built.options;
+        htmls.push(built.html);
+      } else {
+        if (stage) {
+          await stage.setContent(part.content);
+        } else {
+          stage = await mountExportStage({
+            extensions: source!.extensions,
+            content: part.content,
+            schemaVersion: source!.schemaVersion,
+            documentStyling: source!.documentStyling,
+            customCSS: source!.customCSS,
+            signal,
+          });
+        }
+        const built = await buildPrintHtml({
+          editor: stage.editor,
+          pageSetup: stage.pageSetup,
+          orientation: stage.orientation,
+          isPagesActive: true,
+          placement: stage.placement,
+          ipfsImageFetchFn: source!.ipfsImageFetchFn,
+          fetchV1ImageFn: source!.fetchV1ImageFn,
+          debugMarkers,
+        });
+        stageOptions ??= built.options;
+        htmls.push(built.html);
+      }
+    }
+
+    const options: ContentPrintOptions = {
+      ...(liveOptions ?? stageOptions),
+    };
+    if (source?.customCSS !== undefined) options.customCSS = source.customCSS;
+    return { html: htmls.join(PRINT_PART_BREAK), options };
+  } finally {
+    stage?.destroy();
+  }
+}
