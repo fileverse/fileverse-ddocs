@@ -476,6 +476,16 @@ describe.each([
     expect(storage().flush()).toEqual(expected());
   });
 
+  it('flush({ force: true }) runs a pass when none is pending', () => {
+    enableAndSettle();
+    storage().flush();
+    const before = storage().lastPass!.count;
+    storage().flush();
+    expect(storage().lastPass!.count).toBe(before);
+    storage().flush({ force: true });
+    expect(storage().lastPass!.count).toBe(before + 1);
+  });
+
   it('flush runs a pending settle follow-up until idle', () => {
     let n = 0;
     collect.mockImplementation(() => {

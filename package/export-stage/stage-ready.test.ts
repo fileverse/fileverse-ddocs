@@ -57,6 +57,14 @@ describe('waitForStageReady', () => {
     await vi.advanceTimersByTimeAsync(300);
     expect((await p).pageStarts).toHaveLength(1);
   });
+  it('forces a pass on every settle check', async () => {
+    const flush = vi.spyOn(editor.storage.pagination, 'flush');
+    const p = waitForStageReady(editor, host);
+    await vi.advanceTimersByTimeAsync(300);
+    await p;
+    expect(flush).toHaveBeenCalledWith({ force: true });
+    expect(flush.mock.calls.every(([o]) => o?.force === true)).toBe(true);
+  });
   it('settles when an image errors', async () => {
     const img = pendingImage();
     const p = waitForStageReady(editor, host);

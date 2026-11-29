@@ -109,7 +109,7 @@ async function settledPlacement(
   const pagination = editor.storage.pagination;
   let previous: string | null = null;
   for (;;) {
-    const placement = pagination.flush();
+    const placement = pagination.flush({ force: true });
     if (!placement || pagination.failed) {
       throw new ExportStageError('layout', 'The page layout pass failed');
     }
