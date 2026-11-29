@@ -31,6 +31,7 @@ interface UseDdocExportArgs {
   copyAo3Html?: CopyAo3Html;
   onExportError?: ExportErrorHandler;
   stageSource?: StagePrintSource;
+  signal?: AbortSignal;
 }
 
 const useDdocExport = ({
@@ -41,6 +42,7 @@ const useDdocExport = ({
   copyAo3Html,
   onExportError,
   stageSource,
+  signal: jobSignal,
 }: UseDdocExportArgs) => {
   const normalizeTabTitle = useCallback(
     (title?: string) => (title || 'Untitled').replace(/\s+/g, ' ').trim(),
@@ -160,6 +162,7 @@ const useDdocExport = ({
 
     await runPrintJob({
       build: async (signal) => {
+        signal.throwIfAborted();
         const parts = buildParts();
         const stage = parts.some((part) => part.kind === 'stage')
           ? (stageSource ?? stageSourceFor(editor, inputs))
@@ -176,10 +179,12 @@ const useDdocExport = ({
       format: 'pdf',
       stage: 'all-tabs:pages',
       onExportError: onExportError ?? inputs?.onExportError,
+      signal: jobSignal,
     });
   }, [
     editor,
     escapeHtml,
+    jobSignal,
     normalizeTabTitle,
     onExportError,
     stageSource,

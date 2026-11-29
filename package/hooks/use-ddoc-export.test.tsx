@@ -565,6 +565,30 @@ describe.each([1, 2] as const)(
       expect(mocks.runPrintJob.mock.calls[0][0].rethrow).toBeUndefined();
     });
 
+    it('hands the given signal to the print job', async () => {
+      const { signal } = new AbortController();
+      await exportAll({ signal });
+      expect(mocks.runPrintJob.mock.calls[0][0].signal).toBe(signal);
+    });
+
+    it('does not read the Y.Doc when the job is already aborted', async () => {
+      const controller = new AbortController();
+      controller.abort();
+      const getXmlFragment = vi.spyOn(ydoc, 'getXmlFragment');
+      let buildError: unknown;
+      mocks.runPrintJob.mockImplementation(async (args) => {
+        buildError = await args.build(args.signal).then(
+          () => undefined,
+          (error: unknown) => error,
+        );
+        return 'cancelled';
+      });
+      await exportAll({ signal: controller.signal });
+      expect(buildError).toBe(controller.signal.reason);
+      expect(getXmlFragment).not.toHaveBeenCalled();
+      expect(mocks.buildPrintDocument).not.toHaveBeenCalled();
+    });
+
     it('hands the job to runPrintJob after stopping its own watchdog', async () => {
       await exportAll();
       expect(mocks.stopWatchdog.mock.invocationCallOrder[0]).toBeLessThan(

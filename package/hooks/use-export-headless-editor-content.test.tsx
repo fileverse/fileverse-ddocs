@@ -1,6 +1,9 @@
 import { act, renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { JSONContent } from '@tiptap/core';
+import * as Y from 'yjs';
+import { toUint8Array } from 'js-base64';
+import { yXmlFragmentToProsemirrorJSON } from 'y-prosemirror';
 import {
   createHeadlessEditorRuntime,
   TabbedJSONContent,
@@ -149,8 +152,14 @@ describe('useExportHeadlessEditorContent PDF', () => {
     ];
     const ipfsImageFetchFn = vi.fn();
     const fetchV1ImageFn = vi.fn();
+    const content = encodedDoc('Hello');
+    const decoded = new Y.Doc();
+    Y.applyUpdate(decoded, toUint8Array(content));
+    const activeTabJson = yXmlFragmentToProsemirrorJSON(
+      decoded.getXmlFragment('default'),
+    );
     await exportPdf({
-      content: encodedDoc('Hello'),
+      content,
       pageSetup: pages,
       fontFamily: 'Lora',
       customCSS: 'p{}',
@@ -168,9 +177,8 @@ describe('useExportHeadlessEditorContent PDF', () => {
       stage: 'headless:pdf',
     });
     const { parts, stage } = lastBuild();
-    expect(parts).toHaveLength(1);
-    expect(parts[0].kind).toBe('stage');
-    expect(JSON.stringify(parts[0].content)).toContain('Hello');
+    expect(parts).toEqual([{ kind: 'stage', content: activeTabJson }]);
+    expect(JSON.stringify(activeTabJson)).toContain('Hello');
     expect(stage.documentStyling).toEqual({
       fontFamily: 'Lora',
       pageSetup: pages,
@@ -365,6 +373,27 @@ describe('useExportHeadlessEditorContent PDF', () => {
       void rendered.result.current.exportModalProps.onExport({
         format: 'pdf',
         tab: 'current',
+      });
+    });
+    await vi.waitFor(() => expect(signal).toBeDefined());
+    expect(signal!.aborted).toBe(false);
+    rendered.unmount();
+    expect(signal!.aborted).toBe(true);
+  });
+
+  it('aborts an all-tabs job in flight when the hook unmounts', async () => {
+    let signal: AbortSignal | undefined;
+    mocks.runPrintJob.mockImplementation(async (args) => {
+      signal = args.signal;
+      await new Promise(() => {});
+    });
+    const rendered = openSession({
+      content: encodedTabbedDoc(['First', 'Second']),
+    });
+    act(() => {
+      void rendered.result.current.exportModalProps.onExport({
+        format: 'pdf',
+        tab: 'all',
       });
     });
     await vi.waitFor(() => expect(signal).toBeDefined());

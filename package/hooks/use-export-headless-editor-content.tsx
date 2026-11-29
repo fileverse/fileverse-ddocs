@@ -378,6 +378,7 @@ export const useExportHeadlessEditorContent = (
     exportOptions,
     onExportError: exportErrorHandler,
     stageSource: ddocExportSession?.stageSource,
+    signal: ddocExportSession?.abortController.signal,
   });
 
   const tabOptions = useMemo<ExportTabOption[]>(() => {
