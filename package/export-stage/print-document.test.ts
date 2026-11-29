@@ -182,6 +182,51 @@ describe('buildPrintDocument', () => {
     expect(vi.mocked(mountExportStage).mock.calls[0][0].signal).toBe(signal);
   });
 
+  describe("with Tiptap's base style on the page", () => {
+    const addTiptapStyle = () => {
+      const el = document.createElement('style');
+      el.setAttribute('data-tiptap-style', '');
+      el.textContent = '.ProseMirror { white-space: break-spaces; }';
+      document.head.appendChild(el);
+      return el;
+    };
+    afterEach(() => {
+      document
+        .querySelectorAll('style[data-tiptap-style]')
+        .forEach((el) => el.remove());
+    });
+
+    it('returns the style text read while the stage was mounted', async () => {
+      vi.mocked(mountExportStage).mockImplementationOnce(async () => {
+        const el = addTiptapStyle();
+        fakeStage.destroy.mockImplementationOnce(() => el.remove());
+        return fakeStage as never;
+      });
+      const out = await buildPrintDocument({
+        parts: [{ kind: 'stage', content: docA }],
+        stage: stageSource,
+      });
+      expect(document.querySelector('style[data-tiptap-style]')).toBeNull();
+      expect(out.options.baseCSS).toBe(
+        '.ProseMirror { white-space: break-spaces; }',
+      );
+    });
+
+    it('returns none for live parts only', async () => {
+      addTiptapStyle();
+      const out = await buildPrintDocument({
+        parts: [
+          {
+            kind: 'live',
+            editor: { storage: {} } as unknown as Editor,
+            inputs: { isPagesActive: false, pageSetup },
+          },
+        ],
+      });
+      expect(out.options.baseCSS).toBeUndefined();
+    });
+  });
+
   it('throws stage-mount for a stage part without a stage source', async () => {
     await expect(
       buildPrintDocument({ parts: [{ kind: 'stage', content: docA }] }),

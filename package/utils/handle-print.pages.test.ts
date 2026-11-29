@@ -239,3 +239,49 @@ describe('content print, pages', () => {
     expect(readMounted()).toEqual({ style: '', host: '' });
   });
 });
+
+describe('content print, pages, base CSS', () => {
+  const BASE = '.ProseMirror { white-space: break-spaces; }';
+  const options = {
+    pageSetup: { mode: 'pages', paper: 'a4' },
+    baseCSS: BASE,
+  } as const;
+  const baseStyle = () =>
+    document.querySelector('style[data-ddoc-print="base"]');
+
+  beforeEach(() => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+  });
+  afterEach(() => {
+    document
+      .querySelectorAll('style[data-tiptap-style]')
+      .forEach((el) => el.remove());
+  });
+
+  it('adds the base style before the print style when no editor keeps it', () => {
+    const { cleanup } = mountContentPrintHost(HTML, options);
+    const styles = [
+      ...document.head.querySelectorAll('style[data-ddoc-print]'),
+    ];
+    expect(baseStyle()?.textContent).toBe(BASE);
+    expect(styles.indexOf(baseStyle()!)).toBe(0);
+    expect(styles.length).toBeGreaterThan(1);
+    cleanup();
+    expect(baseStyle()).toBeNull();
+  });
+
+  it('adds nothing while a Tiptap style is on the page', () => {
+    const tiptap = document.createElement('style');
+    tiptap.setAttribute('data-tiptap-style', '');
+    document.head.appendChild(tiptap);
+    const { cleanup } = mountContentPrintHost(HTML, options);
+    expect(baseStyle()).toBeNull();
+    cleanup();
+  });
+
+  it('adds nothing for a Pageless print', () => {
+    const { cleanup } = mountContentPrintHost(HTML, { baseCSS: BASE });
+    expect(baseStyle()).toBeNull();
+    cleanup();
+  });
+});

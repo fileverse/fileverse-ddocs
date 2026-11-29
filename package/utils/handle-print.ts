@@ -966,6 +966,9 @@ export type ContentPrintOptions = {
   >;
   // Raw author CSS; sanitised and scoped to the print host in Pages mode.
   customCSS?: string;
+  // Tiptap's base style, read while a stage was mounted; restored for the
+  // print host when no editor on the page keeps it.
+  baseCSS?: string;
 };
 
 // Pages mode prints with the editor's own CSS (docs/PAGES_MODE.md §4.4): no
@@ -1181,6 +1184,17 @@ export const mountContentPrintHost = (
   applyMarkerFonts(contentRoot);
   host.appendChild(contentRoot);
 
+  let baseStyleEl: HTMLStyleElement | null = null;
+  if (
+    isPages &&
+    options.baseCSS &&
+    !document.querySelector('style[data-tiptap-style]')
+  ) {
+    baseStyleEl = document.createElement('style');
+    baseStyleEl.setAttribute('data-ddoc-print', 'base');
+    baseStyleEl.textContent = options.baseCSS;
+    document.head.appendChild(baseStyleEl);
+  }
   document.head.appendChild(styleEl);
   let pageNumberEl: HTMLStyleElement | null = null;
   let stopMediaRatios: (() => void) | null = null;
@@ -1209,6 +1223,7 @@ export const mountContentPrintHost = (
   return {
     cleanup: () => {
       if (styleEl.parentNode) styleEl.parentNode.removeChild(styleEl);
+      baseStyleEl?.remove();
       pageNumberEl?.remove();
       stopMediaRatios?.();
       if (host.parentNode) host.parentNode.removeChild(host);

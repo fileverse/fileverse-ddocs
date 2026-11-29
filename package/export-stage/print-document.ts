@@ -48,6 +48,7 @@ export async function buildPrintDocument(args: {
     const htmls: string[] = [];
     let liveOptions: ContentPrintOptions | undefined;
     let stageOptions: ContentPrintOptions | undefined;
+    let baseCSS: string | undefined;
 
     for (const part of parts) {
       signal?.throwIfAborted();
@@ -88,6 +89,10 @@ export async function buildPrintDocument(args: {
           debugMarkers,
         });
         stageOptions ??= built.options;
+        // Gone once the stage unmounts if no other editor is on the page.
+        baseCSS ??=
+          document.querySelector('style[data-tiptap-style]')?.textContent ??
+          undefined;
         htmls.push(built.html);
       }
     }
@@ -96,6 +101,7 @@ export async function buildPrintDocument(args: {
       ...(liveOptions ?? stageOptions),
     };
     if (source?.customCSS !== undefined) options.customCSS = source.customCSS;
+    if (baseCSS) options.baseCSS = baseCSS;
     return { html: htmls.join(PRINT_PART_BREAK), options };
   } finally {
     stage?.destroy();
