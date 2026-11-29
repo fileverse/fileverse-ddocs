@@ -152,11 +152,23 @@ async function settledPlacement(
 export async function waitForStageReady(
   editor: Editor,
   host: HTMLElement,
-  options: { fontFamily?: string; timeouts?: Partial<StageTimeouts> } = {},
+  options: {
+    fontFamily?: string;
+    timeouts?: Partial<StageTimeouts>;
+    signal?: AbortSignal;
+  } = {},
 ): Promise<Placement> {
+  const { signal } = options;
+  signal?.throwIfAborted();
   const timeouts = { ...STAGE_TIMEOUTS, ...options.timeouts };
   const abort = new AbortController();
-  try {
+  let onOuterAbort: (() => void) | undefined;
+  const aborted = new Promise<never>((_, reject) => {
+    if (!signal) return;
+    onOuterAbort = () => reject(signal.reason);
+    signal.addEventListener('abort', onOuterAbort, { once: true });
+  });
+  const ready = async () => {
     const images = watchImages(host, abort.signal);
     // ensureLoaded swallows a failed load: the screen falls back too.
     const fonts = Promise.all(
@@ -170,13 +182,17 @@ export async function waitForStageReady(
       'Images did not load in time',
     );
     images.assertNoFailure();
-    return await within(
+    return within(
       settledPlacement(editor, images, abort.signal),
       timeouts.layout,
       'timeout',
       'The page layout did not settle in time',
     );
+  };
+  try {
+    return await Promise.race([ready(), aborted]);
   } finally {
     abort.abort();
+    if (onOuterAbort) signal?.removeEventListener('abort', onOuterAbort);
   }
 }

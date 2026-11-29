@@ -10,8 +10,15 @@ import { EditorWidthContext } from '../hooks/use-editor-media-query';
 import { TAB_EDITOR_ATTRIBUTES } from '../hooks/use-tab-editor';
 import type { Placement } from '../extensions/pagination/place';
 import type { DocumentStyling } from '../types';
+import { schemaHasDBlock } from '../utils/block-schema';
 import type { EditorWidthStore } from '../utils/editor-width-store';
-import { createStageHost, STAGE_WIDTH, type StageHost } from './stage-host';
+import { sanitizeCustomCss } from '../utils/sanitize-css';
+import {
+  createStageHost,
+  STAGE_HOST_ATTR,
+  STAGE_WIDTH,
+  type StageHost,
+} from './stage-host';
 import { resolveStagePageSetup, type StagePageSetup } from './stage-page-setup';
 import {
   ExportStageError,
@@ -30,26 +37,34 @@ export type ExportStageOptions = {
     DocumentStyling,
     'fontFamily' | 'pageSetup' | 'orientation'
   >;
+  customCSS?: string; // raw author CSS; sanitised and scoped to the stage here
   width?: number;
   timeouts?: Partial<StageTimeouts>;
+  // Aborting tears the stage down and rejects with the signal's reason.
+  signal?: AbortSignal;
 };
 
 export type ExportStage = StagePageSetup & {
   editor: Editor;
   host: HTMLElement;
-  placement: Placement;
+  readonly placement: Placement; // the latest settled one
+  setContent(content: JSONContent): Promise<Placement>; // swap, then settle
   destroy: () => void; // idempotent
 };
 
+const SWAP_META = 'exportStageSwap';
+
 // The stage lays out the doc it was given: no plugin or command may edit it.
-// Appended transactions are filtered too; Pagination's carry no steps.
+// Only setContent's swap passes; transactions appended in response (v1's
+// TrailingNode) carry no meta and are refused with the rest.
 const NoDocChanges = Extension.create({
   name: 'exportStageNoDocChanges',
   addProseMirrorPlugins() {
     return [
       new Plugin({
         key: new PluginKey('exportStageNoDocChanges'),
-        filterTransaction: (tr) => !tr.docChanged,
+        filterTransaction: (tr) =>
+          !tr.docChanged || tr.getMeta(SWAP_META) === true,
       }),
     ];
   },
@@ -81,14 +96,17 @@ export async function mountExportStage({
   content,
   schemaVersion,
   documentStyling,
+  customCSS,
   width,
   timeouts,
+  signal,
 }: ExportStageOptions): Promise<ExportStage> {
   let stageHost: StageHost | undefined;
   let editor: Editor | undefined;
   let root: Root | undefined;
   let destroyed = false;
   let renderError: { error: unknown } | undefined;
+  let contentError: { error: unknown } | undefined;
   let rejectRender: (error: unknown) => void = () => {};
   const renderFailed = new Promise<never>((_, reject) => {
     rejectRender = reject;
@@ -99,10 +117,24 @@ export async function mountExportStage({
     rejectRender(error);
   };
 
+  let rejectAborted: (reason: unknown) => void = () => {};
+  const aborted = new Promise<never>((_, reject) => {
+    rejectAborted = reject;
+  });
+  aborted.catch(() => {});
+  const onAbort = () => {
+    try {
+      destroy();
+    } finally {
+      rejectAborted(signal?.reason);
+    }
+  };
+
   // The React root unmounts before the editor is destroyed (Tiptap 3.34).
   const destroy = () => {
     if (destroyed) return;
     destroyed = true;
+    signal?.removeEventListener('abort', onAbort);
     try {
       root?.unmount();
     } finally {
@@ -115,6 +147,8 @@ export async function mountExportStage({
   };
 
   try {
+    signal?.throwIfAborted();
+    signal?.addEventListener('abort', onAbort, { once: true });
     const setup = resolveStagePageSetup(documentStyling);
     stageHost = createStageHost({
       ...setup,
@@ -122,11 +156,25 @@ export async function mountExportStage({
       fontFamily: documentStyling?.fontFamily,
     });
 
+    const css = sanitizeCustomCss(
+      customCSS,
+      `[${STAGE_HOST_ATTR}] .ProseMirror.ProseMirror`,
+    );
+    if (css) {
+      const style = document.createElement('style');
+      style.textContent = css;
+      stageHost.host.appendChild(style);
+    }
+
     // Node views are first built at construction; build them under the host.
     const stageEditor = new Editor({
       element: stageHost.host.appendChild(document.createElement('div')),
       extensions: [...extensions, NoDocChanges],
       content,
+      enableContentCheck: true,
+      onContentError: ({ error }) => {
+        contentError ??= { error };
+      },
       editable: true,
       autofocus: false,
       textDirection: 'auto',
@@ -138,6 +186,19 @@ export async function mountExportStage({
       },
     });
     editor = stageEditor;
+    if (schemaHasDBlock(stageEditor.schema) !== (schemaVersion === 1)) {
+      throw new ExportStageError(
+        'stage-mount',
+        'schemaVersion does not match the extensions',
+      );
+    }
+    if (contentError) {
+      throw new ExportStageError(
+        'stage-mount',
+        'The content does not fit the schema',
+        { cause: contentError.error },
+      );
+    }
 
     // Node views answer width queries from the stage, never from the window.
     const stageWidth = width ?? STAGE_WIDTH;
@@ -172,13 +233,14 @@ export async function mountExportStage({
       zoom: 1,
     });
 
-    const placement = await Promise.race([
-      waitForStageReady(stageEditor, stageHost.host, {
+    const host = stageHost.host;
+    const settle = () =>
+      waitForStageReady(stageEditor, host, {
         fontFamily: documentStyling?.fontFamily,
         timeouts,
-      }),
-      renderFailed,
-    ]);
+        signal,
+      });
+    let latest = await Promise.race([settle(), renderFailed, aborted]);
     if (!stageHost.host.contains(stageEditor.view.dom)) {
       throw new ExportStageError(
         'stage-mount',
@@ -186,11 +248,45 @@ export async function mountExportStage({
       );
     }
 
+    const setContent = async (next: JSONContent) => {
+      signal?.throwIfAborted();
+      if (destroyed) {
+        throw new ExportStageError('stage-mount', 'The stage is destroyed');
+      }
+      const { schema } = stageEditor;
+      let node;
+      try {
+        node = schema.nodeFromJSON(next);
+        if (node.type !== schema.topNodeType) {
+          throw new RangeError('The content is not a document');
+        }
+        node.check();
+      } catch (cause) {
+        throw new ExportStageError(
+          'stage-mount',
+          'The content does not fit the schema',
+          { cause },
+        );
+      }
+      const { tr, doc } = stageEditor.state;
+      stageEditor.view.dispatch(
+        tr
+          .replaceWith(0, doc.content.size, node.content)
+          .setMeta(SWAP_META, true)
+          .setMeta('addToHistory', false),
+      );
+      latest = await Promise.race([settle(), renderFailed, aborted]);
+      return latest;
+    };
+
     return {
       ...setup,
       editor: stageEditor,
-      host: stageHost.host,
-      placement,
+      host,
+      get placement() {
+        return latest;
+      },
+      setContent,
       destroy,
     };
   } catch (error) {
@@ -199,6 +295,7 @@ export async function mountExportStage({
     } catch {
       // The mount's own failure is the one to report.
     }
+    if (signal?.aborted) throw signal.reason;
     if (error instanceof ExportStageError) throw error;
     throw new ExportStageError(
       'stage-mount',

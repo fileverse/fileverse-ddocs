@@ -15,5 +15,8 @@ export function resolveStagePageSetup(
       orientation: styling.orientation ?? 'portrait',
     };
   }
-  return { pageSetup: { mode: 'pages', paper: 'a4' }, orientation: 'portrait' };
+  return {
+    pageSetup: { mode: 'pages', paper: 'a4' },
+    orientation: styling?.orientation ?? 'portrait',
+  };
 }

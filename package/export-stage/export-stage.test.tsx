@@ -8,6 +8,15 @@ import { STAGE_HOST_ATTR } from './stage-host';
 import { ExportStageError } from './stage-ready';
 import { stubLayout } from './test-layout';
 
+// jsdom gives a detached document no stylesheet, so the real sanitiser returns
+// ''. This stand-in keeps its contract: scope the rules, drop @import.
+vi.mock('../utils/sanitize-css', () => ({
+  sanitizeCustomCss: (raw: string | undefined, scope: string) => {
+    const rules = (raw ?? '').replace(/@import[^;]*;?/g, '').trim();
+    return rules ? `${scope} ${rules}` : '';
+  },
+}));
+
 const exts = (): AnyExtension[] => [
   ...getHeadlessExtensions().filter(
     (e) => !e.name.toLowerCase().startsWith('collaboration'),
@@ -298,6 +307,141 @@ describe('mountExportStage', () => {
       stage.editor.commands.insertContent('x');
       expect(stage.editor.getJSON()).toEqual(json);
       stage.destroy();
+    });
+  });
+
+  describe('options', () => {
+    const headless = (schemaVersion: 1 | 2) =>
+      getHeadlessExtensions({ schemaVersion }).filter(
+        (e) => !e.name.toLowerCase().startsWith('collaboration'),
+      );
+    const json = (html: string, schemaVersion: 1 | 2) => {
+      const editor = new Editor({
+        extensions: headless(schemaVersion),
+        content: html,
+        textDirection: 'auto',
+      });
+      const out = editor.getJSON();
+      editor.destroy();
+      return out;
+    };
+    const baseFor = (schemaVersion: 1 | 2, html = '<p>a</p>') => ({
+      extensions: [...headless(schemaVersion), Pagination],
+      content: json(html, schemaVersion),
+      schemaVersion,
+    });
+    const base = baseFor(1);
+    const v2Base = baseFor(2);
+    const invalid = { type: 'doc', content: [{ type: 'noSuchNode' }] };
+
+    it('puts sanitised custom CSS inside the host, scoped to the stage', async () => {
+      const stage = await mountExportStage({
+        ...base,
+        customCSS: 'p { color: red } @import url(x);',
+      });
+      const style = stage.host.querySelector('style')!;
+      expect(style.textContent).toContain(
+        '[data-ddoc-export-stage] .ProseMirror.ProseMirror',
+      );
+      expect(style.textContent).not.toContain('@import');
+      expect(
+        [...document.head.querySelectorAll('style')].some((el) =>
+          el.textContent?.includes(STAGE_HOST_ATTR),
+        ),
+      ).toBe(false);
+      stage.destroy();
+    });
+
+    it('adds no style element when the custom CSS sanitises to nothing', async () => {
+      const stage = await mountExportStage({
+        ...base,
+        customCSS: '@import url(x);',
+      });
+      expect(stage.host.querySelector('style')).toBeNull();
+      stage.destroy();
+    });
+
+    it('rejects with the abort reason and leaves no host when aborted', async () => {
+      const controller = new AbortController();
+      const mount = mountExportStage({ ...base, signal: controller.signal });
+      controller.abort(new DOMException('gone', 'AbortError'));
+      await expect(mount).rejects.toMatchObject({ name: 'AbortError' });
+      expect(document.querySelector(`[${STAGE_HOST_ATTR}]`)).toBeNull();
+    });
+
+    it('rejects with the reason when already aborted, without a host', async () => {
+      const reason = new Error('before');
+      const mount = mountExportStage({
+        ...base,
+        signal: AbortSignal.abort(reason),
+      });
+      await expect(mount).rejects.toBe(reason);
+      expect(document.querySelector(`[${STAGE_HOST_ATTR}]`)).toBeNull();
+    });
+
+    it('fails as stage-mount on content the schema would repair', async () => {
+      await expect(
+        mountExportStage({ ...base, content: invalid }),
+      ).rejects.toMatchObject({ stage: 'stage-mount' });
+      expect(document.querySelector(`[${STAGE_HOST_ATTR}]`)).toBeNull();
+    });
+
+    it('fails as stage-mount when schemaVersion does not match the extensions', async () => {
+      await expect(
+        mountExportStage({ ...v2Base, schemaVersion: 1 }),
+      ).rejects.toMatchObject({
+        stage: 'stage-mount',
+        message: 'schemaVersion does not match the extensions',
+      });
+      await expect(
+        mountExportStage({ ...base, schemaVersion: 2 }),
+      ).rejects.toMatchObject({ stage: 'stage-mount' });
+    });
+
+    describe.each([
+      [1, '<p>a</p><h2>last</h2>', '<p>b</p><p>c</p>'],
+      [2, '<p>a</p><h2>last</h2>', '<p>b</p><p>c</p>'],
+    ] as const)('schema v%i', (version, htmlA, htmlB) => {
+      const given = baseFor(version, htmlA);
+      const docB = json(htmlB, version);
+
+      it('setContent swaps the doc and returns the new placement', async () => {
+        const stage = await mountExportStage(given);
+        const placement = await stage.setContent(docB);
+        expect(stage.editor.getJSON()).toEqual(docB);
+        expect(stage.placement).toBe(placement);
+        stage.destroy();
+      });
+
+      it('still refuses other doc changes after a swap', async () => {
+        const stage = await mountExportStage(given);
+        await stage.setContent(docB);
+        stage.editor.commands.insertContent('x');
+        expect(stage.editor.getJSON()).toEqual(docB);
+        stage.destroy();
+      });
+
+      it('setContent fails as stage-mount on invalid content and keeps the stage usable', async () => {
+        const stage = await mountExportStage(given);
+        await expect(stage.setContent(invalid)).rejects.toMatchObject({
+          stage: 'stage-mount',
+        });
+        expect(stage.editor.getJSON()).toEqual(given.content);
+        stage.destroy();
+      });
+    });
+
+    it('setContent aborted mid-swap rejects with the reason and destroys the stage', async () => {
+      const controller = new AbortController();
+      const stage = await mountExportStage({
+        ...base,
+        signal: controller.signal,
+      });
+      const swap = stage.setContent(json('<p>b</p>', 1));
+      controller.abort(new DOMException('gone', 'AbortError'));
+      await expect(swap).rejects.toMatchObject({ name: 'AbortError' });
+      expect(stage.editor.isDestroyed).toBe(true);
+      expect(document.querySelector(`[${STAGE_HOST_ATTR}]`)).toBeNull();
     });
   });
 

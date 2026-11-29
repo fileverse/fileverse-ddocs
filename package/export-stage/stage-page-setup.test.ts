@@ -24,6 +24,13 @@ describe('resolveStagePageSetup', () => {
     });
   });
 
+  it('keeps the orientation a Pageless doc stores', () => {
+    expect(resolveStagePageSetup({ orientation: 'landscape' })).toEqual({
+      pageSetup: { mode: 'pages', paper: 'a4' },
+      orientation: 'landscape',
+    });
+  });
+
   it('treats missing styling as Pageless', () => {
     expect(resolveStagePageSetup()).toEqual({
       pageSetup: { mode: 'pages', paper: 'a4' },
