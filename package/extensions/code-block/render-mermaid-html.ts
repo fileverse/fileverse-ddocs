@@ -119,7 +119,20 @@ export async function renderMermaidBlocks(
       const wrapper = doc.createElement('div');
       wrapper.innerHTML = svg;
       const node = wrapper.firstElementChild;
-      if (node) el.replaceWith(node);
+      if (!node) continue;
+      // Print breaks and page starts sit on the block: keep them on a wrapper.
+      const printAttrs = [...el.attributes].filter((attr) =>
+        attr.name.startsWith('data-print-'),
+      );
+      if (printAttrs.length) {
+        wrapper.replaceChildren(node);
+        printAttrs.forEach((attr) =>
+          wrapper.setAttribute(attr.name, attr.value),
+        );
+        el.replaceWith(wrapper);
+      } else {
+        el.replaceWith(node);
+      }
     } catch {
       // Leave the original <pre> in place if rendering fails.
     }
