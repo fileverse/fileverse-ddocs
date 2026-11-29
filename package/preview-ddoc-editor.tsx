@@ -9,6 +9,7 @@ import {
   forwardRef,
   useEffect,
   useImperativeHandle,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -25,6 +26,10 @@ import { fadeInTransition, slideUpTransition } from './components/motion-div';
 import { PreviewContentLoader } from './components/preview-content-loader';
 import { DocumentOutline } from './components/toc/document-outline';
 import { DBlockToolbarProvider } from './extensions/d-block/dblock-toolbar';
+import {
+  setPrintInputs,
+  type PrintInputs,
+} from './extensions/pagination/print';
 
 const PreviewDdocEditorContent = forwardRef(
   (
@@ -61,6 +66,7 @@ const PreviewDdocEditorContent = forwardRef(
       documentStyling,
       theme,
       fonts,
+      onExportError,
     }: DdocProps & { contentClassName?: string; isLoading?: boolean },
     ref,
   ) => {
@@ -122,6 +128,24 @@ const PreviewDdocEditorContent = forwardRef(
       theme,
       fonts,
     });
+
+    // Prints from a preview take their layout from a stage (never Pages-active).
+    const printInputsRef = useRef<PrintInputs>({ isPagesActive: false });
+    printInputsRef.current = {
+      pageSetup: documentStyling?.pageSetup,
+      orientation: documentStyling?.orientation,
+      fontFamily: documentStyling?.fontFamily,
+      isPagesActive: false,
+      ipfsImageFetchFn,
+      fetchV1ImageFn,
+      stageExtensions: rest.buildStageExtensions,
+      onExportError,
+    };
+    useLayoutEffect(() => {
+      if (!editor || editor.isDestroyed) return;
+      setPrintInputs(editor, () => printInputsRef.current);
+      return () => setPrintInputs(editor, null);
+    }, [editor]);
 
     useImperativeHandle(
       ref,
