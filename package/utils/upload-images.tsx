@@ -7,7 +7,7 @@ import { Decoration, DecorationSet, EditorView } from '@tiptap/pm/view';
 import type { Node as ProseMirrorNode } from '@tiptap/pm/model';
 import { Mapping, StepMap } from '@tiptap/pm/transform';
 import { ySyncPluginKey } from '@tiptap/y-tiptap';
-import { IMG_UPLOAD_SETTINGS } from '../components/editor-utils';
+import { IMG_UPLOAD_SETTINGS } from './img-upload-settings';
 import { arrayBufferToBase64, decryptImage, fetchImage } from './security';
 import { toByteArray } from 'base64-js';
 import { IpfsImageUploadResponse } from '../types';

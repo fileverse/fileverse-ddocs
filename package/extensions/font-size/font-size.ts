@@ -1,5 +1,5 @@
 import { Attributes, Extension } from '@tiptap/core';
-import { FONT_SIZES } from '../../components/editor-utils';
+import { FONT_SIZES } from '../../utils/typography';
 
 declare module '@tiptap/core' {
   interface Commands<ReturnType> {

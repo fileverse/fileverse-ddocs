@@ -131,16 +131,8 @@ export const ERR_MSG_MAP = {
   IMAGE_SIZE: 'Image size should be less than 10MB',
 };
 
-export const IMG_UPLOAD_SETTINGS = {
-  Extended: {
-    maxSize: 1024 * 1024 * 10,
-    errorMsg: 'Image size should be less than 10MB',
-  },
-  Base: {
-    maxSize: 1024 * 100,
-    errorMsg: 'Image size should be less than 100kb',
-  },
-};
+import { IMG_UPLOAD_SETTINGS } from '../utils/img-upload-settings';
+export { IMG_UPLOAD_SETTINGS };
 
 export function shortcutAction(
   event: Pick<
