@@ -403,7 +403,7 @@ const fonts: FontDescriptor[] = [
 | `customCSS`                                         | `string`                                | The doc's custom CSS, sanitised and applied to the printout                          |
 | `ipfsImageFetchFn`, `fetchV1ImageFn`                | as on `DdocEditor`                      | Fetch secure images; without them a doc with secure images fails with stage `images` |
 
-`onExportError` is an option of the hook, `useExportHeadlessEditorContent({ onExportError })`, and is called as `onExportError(error, { format, stage })`. It receives every export failure, including the 60 s watchdog. A failed PDF export also shows an error toast. Unmounting the hook cancels an export in progress.
+`onExportError` is an option of the hook, `useExportHeadlessEditorContent({ onExportError })`, and is called as `onExportError(error, { format, stage })`. It receives every export failure, including the 60 s watchdog. A failed PDF export also shows an error toast. Unmounting the hook cancels a PDF export in progress; the other formats are not cancelled.
 
 ## Steps to run this example locally
 

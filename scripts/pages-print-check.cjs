@@ -16,11 +16,13 @@
  * back: page n must carry exactly §Pn§, and the PDF has the store's page count.
  *
  * --stage (docs/PDF_EXPORT.md §6.2, M1): per fixture, schema and paper, the
- * live print, the editor page's stage print and the folder page's export give
- * the same page count and first text on every page; the folder export changes
- * nothing visible; Pageless prints as its A4 Pages layout; the stage print's
- * colours do not follow the theme or the canvas background; custom CSS
- * reaches the folder export as it reaches the editor.
+ * live print, the editor page's stage print, the tab print and the folder
+ * page's export through the headless hook have the same pages, every line of
+ * every page compared (live Mermaid blocks switched to preview first); a
+ * two-tab doc's all-tabs export equals its title pages and each tab's own PDF;
+ * the folder export changes nothing visible; Pageless prints as its A4 Pages
+ * layout; the stage print's colours do not follow the theme or the canvas
+ * background; custom CSS reaches the folder export as it reaches the editor.
  */
 const path = require('path');
 const fs = require('fs');

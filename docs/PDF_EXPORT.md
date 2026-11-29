@@ -127,7 +127,7 @@ A Tiptap editor mounted off screen and made inert, laid out exactly as Pages mod
 
 **Calls made in M1** (the user has not confirmed them):
 
-- A Pageless doc prints on A4 through the Pages print CSS, (decision, §2). It gains 1 inch margins, the editor's fonts and spacing, and the page number at the bottom right (my call: no special case). A Pageless doc that stores landscape prints on A4 landscape (my call; M0 turned it into A4 portrait). A doc in Pages mode keeps its own paper and orientation.
+- A Pageless doc prints on A4 through the Pages print CSS (decision, §2). It gains 1 inch margins, the editor's fonts and spacing, and the page number at the bottom right (my call: no special case). A Pageless doc that stores landscape prints on A4 landscape (my call; M0 turned it into A4 portrait). A doc in Pages mode keeps its own paper and orientation.
 - Print and PDF export show the progress element on `body`, and PDF export no longer uses the in-text inline loader (my call).
 - The editor's own print paths no longer fall back to printing `editor.getHTML()` or to the plain Pageless path when the layout cannot be built (my call). Cmd/Ctrl+P, toolbar Print and Export ▸ PDF used to fall back to the plain Pageless path when the Pages print threw.
 
