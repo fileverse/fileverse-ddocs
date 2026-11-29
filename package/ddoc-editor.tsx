@@ -108,12 +108,8 @@ import {
   PageGrid,
 } from './extensions/pagination/page-grid';
 import { PageSheets } from './components/page-sheets';
-import {
-  buildPrintHtml,
-  resolvePrintPlacement,
-  type PrintInputs,
-} from './extensions/pagination/print';
-import { handleContentPrint } from './utils/handle-print';
+import { type PrintInputs } from './extensions/pagination/print';
+import { printTabThroughLayout } from './export-stage/print-tab';
 import {
   EditorWidthContext,
   useEditorMediaQuery,
@@ -662,15 +658,10 @@ const DdocEditor = forwardRef(
         },
         printCurrentTab: async () => {
           if (!editor) return;
-          const { html, options } = await buildPrintHtml({
-            editor,
-            ...printInputsRef.current,
-            placement: resolvePrintPlacement(
-              editor,
-              printInputsRef.current.isPagesActive,
-            ),
+          await printTabThroughLayout(editor, {
+            format: 'print',
+            rethrow: true,
           });
-          await handleContentPrint(html, options);
         },
         terminateSession,
         updateSessionTitle: (args: {

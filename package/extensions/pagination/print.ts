@@ -4,10 +4,7 @@ import type { DdocProps, PageSetup } from '../../types';
 import { getTemporaryEditor } from '../../utils/helpers';
 import { getZoomScale } from '../../utils/zoom';
 import type { ExportErrorHandler } from '../../utils/export-watchdog';
-import {
-  handleContentPrint,
-  type ContentPrintOptions,
-} from '../../utils/handle-print';
+import type { ContentPrintOptions } from '../../utils/handle-print';
 import { renderMermaidBlocks } from '../code-block/render-mermaid-html';
 import { searchForSecureImageNodeAndEmbedImageContent } from '../mardown-paste-handler';
 import { ExportStageError } from '../../export-stage/stage-ready';
@@ -312,18 +309,4 @@ export function setPrintInputs(
 
 export function getPrintInputs(editor: Editor): PrintInputs | undefined {
   return printInputsByEditor.get(editor)?.();
-}
-
-// Prints the tab through the Pages pipeline. False (nothing printed) means the
-// caller keeps its Pageless path.
-export async function printPagesTab(editor: Editor): Promise<boolean> {
-  const inputs = getPrintInputs(editor);
-  if (inputs?.pageSetup?.mode !== 'pages') return false;
-  const { html, options } = await buildPrintHtml({
-    editor,
-    ...inputs,
-    placement: resolvePrintPlacement(editor, inputs.isPagesActive),
-  });
-  handleContentPrint(html, options);
-  return true;
 }

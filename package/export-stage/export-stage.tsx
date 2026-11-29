@@ -7,7 +7,7 @@ import { Editor, EditorContent } from '@tiptap/react';
 import { EditorProvider } from '../context/editor-context';
 import { EditingProvider } from '../hooks/use-editing-context';
 import { EditorWidthContext } from '../hooks/use-editor-media-query';
-import { TAB_EDITOR_ATTRIBUTES } from '../hooks/use-tab-editor';
+import { TAB_EDITOR_ATTRIBUTES } from '../utils/tab-editor-attributes';
 import type { Placement } from '../extensions/pagination/place';
 import type { DocumentStyling } from '../types';
 import { schemaHasDBlock } from '../utils/block-schema';

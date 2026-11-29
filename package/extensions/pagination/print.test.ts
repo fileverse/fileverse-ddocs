@@ -5,11 +5,10 @@ import { getHeadlessExtensions } from '../../hooks/use-headless-editor';
 import { searchForSecureImageNodeAndEmbedImageContent } from '../mardown-paste-handler';
 import {
   buildPrintHtml,
+  getPrintInputs,
   resolvePrintPlacement,
   setPrintInputs,
-  printPagesTab,
 } from './print';
-import { handleContentPrint } from '../../utils/handle-print';
 import { mountEditorContent } from '../../utils/mount-editor-content';
 import type { Placement } from './place';
 
@@ -19,8 +18,6 @@ vi.mock('../mardown-paste-handler', async (importOriginal) => ({
     async (doc: PMNode) => doc,
   ),
 }));
-
-vi.mock('../../utils/handle-print', () => ({ handleContentPrint: vi.fn() }));
 
 const pages = { mode: 'pages', paper: 'a4' } as const;
 
@@ -417,69 +414,17 @@ describe('resolvePrintPlacement', () => {
   });
 });
 
-describe('printPagesTab', () => {
-  let editor: Editor;
-  beforeEach(() => {
-    editor = new Editor({ extensions: getHeadlessExtensions() });
-    editor.commands.setContent('<p>alpha beta</p><p>gamma</p>');
-    vi.mocked(handleContentPrint).mockClear();
-  });
-  afterEach(() => editor.destroy());
-
-  const withBreak = () => {
-    const doc = editor.state.doc;
-    const pos = textPos(doc, 'beta');
-    const placement: Placement = {
-      breaks: [{ kind: 'inText', pos }],
-      pageStarts: [
-        { kind: 'before', pos: 0 },
-        { kind: 'inText', pos },
-      ],
-      pageCount: 2,
-      spacers: [],
-    };
-    (editor.storage as unknown as Record<string, unknown>).pagination = {
-      flush: () => placement,
-    };
-  };
-
-  it('returns false and prints nothing without registered inputs', async () => {
-    expect(await printPagesTab(editor)).toBe(false);
-    expect(handleContentPrint).not.toHaveBeenCalled();
-  });
-
-  it('returns false for a Pageless pageSetup', async () => {
-    setPrintInputs(editor, () => ({
-      pageSetup: { mode: 'pageless', paper: 'a4' },
-      isPagesActive: false,
-    }));
-    expect(await printPagesTab(editor)).toBe(false);
-    expect(handleContentPrint).not.toHaveBeenCalled();
-  });
-
-  it('prints with the Pages options and the live placement', async () => {
+describe('print inputs registry', () => {
+  it('returns what the registered getter returns, until unregistered', () => {
+    const editor = new Editor({ extensions: getHeadlessExtensions() });
+    expect(getPrintInputs(editor)).toBeUndefined();
     setPrintInputs(editor, () => ({ pageSetup: pages, isPagesActive: true }));
-    withBreak();
-    expect(await printPagesTab(editor)).toBe(true);
-    const [html, options] = vi.mocked(handleContentPrint).mock.calls[0];
-    expect(options?.pageSetup).toEqual(pages);
-    expect(html).toContain('data-print-break');
-  });
-
-  it('Pages wanted but inactive prints Pages CSS with no breaks', async () => {
-    setPrintInputs(editor, () => ({
-      pageSetup: { mode: 'pages', paper: 'letter' },
-      isPagesActive: false,
-    }));
-    await printPagesTab(editor);
-    const [html, options] = vi.mocked(handleContentPrint).mock.calls[0];
-    expect(options?.pageSetup?.paper).toBe('letter');
-    expect(html).not.toContain('data-print-break');
-  });
-
-  it('setPrintInputs(editor, null) unregisters', async () => {
-    setPrintInputs(editor, () => ({ pageSetup: pages, isPagesActive: false }));
+    expect(getPrintInputs(editor)).toEqual({
+      pageSetup: pages,
+      isPagesActive: true,
+    });
     setPrintInputs(editor, null);
-    expect(await printPagesTab(editor)).toBe(false);
+    expect(getPrintInputs(editor)).toBeUndefined();
+    editor.destroy();
   });
 });

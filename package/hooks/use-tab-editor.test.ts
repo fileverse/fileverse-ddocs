@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, afterEach } from 'vitest';
+import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
 import { Editor } from '@tiptap/react';
 import { Extension, getSchema, type AnyExtension } from '@tiptap/core';
 import { renderHook } from '@testing-library/react';
@@ -28,16 +28,17 @@ import {
   startOf,
   track,
 } from '../extensions/caret-marks/test-helpers';
-import { printPagesTab } from '../extensions/pagination/print';
-import { handleContentPrint } from '../utils/handle-print';
+import { printTabThroughLayout } from '../export-stage/print-tab';
+import { handleContentPrint, handlePrint } from '../utils/handle-print';
 import { DEFAULT_DBLOCK_RUNTIME_STATE } from '../extensions/d-block/dblock-runtime';
 
-vi.mock('../extensions/pagination/print', () => ({
-  printPagesTab: vi.fn(),
+vi.mock('../export-stage/print-tab', () => ({
+  printTabThroughLayout: vi.fn(),
 }));
 vi.mock('../utils/handle-print', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../utils/handle-print')>()),
   handleContentPrint: vi.fn(),
+  handlePrint: vi.fn(),
 }));
 
 /**
@@ -88,26 +89,31 @@ describe('TAB_EDITOR_ATTRIBUTES', () => {
 describe('printTab', () => {
   const fake = { getHTML: () => '<p>x</p>' } as unknown as Editor;
 
-  it('falls back to the plain print and logs when Pages print rejects', async () => {
-    const err = vi.spyOn(console, 'error').mockImplementation(() => {});
+  beforeEach(() => {
+    vi.mocked(printTabThroughLayout).mockReset().mockResolvedValue('printed');
     vi.mocked(handleContentPrint).mockClear();
-    vi.mocked(printPagesTab).mockRejectedValue(new Error('boom'));
-    await printTab(fake, false, []);
-    expect(err).toHaveBeenCalled();
-    expect(handleContentPrint).toHaveBeenCalledWith('<p>x</p>');
-    err.mockRestore();
+    vi.mocked(handlePrint).mockClear();
   });
 
-  it('does not run the plain print twice when it throws', async () => {
-    const err = vi.spyOn(console, 'error').mockImplementation(() => {});
-    vi.mocked(handleContentPrint).mockClear();
-    vi.mocked(handleContentPrint).mockImplementationOnce(() => {
-      throw new Error('print blocked');
+  it('prints the slides in presentation mode and nothing else', async () => {
+    await printTab(fake, true, ['s1']);
+    expect(handlePrint).toHaveBeenCalledWith(['s1']);
+    expect(printTabThroughLayout).not.toHaveBeenCalled();
+  });
+
+  it('prints through the layout and never calls handleContentPrint itself', async () => {
+    await printTab(fake, false, []);
+    expect(printTabThroughLayout).toHaveBeenCalledWith(fake, {
+      format: 'print',
     });
-    vi.mocked(printPagesTab).mockResolvedValue(false);
-    await expect(printTab(fake, false, [])).rejects.toThrow('print blocked');
-    expect(handleContentPrint).toHaveBeenCalledTimes(1);
-    err.mockRestore();
+    expect(handlePrint).not.toHaveBeenCalled();
+    expect(handleContentPrint).not.toHaveBeenCalled();
+  });
+
+  it('does not fall back to the plain HTML when the layout print rejects', async () => {
+    vi.mocked(printTabThroughLayout).mockRejectedValue(new Error('boom'));
+    await expect(printTab(fake, false, [])).rejects.toThrow('boom');
+    expect(handleContentPrint).not.toHaveBeenCalled();
   });
 });
 

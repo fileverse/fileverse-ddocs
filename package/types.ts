@@ -188,6 +188,8 @@ export type PageSetup = {
   paper: 'a4' | 'letter';
 };
 
+export type DdocEditorPrintHandle = { printCurrentTab: () => Promise<void> };
+
 export type ExportErrorContext = {
   format: string;
   /** Last step reached before the failure, e.g. `embed-images`, `print`, `timeout`. */
