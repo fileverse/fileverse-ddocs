@@ -361,7 +361,8 @@ export const installPagesDebug = (deps: PagesDebugDeps) => {
       cleanup = null;
       const editor = deps.getEditor();
       if (!editor || editor.isDestroyed) return;
-      const inputs = getPrintInputs(editor);
+      const registered = getPrintInputs(editor);
+      const inputs = registered && { ...registered, debugMarkers };
       const built = await buildPrintDocument({
         parts: [tabPrintPart(editor, inputs)],
         stage:

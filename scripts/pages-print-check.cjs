@@ -50,7 +50,8 @@ async function loadPdfText() {
     process.exit(2);
   }
   // `byPosition`: items top to bottom, then left to right, not in stream
-  // order (Chrome emits a run with a debug marker after its neighbours).
+  // order (Chrome emits a run with a debug marker after its neighbours);
+  // `pages.lines` then holds each page's text grouped by baseline.
   return async (bytes, { byPosition = false } = {}) => {
     const doc = await pdfjs.getDocument({
       data: new Uint8Array(bytes),
@@ -58,17 +59,46 @@ async function loadPdfText() {
       verbosity: 0,
     }).promise;
     const pages = [];
+    pages.lines = [];
     for (let n = 1; n <= doc.numPages; n += 1) {
       const content = await (await doc.getPage(n)).getTextContent();
       const items = content.items.filter((item) => item.str);
       if (byPosition) {
         const y = (item) => Math.round(item.transform[5]);
         items.sort((a, b) => y(b) - y(a) || a.transform[4] - b.transform[4]);
+        pages.lines.push(groupLines(items));
       }
       pages.push(items.map((item) => item.str).join(''));
     }
     return pages;
   };
+}
+
+const stripText = (text) =>
+  text.replace(/§\s*P\s*\d+\s*§/g, '').replace(/\s+/g, '');
+
+// Items sorted top to bottom; a line ends where the baseline moves by > 2pt.
+function groupLines(items) {
+  const lines = [];
+  let line = null;
+  for (const item of items) {
+    const y = item.transform[5];
+    if (!line || Math.abs(line.y - y) > 2) {
+      line = { y, items: [] };
+      lines.push(line);
+    }
+    line.items.push(item);
+  }
+  return lines
+    .map((l) =>
+      stripText(
+        l.items
+          .sort((a, b) => a.transform[4] - b.transform[4])
+          .map((item) => item.str)
+          .join(''),
+      ),
+    )
+    .filter(Boolean);
 }
 
 const firstText = (text) =>
@@ -685,6 +715,7 @@ async function printWith(chrome, ctx, mountJs, unmountJs, name) {
   const pages = await ctx.pdfText(bytes, { byPosition: true });
   // Stream order for the marker check.
   pages.stream = await ctx.pdfText(bytes);
+  pages.file = name;
   return pages;
 }
 
@@ -705,26 +736,38 @@ const FOLDER = [
   'window.__ddocFolder.unmountPrint()',
 ];
 
-// Same page count and the same first text on every page as `ref`.
-// Whitespace is left out: pdf.js emits spaces as items or not, by run.
-const firstChars = (text) =>
-  text
-    .replace(/§\s*P\s*\d+\s*§/g, '')
-    .replace(/\s+/g, '')
-    .slice(0, 40);
+// Same page count and the same lines on every page as `ref`. Whitespace is
+// left out: pdf.js emits spaces as items or not, by run.
+// Around the first character where the two lines part.
+function describeLineDiff(page, line, got, want) {
+  let i = 0;
+  while (i < got.length && got[i] === want[i]) i += 1;
+  const at = (text) => text.slice(Math.max(0, i - 20), i + 20);
+  return `page ${page + 1} line ${line + 1} "…${at(got)}…", expected "…${at(want)}…"`;
+}
 
 function samePages(what, ref, pages) {
   if (ref.length !== pages.length) {
     return [`${what}: ${pages.length} pages, expected ${ref.length}`];
   }
-  const i = ref.findIndex(
-    (text, n) => firstChars(text) !== firstChars(pages[n]),
-  );
-  return i < 0
-    ? []
-    : [
-        `${what}: page ${i + 1} starts "${firstText(pages[i])}", expected "${firstText(ref[i])}"`,
-      ];
+  let differing = 0;
+  let first = null;
+  ref.lines.forEach((refLines, p) => {
+    const lines = pages.lines[p];
+    const count = Math.max(refLines.length, lines.length);
+    for (let l = 0; l < count; l += 1) {
+      if (refLines[l] !== lines[l]) {
+        differing += 1;
+        first ??= describeLineDiff(p, l, lines[l] ?? '-', refLines[l] ?? '-');
+        break;
+      }
+    }
+  });
+  return first
+    ? [
+        `${what}: ${differing}/${ref.length} pages differ (${pages.file} vs ${ref.file}); first: ${first}`,
+      ]
+    : [];
 }
 
 async function folderVisible(chrome) {
@@ -785,7 +828,10 @@ async function pagelessCase(chrome, base, ctx, c, a4Pages) {
 async function colorsCase(chrome, base, c) {
   const read = async () => {
     await chrome.ev(STAGE[0]);
+    // Under print media, where the print host's @media print rules apply.
+    await chrome.send('Emulation.setEmulatedMedia', { media: 'print' });
     const colors = await chrome.ev('window.__ddocPages.printColors()');
+    await chrome.send('Emulation.setEmulatedMedia', { media: '' });
     await chrome.ev(STAGE[1]);
     return colors;
   };
