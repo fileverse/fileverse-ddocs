@@ -388,6 +388,23 @@ const fonts: FontDescriptor[] = [
 | `onSlidesShare`     | `() => void`                                                             | Callback for slides sharing               |
 | `onComment`         | `() => void`                                                             | General comment callback                  |
 
+## Headless export
+
+`useExportHeadlessEditorContent` exports a doc without mounting the editor (the folder view uses it). `exportContent(option)` prepares the doc and opens the export modal (render `DdocExportModal` with the hook's `exportModalProps`). PDF export opens the browser's print dialog, with page breaks taken from an off-screen layout of the doc. Pass the doc's styling so the printout matches the editor.
+
+| Option                                              | Type                                    | Description                                                                          |
+| --------------------------------------------------- | --------------------------------------- | ------------------------------------------------------------------------------------ |
+| `content`                                           | `string`                                | The doc's Yjs update, base64                                                         |
+| `fileName`                                          | `string`                                | Name for the exported file                                                           |
+| `initialFormat`                                     | `'pdf' \| 'md' \| 'html' \| 'txt' \| 'odt'` | Format selected when the modal opens                                              |
+| `pageSetup`, `orientation`                          | `PageSetup`, `'portrait' \| 'landscape'` | The doc's paper and orientation; a Pageless doc prints on A4                         |
+| `fontFamily`                                        | `string`                                | The doc's base font                                                                  |
+| `fonts`                                             | `FontDescriptor[]`                      | The font catalog; registered so the doc's fonts load before the layout is measured   |
+| `customCSS`                                         | `string`                                | The doc's custom CSS, sanitised and applied to the printout                          |
+| `ipfsImageFetchFn`, `fetchV1ImageFn`                | as on `DdocEditor`                      | Fetch secure images; without them a doc with secure images fails with stage `images` |
+
+The hook's `onExportError(error, { format, stage })` receives every export failure, including the 60 s watchdog. A failed PDF export also shows an error toast. Unmounting the hook cancels an export in progress.
+
 ## Steps to run this example locally
 
 - `npm i`
