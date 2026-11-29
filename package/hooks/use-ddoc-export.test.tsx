@@ -587,6 +587,46 @@ describe.each([1, 2] as const)(
       });
     });
 
+    it.each([
+      [
+        'building the parts',
+        () => {
+          vi.spyOn(ydoc, 'getXmlFragment').mockImplementation(() => {
+            throw new Error('fragment boom');
+          });
+        },
+        'fragment boom',
+      ],
+      [
+        'resolving the stage source',
+        () => {
+          vi.mocked(getPrintInputs).mockReturnValue(undefined);
+          mocks.buildHeadlessStageExtensions.mockImplementation(() => {
+            throw new Error('stage boom');
+          });
+        },
+        'stage boom',
+      ],
+    ])(
+      'a throw while %s rejects the job build and is not reported by runExport',
+      async (_label, arrange, message) => {
+        const onExportError = vi.fn();
+        let buildError: unknown;
+        mocks.runPrintJob.mockImplementation(async (args) => {
+          buildError = await args.build(new AbortController().signal).then(
+            () => undefined,
+            (error: unknown) => error,
+          );
+          return 'failed';
+        });
+        arrange();
+        await exportAll({ onExportError });
+        expect(buildError).toEqual(new Error(message));
+        expect(mocks.buildPrintDocument).not.toHaveBeenCalled();
+        expect(onExportError).not.toHaveBeenCalled();
+      },
+    );
+
     it('falls back to the print inputs error handler', async () => {
       const inputsHandler = vi.fn();
       vi.mocked(getPrintInputs).mockReturnValue({

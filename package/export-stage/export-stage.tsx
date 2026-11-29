@@ -54,6 +54,10 @@ export type ExportStage = StagePageSetup & {
 
 const SWAP_META = 'exportStageSwap';
 
+// A tab nobody typed in is an empty fragment, which the schema rejects.
+const isChildlessDoc = (json: JSONContent) =>
+  json.type === 'doc' && !json.content?.length;
+
 // The stage lays out the doc it was given: no plugin or command may edit it.
 // Only setContent's swap passes; transactions appended in response (v1's
 // TrailingNode) carry no meta and are refused with the rest.
@@ -170,7 +174,7 @@ export async function mountExportStage({
     const stageEditor = new Editor({
       element: stageHost.host.appendChild(document.createElement('div')),
       extensions: [...extensions, NoDocChanges],
-      content,
+      content: isChildlessDoc(content) ? undefined : content,
       enableContentCheck: true,
       onContentError: ({ error }) => {
         contentError ??= { error };
@@ -256,7 +260,9 @@ export async function mountExportStage({
       const { schema } = stageEditor;
       let node;
       try {
-        node = schema.nodeFromJSON(next);
+        node = isChildlessDoc(next)
+          ? schema.topNodeType.createAndFill()!
+          : schema.nodeFromJSON(next);
         if (node.type !== schema.topNodeType) {
           throw new RangeError('The content is not a document');
         }

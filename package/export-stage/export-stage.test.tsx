@@ -1,4 +1,9 @@
-import { Extension, Node, type AnyExtension } from '@tiptap/core';
+import {
+  Extension,
+  Node,
+  type AnyExtension,
+  type JSONContent,
+} from '@tiptap/core';
 import { Editor, ReactNodeViewRenderer } from '@tiptap/react';
 import { getHeadlessExtensions } from '../hooks/use-headless-editor';
 import { Pagination } from '../extensions/pagination';
@@ -427,6 +432,43 @@ describe('mountExportStage', () => {
           stage: 'stage-mount',
         });
         expect(stage.editor.getJSON()).toEqual(given.content);
+        stage.destroy();
+      });
+    });
+
+    describe.each([1, 2] as const)('childless doc, schema v%i', (version) => {
+      const childless = { type: 'doc', content: [] } as JSONContent;
+
+      it('mounts and holds the schema empty document', async () => {
+        const given = baseFor(version);
+        const stage = await mountExportStage({ ...given, content: childless });
+        expect(stage.editor.state.doc.childCount).toBeGreaterThanOrEqual(1);
+        expect(
+          stage.editor.state.doc.eq(
+            stage.editor.schema.topNodeType.createAndFill()!,
+          ),
+        ).toBe(true);
+        stage.destroy();
+      });
+
+      it('mounts a doc with no content key', async () => {
+        const stage = await mountExportStage({
+          ...baseFor(version),
+          content: { type: 'doc' },
+        });
+        expect(stage.editor.state.doc.childCount).toBeGreaterThanOrEqual(1);
+        stage.destroy();
+      });
+
+      it('setContent swaps a non-empty doc for the schema empty document', async () => {
+        const stage = await mountExportStage(baseFor(version, '<p>text</p>'));
+        await stage.setContent(childless);
+        expect(
+          stage.editor.state.doc.eq(
+            stage.editor.schema.topNodeType.createAndFill()!,
+          ),
+        ).toBe(true);
+        expect(stage.editor.getText()).not.toContain('text');
         stage.destroy();
       });
     });

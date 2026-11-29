@@ -136,36 +136,41 @@ const useDdocExport = ({
     const openTabInputs =
       inputs && layoutSourceFor(editor, inputs) === 'live' ? inputs : null;
 
-    const parts: PrintPart[] = [];
-    for (const tab of tabs) {
-      const level = getTabHeadingLevel(tab);
-      parts.push({
-        kind: 'html',
-        html: `<section class="tab-title-page"><h${level} class="tab-title-page__text">${escapeHtml(normalizeTabTitle(tab.name))}</h${level}></section>`,
-      });
-      parts.push(
-        openTabInputs && tab.id === activeTabId
-          ? { kind: 'live', editor, inputs: openTabInputs }
-          : {
-              kind: 'stage',
-              content: yXmlFragmentToProsemirrorJSON(
-                ydoc.getXmlFragment(tab.id),
-              ) as JSONContent,
-            },
-      );
-    }
+    const buildParts = (): PrintPart[] => {
+      const parts: PrintPart[] = [];
+      for (const tab of tabs) {
+        const level = getTabHeadingLevel(tab);
+        parts.push({
+          kind: 'html',
+          html: `<section class="tab-title-page"><h${level} class="tab-title-page__text">${escapeHtml(normalizeTabTitle(tab.name))}</h${level}></section>`,
+        });
+        parts.push(
+          openTabInputs && tab.id === activeTabId
+            ? { kind: 'live', editor, inputs: openTabInputs }
+            : {
+                kind: 'stage',
+                content: yXmlFragmentToProsemirrorJSON(
+                  ydoc.getXmlFragment(tab.id),
+                ) as JSONContent,
+              },
+        );
+      }
+      return parts;
+    };
 
-    const stage = parts.some((part) => part.kind === 'stage')
-      ? (stageSource ?? stageSourceFor(editor, inputs))
-      : undefined;
     await runPrintJob({
-      build: (signal) =>
-        buildPrintDocument({
+      build: async (signal) => {
+        const parts = buildParts();
+        const stage = parts.some((part) => part.kind === 'stage')
+          ? (stageSource ?? stageSourceFor(editor, inputs))
+          : undefined;
+        return buildPrintDocument({
           parts,
           stage,
           debugMarkers: inputs?.debugMarkers,
           signal,
-        }),
+        });
+      },
       showProgress: true,
       progressText: 'Exporting PDF file ...',
       format: 'pdf',

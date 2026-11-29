@@ -240,4 +240,38 @@ describe('buildPrintDocument through a real stage', () => {
       expect(document.querySelector(`[${STAGE_HOST_ATTR}]`)).toBeNull();
     },
   );
+
+  it.each([1, 2] as const)(
+    'prints an empty tab between two non-empty ones, schema v%i',
+    async (schemaVersion) => {
+      const text = (value: string): JSONContent => {
+        const block: JSONContent = {
+          type: 'paragraph',
+          content: [{ type: 'text', text: value }],
+        };
+        return {
+          type: 'doc',
+          content: [
+            schemaVersion === 1 ? { type: 'dBlock', content: [block] } : block,
+          ],
+        };
+      };
+      const out = await buildPrintDocument({
+        parts: [
+          { kind: 'stage', content: text('first') },
+          { kind: 'stage', content: { type: 'doc', content: [] } },
+          { kind: 'stage', content: text('third') },
+        ],
+        stage: {
+          extensions: buildHeadlessStageExtensions({ schemaVersion }),
+          schemaVersion,
+        },
+      });
+      const sections = out.html.split(PRINT_PART_BREAK);
+      expect(sections).toHaveLength(3);
+      expect(sections[0]).toContain('first');
+      expect(sections[2]).toContain('third');
+      expect(document.querySelector(`[${STAGE_HOST_ATTR}]`)).toBeNull();
+    },
+  );
 });
