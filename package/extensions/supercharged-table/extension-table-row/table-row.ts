@@ -164,7 +164,10 @@ export const TableRow = Node.create<TableRowOptions>({
         },
       );
 
+      // Attached on first hover, so an editor nobody sees (headless, export,
+      // stage) adds nothing outside itself.
       const showControls = () => {
+        if (!controlSection.isConnected) controlParent().append(controlSection);
         applyControlsPosition();
         controlSection.classList.remove('hidden');
       };
@@ -192,12 +195,14 @@ export const TableRow = Node.create<TableRowOptions>({
       controlSection.append(deleteButton);
 
       // An export stage's editor must add nothing outside its host.
-      const { element } = editor.options;
-      const controlParent =
-        (element instanceof Element &&
-          element.closest(`[${STAGE_HOST_ATTR}]`)) ||
-        document.body;
-      controlParent.append(controlSection);
+      const controlParent = () => {
+        const { element } = editor.options;
+        return (
+          (element instanceof Element &&
+            element.closest(`[${STAGE_HOST_ATTR}]`)) ||
+          document.body
+        );
+      };
 
       let rectBefore = '';
 
