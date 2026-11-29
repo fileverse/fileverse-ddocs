@@ -787,8 +787,13 @@ const TAB = [
   'window.__ddocPages.mountTabPrint(true)',
   'window.__ddocPages.unmountPrint()',
 ];
+// The folder page runs the headless hook's PDF export (current tab or all).
 const FOLDER = [
-  'window.__ddocFolder.mountPrint(true)',
+  "window.__ddocFolder.mountPrint('current')",
+  'window.__ddocFolder.unmountPrint()',
+];
+const FOLDER_ALL = [
+  "window.__ddocFolder.mountPrint('all')",
   'window.__ddocFolder.unmountPrint()',
 ];
 
@@ -824,6 +829,56 @@ function samePages(what, ref, pages) {
         `${what}: ${differing}/${ref.length} pages differ (${pages.file} vs ${ref.file}); first: ${first}`,
       ]
     : [];
+}
+
+// Each page's lines without its last, the page number, which must be n.
+function bodyLines(pages, problems) {
+  return pages.lines.map((lines, p) => {
+    if (lines[lines.length - 1] !== String(p + 1)) {
+      problems.push(
+        `${pages.file}: page ${p + 1} does not end with its number`,
+      );
+    }
+    return lines.slice(0, -1);
+  });
+}
+
+// An all-tabs PDF equals each tab's title page, then its own PDF, in order.
+function joinedPages(joined, parts) {
+  const problems = [];
+  const expected = parts.flatMap((part) =>
+    part.title
+      ? [{ lines: [part.title], from: `title page "${part.title}"` }]
+      : bodyLines(part, problems).map((lines, p) => ({
+          lines,
+          from: `${part.file} page ${p + 1}`,
+        })),
+  );
+  const got = bodyLines(joined, problems);
+  if (got.length !== expected.length) {
+    problems.push(
+      `all tabs: ${got.length} pages, expected ${expected.length} (${joined.file})`,
+    );
+    return problems;
+  }
+  let differing = 0;
+  let first = null;
+  expected.forEach((want, p) => {
+    const count = Math.max(want.lines.length, got[p].length);
+    for (let l = 0; l < count; l += 1) {
+      if (want.lines[l] !== got[p][l]) {
+        differing += 1;
+        first ??= `${describeLineDiff(p, l, got[p][l] ?? '-', want.lines[l] ?? '-')} (${want.from})`;
+        break;
+      }
+    }
+  });
+  if (first) {
+    problems.push(
+      `all tabs: ${differing}/${got.length} pages differ (${joined.file}); first: ${first}`,
+    );
+  }
+  return problems;
 }
 
 async function folderVisible(chrome) {
@@ -910,6 +965,44 @@ async function colorsCase(chrome, base, c) {
   return [...diff('dark', dark), ...diff('canvasBackground', canvas)];
 }
 
+// A4: a two-tab doc through the hook's all-tabs PDF equals each tab's
+// title page followed by that tab's own folder PDF. Tab 2 holds a Mermaid block.
+const ALL_TABS = ['03', '06'];
+async function allTabsCase(chrome, base, ctx, schema) {
+  const problems = [];
+  const own = [];
+  for (const id of ALL_TABS) {
+    await openFolder(chrome, base, { id, schema, paper: 'a4' });
+    own.push(
+      await printWith(chrome, ctx, ...FOLDER, `all-tabs-${schema}-${id}`),
+    );
+    problems.push(...(await folderVisible(chrome)));
+  }
+  const [first, second] = ALL_TABS;
+  await openFolder(
+    chrome,
+    base,
+    { id: first, schema, paper: 'a4' },
+    { params: { allTabs: second } },
+  );
+  const joined = await printWith(
+    chrome,
+    ctx,
+    ...FOLDER_ALL,
+    `all-tabs-${schema}-joined`,
+  );
+  problems.push(...(await folderVisible(chrome)));
+  problems.push(
+    ...joinedPages(joined, [
+      { title: `Fixture${first}` },
+      own[0],
+      { title: `Fixture${second}` },
+      own[1],
+    ]),
+  );
+  return { pages: `${joined.length}`, problems };
+}
+
 // Custom CSS on the editor page and the folder page: the same pages.
 async function customCssCase(chrome, base, ctx, c) {
   const name = `${c.id}-${c.schema}-${c.paper}-css`;
@@ -977,6 +1070,11 @@ async function runStageGate(chrome, ctx, base, fixtures, schema, rows) {
     customCssCase(chrome, base, ctx, { id: '01', schema, paper: 'a4' }),
   );
   if (css) report(cssLabel, css.problems, css.pages);
+  const allLabel = `${ALL_TABS.join('+')} ${schema} a4 all tabs through the hook`;
+  const all = await guard(allLabel, () =>
+    allTabsCase(chrome, base, ctx, schema),
+  );
+  if (all) report(allLabel, all.problems, all.pages);
 }
 
 async function main() {
