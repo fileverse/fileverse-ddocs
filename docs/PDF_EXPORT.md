@@ -1,6 +1,6 @@
 # Print and PDF rework (TEC-3160)
 
-Status: M0 (the export stage) is built on branch `TEC-3160-m0`, stacked on the Tiptap 3.34 upgrade (TEC-3019); nothing user-visible uses it yet. Its gate passes in Chrome and Firefox (336/336 each) and in Safari by hand (§6.5). M1 and M2 are not built. Scope (decision, 2026-11-26): every print and PDF path takes its layout from one shared off-screen layout, and the output stays the browser's print dialog. A PDF file without the dialog (TEC-3162) is deferred; what was learned about it is in Appendix A. Sub-tickets in scope: TEC-3076 (spacing matches the editor), TEC-2988 (appearance), TEC-3385 (non-white themes), TEC-3253 (blank lines only). Read `docs/PAGES_MODE.md` first: this builds on its layout engine and its print path.
+Status: M0 (the export stage) is built on branch `TEC-3160`, on top of `main` with the Tiptap 3.34 upgrade; nothing user-visible uses it yet. Its gate passed in Chrome and Firefox (336/336 each) and in Safari by hand (§6.5); after the rebase onto `main` Chrome was rerun (336/336) and Firefox is still to rerun. M1 and M2 are not built. Scope (decision, 2026-11-26): every print and PDF path takes its layout from one shared off-screen layout, and the output stays the browser's print dialog. A PDF file without the dialog (TEC-3162) is deferred; what was learned about it is in Appendix A. Sub-tickets in scope: TEC-3076 (spacing matches the editor), TEC-2988 (appearance), TEC-3385 (non-white themes), TEC-3253 (blank lines only). Read `docs/PAGES_MODE.md` first: this builds on its layout engine and its print path.
 
 Markers: **decision** = the user decided it, **my call** = the author's proposal the user can overrule, **to prove** = not yet shown to work, with the milestone that proves it.
 
@@ -44,7 +44,7 @@ The rework gives every path the layout the Pages engine produces, whether or not
 ## 3. Constraints
 
 - `DdocEditor` supports one instance per page (AGENTS.md, Layout contract). Several bare Tiptap `Editor`s on one page are normal (the tab cache keeps four).
-- The Tiptap 3.34 upgrade (PR #639) merges first; this work branches after it.
+- The Tiptap 3.34 upgrade (PR #639) is on `main`; this work sits on top of it.
 - Every push to `main` publishes. Work stays on a branch until a milestone is shippable; ddocs.new trials use a prerelease tag (AGENTS.md, Release).
 - Nothing in AGENTS.md's ddocs.new integration list may change name or shape.
 
@@ -171,7 +171,7 @@ The check is `window.__ddocPages.stageCheck()` in the demo (the "Stage check" bu
 - the live editor's `.ProseMirror` rect, its scroller's `scrollHeight` and `scrollTop`, and its own placement read the same before and after (the only layout measure in Firefox and Safari, which have no layout-shift entries);
 - the Yjs state vector is unchanged. A state vector does not show a write that only deletes; M1 should count Yjs updates instead.
 
-A result holds for the Tiptap version it ran on; rerun the matrix when the base changes.
+A result holds for the Tiptap version it ran on; rerun the matrix when the base changes. The table is the run on the upgrade branch. After the rebase onto `main` (2026-11-29, v7.3.0) Chrome was rerun: 336/336. Firefox has not been rerun on `main` yet.
 
 | Browser | Result |
 | -- | -- |
@@ -204,7 +204,7 @@ Performance (headless Chrome, v2, A4, width 1280, three runs each), against §5.
 
 ## 7. Milestones
 
-Each is its own branch and PR; none merges to `main` before it is shippable.
+All milestones are built on the one branch `TEC-3160` (decision, 2026-11-29); nothing merges to `main` before it is shippable.
 
 - **M0, the stage.** Build §5.2 and the stage check. No user-visible change. Ends at the M0 gate; a failure that cannot be fixed stops the project for a decision.
 - **M1, print through the stage.** §5.3 to §5.6. Closes TEC-3160's acceptance, TEC-3076, TEC-2988, TEC-3385 and the blank-lines half of TEC-3253.
