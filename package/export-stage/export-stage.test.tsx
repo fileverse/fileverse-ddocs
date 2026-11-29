@@ -4,6 +4,7 @@ import {
   type AnyExtension,
   type JSONContent,
 } from '@tiptap/core';
+import { Plugin, PluginKey } from '@tiptap/pm/state';
 import { Editor, ReactNodeViewRenderer } from '@tiptap/react';
 import { getHeadlessExtensions } from '../hooks/use-headless-editor';
 import { Pagination } from '../extensions/pagination';
@@ -423,6 +424,27 @@ describe('mountExportStage', () => {
         await stage.setContent(docB);
         stage.editor.commands.insertContent('x');
         expect(stage.editor.getJSON()).toEqual(docB);
+        stage.destroy();
+      });
+
+      it('setContent fails as stage-mount when another plugin refuses the swap', async () => {
+        const refuseAll = Extension.create({
+          name: 'refuseAll',
+          addProseMirrorPlugins: () => [
+            new Plugin({
+              key: new PluginKey('refuseAll'),
+              filterTransaction: () => false,
+            }),
+          ],
+        });
+        const stage = await mountExportStage({
+          ...given,
+          extensions: [...given.extensions, refuseAll],
+        });
+        await expect(stage.setContent(docB)).rejects.toMatchObject({
+          stage: 'stage-mount',
+        });
+        expect(stage.editor.getJSON()).toEqual(given.content);
         stage.destroy();
       });
 

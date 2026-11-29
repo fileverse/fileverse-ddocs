@@ -281,6 +281,14 @@ export async function mountExportStage({
           .setMeta(SWAP_META, true)
           .setMeta('addToHistory', false),
       );
+      // Another plugin's filterTransaction may refuse it: never lay out the
+      // previous tab under the next one's title.
+      if (!stageEditor.state.doc.eq(node)) {
+        throw new ExportStageError(
+          'stage-mount',
+          'The stage did not take the new content',
+        );
+      }
       latest = await Promise.race([settle(), renderFailed, aborted]);
       return latest;
     };
