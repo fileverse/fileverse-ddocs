@@ -8,12 +8,14 @@ import { getTabHeadingLevel, Tab } from '../components/tabs/utils/tab-utils';
 import { stripFrontmatter } from '../extensions/mardown-paste-handler';
 import { extractTitleFromContent } from '../utils/extract-title-from-content';
 import { getTemporaryEditor } from '../utils/helpers';
-import { handleContentPrint } from '../utils/handle-print';
+import { getPrintInputs } from '../extensions/pagination/print';
 import {
-  buildPrintHtml,
-  getPrintInputs,
-  resolvePrintPlacement,
-} from '../extensions/pagination/print';
+  buildPrintDocument,
+  type PrintPart,
+  type StagePrintSource,
+} from '../export-stage/print-document';
+import { runPrintJob } from '../export-stage/print-job';
+import { layoutSourceFor, stageSourceFor } from '../export-stage/print-tab';
 import { htmlToOdt } from 'odf-kit';
 import { preprocessHtml } from '../extensions/odt-export';
 import {
@@ -28,6 +30,7 @@ interface UseDdocExportArgs {
   exportOptions: (IEditorToolElement | null)[];
   copyAo3Html?: CopyAo3Html;
   onExportError?: ExportErrorHandler;
+  stageSource?: StagePrintSource;
 }
 
 const useDdocExport = ({
@@ -37,6 +40,7 @@ const useDdocExport = ({
   exportOptions,
   copyAo3Html,
   onExportError,
+  stageSource,
 }: UseDdocExportArgs) => {
   const normalizeTabTitle = useCallback(
     (title?: string) => (title || 'Untitled').replace(/\s+/g, ' ').trim(),
@@ -121,81 +125,62 @@ const useDdocExport = ({
     [editor, ydoc],
   );
 
-  const exportAllTabsAsPdf = useCallback(
-    async (beforePrint?: () => void) => {
-      if (!editor || !ydoc || tabs.length === 0) return;
-      const tempEditors: Editor[] = [];
-      try {
-        const inputs = getPrintInputs(editor);
-        const pagesInputs = inputs?.pageSetup?.mode === 'pages' ? inputs : null;
-        const activeField = editor.extensionManager.extensions.find(
-          (extension) => extension.name === 'collaboration',
-        )?.options?.field;
-        const activeTabId = typeof activeField === 'string' ? activeField : '';
-        const pageBreak =
-          '\n<div data-type="page-break" data-page-break="true"></div>\n';
+  const exportAllTabsAsPdf = useCallback(async () => {
+    if (!editor || !ydoc || tabs.length === 0) return;
+    const inputs = getPrintInputs(editor);
+    const activeField = editor.extensionManager.extensions.find(
+      (extension) => extension.name === 'collaboration',
+    )?.options?.field;
+    const activeTabId =
+      typeof activeField === 'string' && activeField ? activeField : 'default';
+    const openTabInputs =
+      inputs && layoutSourceFor(editor, inputs) === 'live' ? inputs : null;
 
-        const pagelessPages: string[] = [];
-        const pagesPages: string[] = [];
-        let pagesOptions:
-          | Awaited<ReturnType<typeof buildPrintHtml>>['options']
-          | undefined;
-        let pagesFailed = false;
+    const parts: PrintPart[] = [];
+    for (const tab of tabs) {
+      const level = getTabHeadingLevel(tab);
+      parts.push({
+        kind: 'html',
+        html: `<section class="tab-title-page"><h${level} class="tab-title-page__text">${escapeHtml(normalizeTabTitle(tab.name))}</h${level}></section>`,
+      });
+      parts.push(
+        openTabInputs && tab.id === activeTabId
+          ? { kind: 'live', editor, inputs: openTabInputs }
+          : {
+              kind: 'stage',
+              content: yXmlFragmentToProsemirrorJSON(
+                ydoc.getXmlFragment(tab.id),
+              ) as JSONContent,
+            },
+      );
+    }
 
-        for (const tab of tabs) {
-          const tempEditor = createTempEditorForTab(tab.id);
-          if (!tempEditor) continue;
-          tempEditors.push(tempEditor);
-          const tabTitle = normalizeTabTitle(tab.name);
-          const level = getTabHeadingLevel(tab);
-          const titleSection = `<section class="tab-title-page"><h${level} class="tab-title-page__text">${escapeHtml(tabTitle)}</h${level}></section>`;
-          const tabHtml = tempEditor.getHTML();
-          pagelessPages.push(titleSection, tabHtml);
-
-          if (!pagesInputs || pagesFailed) continue;
-          const isActive = tab.id === (activeTabId || 'default');
-          try {
-            const built = await buildPrintHtml(
-              isActive
-                ? {
-                    editor,
-                    ...pagesInputs,
-                    placement: resolvePrintPlacement(
-                      editor,
-                      pagesInputs.isPagesActive,
-                    ),
-                  }
-                : { editor: tempEditor, ...pagesInputs, isPagesActive: false },
-            );
-            pagesPages.push(titleSection, built.html);
-            if (isActive || !pagesOptions) pagesOptions = built.options;
-          } catch (error) {
-            console.error('ddoc pages: all-tabs print failed', error);
-            onExportError?.(error, { format: 'pdf', stage: 'all-tabs:pages' });
-            pagesFailed = true;
-          }
-        }
-
-        beforePrint?.();
-        if (pagesInputs && !pagesFailed) {
-          await handleContentPrint(pagesPages.join(pageBreak), pagesOptions);
-        } else {
-          await handleContentPrint(pagelessPages.join(pageBreak));
-        }
-      } finally {
-        tempEditors.forEach((tempEditor) => tempEditor.destroy());
-      }
-    },
-    [
-      createTempEditorForTab,
-      editor,
-      escapeHtml,
-      normalizeTabTitle,
-      onExportError,
-      tabs,
-      ydoc,
-    ],
-  );
+    const stage = parts.some((part) => part.kind === 'stage')
+      ? (stageSource ?? stageSourceFor(editor, inputs))
+      : undefined;
+    await runPrintJob({
+      build: (signal) =>
+        buildPrintDocument({
+          parts,
+          stage,
+          debugMarkers: inputs?.debugMarkers,
+          signal,
+        }),
+      showProgress: true,
+      progressText: 'Exporting PDF file ...',
+      format: 'pdf',
+      stage: 'all-tabs:pages',
+      onExportError: onExportError ?? inputs?.onExportError,
+    });
+  }, [
+    editor,
+    escapeHtml,
+    normalizeTabTitle,
+    onExportError,
+    stageSource,
+    tabs,
+    ydoc,
+  ]);
 
   const exportAllTabsAsMarkdown = useCallback(
     async (name?: string, includeStyles?: boolean) => {
@@ -445,7 +430,9 @@ const useDdocExport = ({
             return;
           }
           if (format === 'pdf') {
-            await exportAllTabsAsPdf(stopWatchdog);
+            // runPrintJob owns the watchdog and the failure report for this job.
+            stopWatchdog();
+            await exportAllTabsAsPdf();
             return;
           }
           if (format === 'md') {
