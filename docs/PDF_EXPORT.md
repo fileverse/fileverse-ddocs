@@ -192,7 +192,7 @@ All additive.
 ### 6.1 Tools
 
 - **Stage check**: a section in the demo's Pages panel that mounts a stage for the open doc and compares its placement with the live editor's, page start by page start. It runs in any browser by hand.
-- **Print check**: `scripts/pages-print-check.cjs` already prints through `Page.printToPDF` and reads the PDF back. Its `--stage` mode adds the folder-view case (the headless hook's build against the same doc) so goal 5 is a machine check (§6.6).
+- **Print check**: `scripts/pages-print-check.cjs` already prints through `Page.printToPDF` and reads the PDF back. Its `--stage` mode compares the live, stage and tab prints of the same doc. Through M1 it also printed a folder-view stand-in through the headless hook, which made goal 5 a machine check; that stand-in was removed after M2 (§6.6), and goal 5 is now a manual case in ddocs.new.
 
 ### 6.2 Gates
 
@@ -267,6 +267,8 @@ The M1 gate ran in headless Chrome against the demo (`http://localhost:5173/`). 
 A stage shows each Mermaid block as the live editor does (§5.2), so both scripts compare like with like. The stage check's main matrix runs with the blocks as the page loads them (source); `--mermaid preview` first switches every live block to its diagram through its node view's own toggle and waits for the diagram and the layout. The `--stage` print check prints the live, stage and tab prints of a fixture with Mermaid in both states, as loaded and after the switch, and the Pageless tab print in both states too. The folder print always shows diagrams (§5.3), so it is compared with the diagram-state prints only. The switch checks that the page holds as many Mermaid views as the doc holds Mermaid blocks; a block it cannot switch, or one that fails to render, fails the case. The two states differ: the live blocks are 78px of source against 352px (fixture 06) and 931px (fixture 12) of diagram. The stage check also gives every CDP call a 120 s timeout, after a run hung on one.
 
 The stage check also changed how it detects a Yjs write: it counts `ydoc.on('update')` events from before the mount to after the late-effects wait, and zero means unchanged, so a write that only deletes is caught (the state vector of §6.5 cannot show one).
+
+> **The folder stand-in is gone (2026-12-01).** Through M1 the demo had a page that stood in for ddocs.new's folder view (`demo/src/pages/FolderExport.tsx`, `/?folderExport=<id>`), and the gate printed through it: the fourth print below, the all-tabs case, and the check that the folder page does not visibly change. All of that was removed once ddocs.new had the real wiring (M2, §7). The results below stand as recorded. Today's gate compares the live, stage and tab prints on the editor page. The headless hook's PDF path is covered by its unit tests (one mounts a real stage) and by manual cases 16 to 20 of TEC-3408; nothing automated runs it in a browser any more.
 
 The `--stage` print check prints through `Page.printToPDF` and reads each PDF back with pdf.js, grouped by baseline into lines. Per non-perf fixture and schema, at A4 and Letter (portrait), it compares four prints of the same doc, and every line of every page must be equal, not only the page count and first line:
 
