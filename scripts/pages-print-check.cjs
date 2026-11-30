@@ -20,8 +20,8 @@
  * page's export through the headless hook have the same pages, every line of
  * every page compared (live Mermaid blocks switched to preview first); a
  * two-tab doc's all-tabs export equals its title pages and each tab's own PDF;
- * the folder export changes nothing visible; Pageless prints as its A4 Pages
- * layout; the stage print's colours and the paper's do not follow the theme
+ * the folder export changes nothing visible; Pageless prints as the Pages
+ * layout of the paper it stores; the stage print's colours and the paper's do not follow the theme
  * (dark, the four colour themes) or the canvas background; custom CSS and a
  * catalog doc font reach the folder export as they reach the editor.
  */
@@ -949,10 +949,10 @@ async function stageCase(chrome, base, ctx, c) {
   return { loaded, diagrams };
 }
 
-// A4 only: Pageless prints as the A4 Pages PDF, on the editor and folder
-// pages, in each Mermaid state the A4 case printed.
+// Pageless prints as the Pages PDF of the paper it stores, on the editor and
+// folder pages, in each Mermaid state that paper's case printed.
 async function pagelessCase(chrome, base, ctx, c, a4) {
-  const name = `${c.id}-${c.schema}-pageless`;
+  const name = `${c.id}-${c.schema}-${c.paper}-pageless`;
   const problems = [];
   await open(chrome, base, c, { mode: 'pageless' });
   const editor = await printWith(chrome, ctx, ...TAB, `${name}-tab`);
@@ -1139,7 +1139,7 @@ async function runStageGate(chrome, ctx, base, fixtures, schema, rows) {
     }
   };
   for (const f of fixtures) {
-    let a4 = null;
+    const printed = {};
     for (const paper of ['a4', 'letter']) {
       const c = { id: f.id, schema, paper };
       const label = `${f.id} ${schema} ${paper} live/stage/tab`;
@@ -1162,18 +1162,19 @@ async function runStageGate(chrome, ctx, base, fixtures, schema, rows) {
       } else {
         report(`${label}/folder`, r.loaded.problems, pages(r.loaded));
       }
-      if (paper === 'a4') {
-        a4 = { loaded: r.loaded.live, diagrams: r.diagrams?.live ?? null };
-      }
+      printed[paper] = {
+        loaded: r.loaded.live,
+        diagrams: r.diagrams?.live ?? null,
+      };
+    }
+    for (const [paper, pages] of Object.entries(printed)) {
+      const label = `${f.id} ${schema} pageless storing ${paper} -> ${paper} Pages`;
+      const problems = await guard(label, () =>
+        pagelessCase(chrome, base, ctx, { id: f.id, schema, paper }, pages),
+      );
+      if (problems) report(label, problems, String(pages.loaded.length));
     }
     const c = { id: f.id, schema, paper: 'a4' };
-    if (a4) {
-      const label = `${f.id} ${schema} pageless -> A4 Pages`;
-      const problems = await guard(label, () =>
-        pagelessCase(chrome, base, ctx, c, a4),
-      );
-      if (problems) report(label, problems, String(a4.loaded.length));
-    }
     const colorsLabel = `${f.id} ${schema} colors light/dark/colour themes/canvasBackground`;
     const colors = await guard(colorsLabel, () => colorsCase(chrome, base, c));
     if (colors) report(colorsLabel, colors);
