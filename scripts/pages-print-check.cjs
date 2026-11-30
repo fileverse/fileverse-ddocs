@@ -21,8 +21,9 @@
  * every page compared (live Mermaid blocks switched to preview first); a
  * two-tab doc's all-tabs export equals its title pages and each tab's own PDF;
  * the folder export changes nothing visible; Pageless prints as its A4 Pages
- * layout; the stage print's colours do not follow the theme or the canvas
- * background; custom CSS reaches the folder export as it reaches the editor.
+ * layout; the stage print's colours and the paper's do not follow the theme
+ * (dark, the four colour themes) or the canvas background; custom CSS and a
+ * catalog doc font reach the folder export as they reach the editor.
  */
 const path = require('path');
 const fs = require('fs');
@@ -973,7 +974,10 @@ async function pagelessCase(chrome, base, ctx, c, a4) {
   return problems;
 }
 
-// A4 only: the stage print's colours in light, dark and a custom canvas.
+const COLOR_THEMES = ['theme-sepia', 'theme-pink', 'theme-green', 'theme-palm'];
+
+// A4 only: the stage print's colours and the paper's in light, dark, the
+// four colour themes and a custom canvas.
 async function colorsCase(chrome, base, c) {
   const read = async () => {
     await chrome.ev(STAGE[0]);
@@ -990,6 +994,23 @@ async function colorsCase(chrome, base, c) {
   await setTheme(chrome.ev, 'dark');
   const dark = await read();
   await setTheme(chrome.ev, 'light');
+  // ddocs.new's colour themes are a root class; the demo has no control.
+  const themed = [];
+  for (const theme of COLOR_THEMES) {
+    await chrome.ev(`(() => {
+      const root = document.documentElement;
+      root.classList.remove('light', ...${JSON.stringify(COLOR_THEMES)});
+      root.classList.add(${JSON.stringify(theme)});
+    })()`);
+    const body = await chrome.ev(
+      'getComputedStyle(document.body).backgroundColor',
+    );
+    if (body === 'rgb(255, 255, 255)') {
+      themed.push([theme, null]);
+    } else {
+      themed.push([theme, await read()]);
+    }
+  }
   await open(chrome, base, c, { params: { canvasBackground: '#1e3a5f' } });
   const canvas = await read();
   const diff = (what, other) => {
@@ -999,7 +1020,13 @@ async function colorsCase(chrome, base, c) {
       ? []
       : [`colors ${what}: #${i} ${light[i]} -> ${other[i]}`];
   };
-  return [...diff('dark', dark), ...diff('canvasBackground', canvas)];
+  return [
+    ...diff('dark', dark),
+    ...themed.flatMap(([theme, colors]) =>
+      colors ? diff(theme, colors) : [`colors: ${theme} is not applied`],
+    ),
+    ...diff('canvasBackground', canvas),
+  ];
 }
 
 // A4: a two-tab doc through the hook's all-tabs PDF equals each tab's
@@ -1062,6 +1089,38 @@ async function customCssCase(chrome, base, ctx, c) {
   };
 }
 
+// A catalog font saved in the doc's styling (TEC-3160): the same pages on
+// every path, and every PDF embeds that font.
+const DOC_FONT = { family: 'Inter, sans-serif', embedded: 'Inter-Regular' };
+async function fontCase(chrome, base, ctx, c) {
+  const name = `${c.id}-${c.schema}-${c.paper}-font`;
+  const params = { fontFamily: DOC_FONT.family };
+  await open(chrome, base, c, { params });
+  await waitSettled(chrome.ev);
+  const live = await printWith(chrome, ctx, ...LIVE, `${name}-live`);
+  const stage = await printWith(chrome, ctx, ...STAGE, `${name}-stage`);
+  const tab = await printWith(chrome, ctx, ...TAB, `${name}-tab`);
+  await openFolder(chrome, base, c, { params });
+  const folder = await printWith(chrome, ctx, ...FOLDER, `${name}-folder`);
+  const embeds = (kind) =>
+    fs
+      .readFileSync(path.join(ctx.pdfDir, `${name}-${kind}.pdf`))
+      .includes(`+${DOC_FONT.embedded}`);
+  return {
+    pages: `${live.length}/${stage.length}/${folder.length}`,
+    problems: [
+      ...samePages('font stage', live, stage),
+      ...samePages('font tab print', live, tab),
+      ...samePages('font folder', live, folder),
+      ...['live', 'stage', 'tab', 'folder']
+        .filter((kind) => !embeds(kind))
+        .map(
+          (kind) => `font: the ${kind} PDF does not embed ${DOC_FONT.embedded}`,
+        ),
+    ],
+  };
+}
+
 async function runStageGate(chrome, ctx, base, fixtures, schema, rows) {
   const report = (label, problems, pages) => {
     const result = problems.length ? 'FAIL' : 'PASS';
@@ -1115,7 +1174,7 @@ async function runStageGate(chrome, ctx, base, fixtures, schema, rows) {
       );
       if (problems) report(label, problems, String(a4.loaded.length));
     }
-    const colorsLabel = `${f.id} ${schema} colors light/dark/canvasBackground`;
+    const colorsLabel = `${f.id} ${schema} colors light/dark/colour themes/canvasBackground`;
     const colors = await guard(colorsLabel, () => colorsCase(chrome, base, c));
     if (colors) report(colorsLabel, colors);
   }
@@ -1124,6 +1183,11 @@ async function runStageGate(chrome, ctx, base, fixtures, schema, rows) {
     customCssCase(chrome, base, ctx, { id: '01', schema, paper: 'a4' }),
   );
   if (css) report(cssLabel, css.problems, css.pages);
+  const fontLabel = `01 ${schema} a4 doc font live/stage/folder`;
+  const font = await guard(fontLabel, () =>
+    fontCase(chrome, base, ctx, { id: '01', schema, paper: 'a4' }),
+  );
+  if (font) report(fontLabel, font.problems, font.pages);
   const allLabel = `${ALL_TABS.join('+')} ${schema} a4 all tabs through the hook`;
   const all = await guard(allLabel, () =>
     allTabsCase(chrome, base, ctx, schema),

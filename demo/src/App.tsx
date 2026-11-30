@@ -259,7 +259,8 @@ function App() {
   // Document styling state - starts undefined to allow dark mode to work.
   // ?pagesFixture=<id>&paper=a4|letter&orientation=landscape opens a Pages M0
   // fixture (docs/PAGES_MODE.md §6); &mode=pageless opens it in Pageless.
-  // &canvasBackground= and &customCSS= set those styling fields too.
+  // &canvasBackground=, &customCSS= and &fontFamily= set those styling
+  // fields too.
   const [documentStyling, setDocumentStyling] = useState<
     DocumentStyling | undefined
   >(() => {
@@ -269,6 +270,7 @@ function App() {
       ...fixtureStyling(params),
       canvasBackground: params.get('canvasBackground') ?? undefined,
       customCSS: params.get('customCSS') ?? undefined,
+      fontFamily: params.get('fontFamily') ?? undefined,
     };
   });
   const [showStylingControls, setShowStylingControls] = useState(false);

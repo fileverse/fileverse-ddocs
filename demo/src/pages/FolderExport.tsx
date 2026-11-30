@@ -155,6 +155,7 @@ export function FolderExport() {
     const schemaVersion = params.get('v1') === '1' ? 1 : 2;
     const { pageSetup, orientation } = fixtureStyling(params);
     const customCSS = params.get('customCSS') ?? undefined;
+    const fontFamily = params.get('fontFamily') ?? undefined;
     const json = (html: string) =>
       generateJSON(html, buildHeadlessStageExtensions({ schemaVersion }));
 
@@ -204,6 +205,7 @@ export function FolderExport() {
             pageSetup,
             orientation,
             customCSS,
+            fontFamily,
             fonts: demoFonts,
           });
           for (let i = 0; !hookRef.current.exportModalProps.open; i += 1) {
