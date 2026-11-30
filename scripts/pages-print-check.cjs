@@ -261,9 +261,9 @@ async function setTheme(ev, theme) {
   }
 }
 
-// A stage always shows Mermaid as a diagram, the demo's live editor shows its
-// source until toggled: switch every live block through its own toggle, wait
-// for its SVG, then for the layout. Any block left unswitched throws.
+// The demo's live editor shows Mermaid source until toggled: switch every
+// live block through its own toggle and wait for its SVG. Any block left
+// unswitched throws.
 const PREVIEW_MERMAID_JS = `new Promise((resolve) => {
   const outside = (el) =>
     !el.closest('[data-ddoc-export-stage], .ddoc-print-host');
@@ -899,11 +899,19 @@ async function folderVisible(chrome) {
 // The custom CSS case: paragraph text enlarged, through the demo's styling.
 const CUSTOM_CSS = 'p { font-size: 20px; line-height: 1.9; }';
 
-async function stageCase(chrome, base, ctx, c) {
-  const name = `${c.id}-${c.schema}-${c.paper}`;
+const MERMAID_COUNT_JS = `(() => {
+  let count = 0;
+  window.__ddoc.current.getEditor().state.doc.descendants((node) => {
+    if (node.type.name === 'codeBlock' && node.attrs.language === 'mermaid') {
+      count += 1;
+    }
+  });
+  return count;
+})()`;
+
+// The live, stage and tab prints of the page as it stands, against the live one.
+async function editorPrints(chrome, ctx, name) {
   const problems = [];
-  await open(chrome, base, c);
-  if (await previewLiveMermaid(chrome.ev)) await sleep(300);
   await waitSettled(chrome.ev);
   const breaks = await chrome.ev('window.__ddocPages.breaks()');
   const live = await printWith(chrome, ctx, ...LIVE, `${name}-live`);
@@ -916,24 +924,51 @@ async function stageCase(chrome, base, ctx, c) {
   problems.push(...samePages('stage', live, stage));
   const tab = await printWith(chrome, ctx, ...TAB, `${name}-tab`);
   problems.push(...samePages('tab print', live, tab));
-
-  await openFolder(chrome, base, c);
-  const folder = await printWith(chrome, ctx, ...FOLDER, `${name}-folder`);
-  problems.push(...samePages('folder', live, folder));
-  problems.push(...(await folderVisible(chrome)));
   return { live, stage, problems };
 }
 
-// A4 only: Pageless prints as the A4 Pages PDF, on the editor and folder pages.
-async function pagelessCase(chrome, base, ctx, c, a4Pages) {
+// Prints follow the screen's Mermaid state: a doc with Mermaid is compared as
+// loaded (source) and with every block switched to its diagram. The folder
+// print always shows diagrams, so it is compared with the diagram state only.
+async function stageCase(chrome, base, ctx, c) {
+  const name = `${c.id}-${c.schema}-${c.paper}`;
+  await open(chrome, base, c);
+  const loaded = await editorPrints(chrome, ctx, name);
+  let diagrams = null;
+  if (await chrome.ev(MERMAID_COUNT_JS)) {
+    await previewLiveMermaid(chrome.ev);
+    await sleep(300);
+    diagrams = await editorPrints(chrome, ctx, `${name}-diagrams`);
+  }
+  const ref = diagrams ?? loaded;
+  await openFolder(chrome, base, c);
+  const folder = await printWith(chrome, ctx, ...FOLDER, `${name}-folder`);
+  ref.problems.push(...samePages('folder', ref.live, folder));
+  ref.problems.push(...(await folderVisible(chrome)));
+  return { loaded, diagrams };
+}
+
+// A4 only: Pageless prints as the A4 Pages PDF, on the editor and folder
+// pages, in each Mermaid state the A4 case printed.
+async function pagelessCase(chrome, base, ctx, c, a4) {
   const name = `${c.id}-${c.schema}-pageless`;
   const problems = [];
   await open(chrome, base, c, { mode: 'pageless' });
   const editor = await printWith(chrome, ctx, ...TAB, `${name}-tab`);
-  problems.push(...samePages('pageless tab print', a4Pages, editor));
+  problems.push(...samePages('pageless tab print', a4.loaded, editor));
+  if (a4.diagrams) {
+    await previewLiveMermaid(chrome.ev);
+    await sleep(300);
+    const shown = await printWith(chrome, ctx, ...TAB, `${name}-diagrams-tab`);
+    problems.push(
+      ...samePages('pageless tab print (diagrams)', a4.diagrams, shown),
+    );
+  }
   await openFolder(chrome, base, c, { mode: 'pageless' });
   const folder = await printWith(chrome, ctx, ...FOLDER, `${name}-folder`);
-  problems.push(...samePages('pageless folder', a4Pages, folder));
+  problems.push(
+    ...samePages('pageless folder', a4.diagrams ?? a4.loaded, folder),
+  );
   problems.push(...(await folderVisible(chrome)));
   return problems;
 }
@@ -1010,7 +1045,6 @@ async function customCssCase(chrome, base, ctx, c) {
   const name = `${c.id}-${c.schema}-${c.paper}-css`;
   const params = { customCSS: CUSTOM_CSS };
   await open(chrome, base, c, { params });
-  if (await previewLiveMermaid(chrome.ev)) await sleep(300);
   await waitSettled(chrome.ev);
   const live = await printWith(chrome, ctx, ...LIVE, `${name}-live`);
   const stage = await printWith(chrome, ctx, ...STAGE, `${name}-stage`);
@@ -1049,11 +1083,29 @@ async function runStageGate(chrome, ctx, base, fixtures, schema, rows) {
     let a4 = null;
     for (const paper of ['a4', 'letter']) {
       const c = { id: f.id, schema, paper };
-      const label = `${f.id} ${schema} ${paper} live/stage/tab/folder`;
-      const r = await guard(label, () => stageCase(chrome, base, ctx, c));
+      const label = `${f.id} ${schema} ${paper} live/stage/tab`;
+      const r = await guard(`${label}/folder`, () =>
+        stageCase(chrome, base, ctx, c),
+      );
       if (!r) continue;
-      if (paper === 'a4') a4 = r.live;
-      report(label, r.problems, `${r.live.length}/${r.stage.length}`);
+      const pages = (p) => `${p.live.length}/${p.stage.length}`;
+      if (r.diagrams) {
+        report(
+          `${label} (Mermaid as loaded)`,
+          r.loaded.problems,
+          pages(r.loaded),
+        );
+        report(
+          `${label}/folder (Mermaid diagrams)`,
+          r.diagrams.problems,
+          pages(r.diagrams),
+        );
+      } else {
+        report(`${label}/folder`, r.loaded.problems, pages(r.loaded));
+      }
+      if (paper === 'a4') {
+        a4 = { loaded: r.loaded.live, diagrams: r.diagrams?.live ?? null };
+      }
     }
     const c = { id: f.id, schema, paper: 'a4' };
     if (a4) {
@@ -1061,7 +1113,7 @@ async function runStageGate(chrome, ctx, base, fixtures, schema, rows) {
       const problems = await guard(label, () =>
         pagelessCase(chrome, base, ctx, c, a4),
       );
-      if (problems) report(label, problems, String(a4.length));
+      if (problems) report(label, problems, String(a4.loaded.length));
     }
     const colorsLabel = `${f.id} ${schema} colors light/dark/canvasBackground`;
     const colors = await guard(colorsLabel, () => colorsCase(chrome, base, c));

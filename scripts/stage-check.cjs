@@ -6,9 +6,11 @@
  *   cd demo && npx vite --port 5174       # in another terminal
  *   node scripts/stage-check.cjs [--base http://localhost:5174/] [--only 01,04]
  *     [--widths 1024,1280,1600] [--themes light,dark] [--zoom 1.5]
+ *     [--mermaid preview]
  *
- * Live Mermaid blocks are switched to preview first, as the stage shows them.
- * --zoom sets the demo's zoom level before each case. Width is the width of
+ * The stage shows each Mermaid block as the live editor does; live blocks
+ * stay as the page loads them (source) unless --mermaid preview switches
+ * them to their diagrams first. --zoom sets the demo's zoom level before each case. Width is the width of
  * .ddoc-editor-root. Prints one line per case, then N/M passed; exits 1 if
  * any case fails or a page error was logged.
  */
@@ -30,6 +32,8 @@ const PORT = 9381;
 const HEIGHT = 1100;
 const CHECK_TIMEOUT = 90000;
 const OPEN_TIMEOUT = 90000;
+// Above stageCheck's own limit: a CDP call that never answers fails its case.
+const CDP_TIMEOUT = 120000;
 
 const args = process.argv.slice(2);
 const flag = (name) => {
@@ -50,6 +54,14 @@ const withTimeout = (promise, ms, what) => {
     }),
   ]).finally(() => clearTimeout(timer));
 };
+
+const withCdpTimeout = (chrome) => ({
+  ...chrome,
+  send: (method, params) =>
+    withTimeout(chrome.send(method, params), CDP_TIMEOUT, method),
+  ev: (expression) =>
+    withTimeout(chrome.ev(expression), CDP_TIMEOUT, 'Runtime.evaluate'),
+});
 
 const portInUse = () =>
   new Promise((resolve) => {
@@ -151,7 +163,7 @@ function describeResult(r) {
   return out;
 }
 
-async function runCase(chrome, base, c, rootDiff, zoom) {
+async function runCase(chrome, base, c, rootDiff, zoom, mermaid) {
   const errorsBefore = chrome.errors.length;
   const problems = [];
   let result = null;
@@ -171,8 +183,9 @@ async function runCase(chrome, base, c, rootDiff, zoom) {
       );
       await sleep(400);
     }
-    // The stage shows Mermaid as diagrams; so must the live editor compared.
-    if (await previewLiveMermaid(chrome.ev)) await sleep(300);
+    if (mermaid === 'preview' && (await previewLiveMermaid(chrome.ev))) {
+      await sleep(300);
+    }
     await waitStable(chrome.ev);
     const { root } = await chrome.ev(measureJs);
     if (root === null || Math.abs(root - c.width) > 1) {
@@ -209,14 +222,16 @@ async function runCase(chrome, base, c, rootDiff, zoom) {
   };
 }
 
-const label = (c, zoom) =>
+const label = (c, zoom, mermaid) =>
   `${c.id} ${c.schema} ${c.paper}${c.landscape ? ' landscape' : ''} ${
     c.theme
-  } w${c.width}${zoom ? ` zoom ${zoom}` : ''}`;
+  } w${c.width}${zoom ? ` zoom ${zoom}` : ''}${
+    mermaid ? ` mermaid ${mermaid}` : ''
+  }`;
 
 const usage = () => {
   console.error(
-    'usage: node scripts/stage-check.cjs [--base url] [--only 01,04] [--widths 1024,1280,1600] [--themes light,dark] [--zoom 1.5]',
+    'usage: node scripts/stage-check.cjs [--base url] [--only 01,04] [--widths 1024,1280,1600] [--themes light,dark] [--zoom 1.5] [--mermaid preview]',
   );
   process.exit(2);
 };
@@ -227,9 +242,11 @@ async function main(profileRoot) {
   const widths = (flag('--widths') || '1024,1280,1600').split(',').map(Number);
   const themes = (flag('--themes') || 'light,dark').split(',');
   const zoom = flag('--zoom');
+  const mermaid = flag('--mermaid');
   if (
     widths.some((w) => !Number.isInteger(w) || w <= 0) ||
-    themes.some((t) => !THEMES[t])
+    themes.some((t) => !THEMES[t]) ||
+    (mermaid !== undefined && mermaid !== 'preview')
   ) {
     usage();
   }
@@ -260,7 +277,9 @@ async function main(profileRoot) {
     }
     await waitPortFree();
     // The schema is stamped once per new doc, so each gets its own profile.
-    const chrome = await openChrome(path.join(profileRoot, schema));
+    const chrome = withCdpTimeout(
+      await openChrome(path.join(profileRoot, schema)),
+    );
     try {
       await chrome.send('Emulation.setFocusEmulationEnabled', {
         enabled: true,
@@ -288,11 +307,11 @@ async function main(profileRoot) {
         );
       }
       for (const c of cases) {
-        const row = await runCase(chrome, base, c, rootDiff, zoom);
+        const row = await runCase(chrome, base, c, rootDiff, zoom, mermaid);
         total += 1;
         if (row.ok) passed += 1;
         console.log(
-          `${row.ok ? 'PASS' : 'FAIL'} ${label(c, zoom)}  ${row.pages}${
+          `${row.ok ? 'PASS' : 'FAIL'} ${label(c, zoom, mermaid)}  ${row.pages}${
             row.ok ? '' : `  ${row.problems.join('; ')}`
           }`,
         );
