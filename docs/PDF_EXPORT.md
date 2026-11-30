@@ -137,8 +137,8 @@ A Tiptap editor mounted off screen and made inert, laid out exactly as Pages mod
   | -- | -- |
   | Open tab, layout from the live editor | The state the live block shows (`PAGES_MODE.md` §4.4). |
   | Open tab, layout from a stage (a Pageless doc, an editor under 1024px, Split View, version history, a tab with a pending suggestion) | The state the matching live block shows, block by block in document order: `{ blocks: readMermaidViews(editor), fallback: 'preview' }` (decision, user, 2026-11-30). |
-  | The other tabs of an in-editor all-tabs print (no screen shows them) | The state the editor opens a block in: `'preview'` when the open editor shows blocks in preview mode (the node view's `isPreviewMode`, `!editor.isEditable` or suggestion mode, registered as `PrintInputs.isPreviewMode`; `!editor.isEditable` when absent), else `'source'` (my call). |
-  | The headless hook (`useExportHeadlessEditorContent`, the folder view), current tab and all tabs | `'preview'` for every block, as a read-only viewer shows the doc (my call). |
+  | The other tabs of an in-editor all-tabs print (no screen shows them) | The state the editor opens a block in: `'preview'` when the open editor shows blocks in preview mode (the node view's `isPreviewMode`, `!editor.isEditable` or suggestion mode, registered as `PrintInputs.isPreviewMode`; `!editor.isEditable` when absent), else `'source'` (decision, user, 2026-11-30). |
+  | The headless hook (`useExportHeadlessEditorContent`, the folder view), current tab and all tabs | `'preview'` for every block, as a read-only viewer shows the doc (decision, user, 2026-11-30). |
 
   A block to show `'preview'` whose render fails prints its source and the error.
 - The editor's own print paths no longer fall back to printing `editor.getHTML()` or to the plain Pageless path when the layout cannot be built (decision, user, 2026-11-30). Cmd/Ctrl+P, toolbar Print and Export ▸ PDF used to fall back to the plain Pageless path when the Pages print threw.
