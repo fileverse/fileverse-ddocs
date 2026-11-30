@@ -20,6 +20,10 @@ import {
   layoutSourceFor,
   stageSourceFor,
 } from '../export-stage/print-tab';
+import {
+  readMermaidViews,
+  type StageMermaidViews,
+} from '../export-stage/stage-mermaid-views';
 import { htmlToOdt } from 'odf-kit';
 import { preprocessHtml } from '../extensions/odt-export';
 import {
@@ -145,6 +149,17 @@ const useDdocExport = ({
     const openTabInputs =
       inputs && layoutSourceFor(editor, inputs) === 'live' ? inputs : null;
 
+    // In the editor, the open tab's Mermaid blocks print as shown and the
+    // others as the editor opens them; the headless hook previews them all.
+    const mermaidViewsFor = (tabId: string): StageMermaidViews | undefined => {
+      if (stageSource) return undefined;
+      if (tabId === activeTabId) {
+        return { blocks: readMermaidViews(editor), fallback: 'preview' };
+      }
+      const isPreviewMode = inputs?.isPreviewMode ?? !editor.isEditable;
+      return { fallback: isPreviewMode ? 'preview' : 'source' };
+    };
+
     const buildParts = (): PrintPart[] => {
       const parts: PrintPart[] = [];
       for (const tab of tabs) {
@@ -161,6 +176,7 @@ const useDdocExport = ({
                 content: yXmlFragmentToProsemirrorJSON(
                   (contentDoc ?? ydoc).getXmlFragment(tab.id),
                 ) as JSONContent,
+                mermaidViews: mermaidViewsFor(tab.id),
               },
         );
       }

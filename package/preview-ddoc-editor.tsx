@@ -140,6 +140,9 @@ const PreviewDdocEditorContent = forwardRef(
       fetchV1ImageFn,
       stageExtensions: rest.buildStageExtensions,
       onExportError,
+      get isPreviewMode() {
+        return !editor?.isEditable;
+      },
     };
     useLayoutEffect(() => {
       if (!editor || editor.isDestroyed) return;

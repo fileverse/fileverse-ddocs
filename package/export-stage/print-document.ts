@@ -8,6 +8,7 @@ import type { DdocProps, DocumentStyling } from '../types';
 import type { ContentPrintOptions } from '../utils/handle-print';
 import { mountExportStage, type ExportStage } from './export-stage';
 import { ExportStageError } from './stage-ready';
+import type { StageMermaidViews } from './stage-mermaid-views';
 
 export type StagePrintSource = {
   extensions: AnyExtension[];
@@ -23,7 +24,7 @@ export type StagePrintSource = {
 
 export type PrintPart =
   | { kind: 'live'; editor: Editor; inputs: PrintInputs }
-  | { kind: 'stage'; content: JSONContent }
+  | { kind: 'stage'; content: JSONContent; mermaidViews?: StageMermaidViews }
   | { kind: 'html'; html: string }; // a tab title page
 
 // A secure image may take 60 s with a retry; a print allows 30 s for a tab's
@@ -71,7 +72,9 @@ export async function buildPrintDocument(args: {
         htmls.push(built.html);
       } else {
         if (stage) {
-          await stage.setContent(part.content);
+          await stage.setContent(part.content, {
+            mermaidViews: part.mermaidViews,
+          });
         } else {
           stage = await mountExportStage({
             extensions: source!.extensions,
@@ -80,6 +83,7 @@ export async function buildPrintDocument(args: {
             documentStyling: source!.documentStyling,
             customCSS: source!.customCSS,
             timeouts: PRINT_TIMEOUTS,
+            mermaidViews: part.mermaidViews,
             signal,
           });
         }

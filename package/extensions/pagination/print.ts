@@ -9,6 +9,7 @@ import { renderMermaidBlocks } from '../code-block/render-mermaid-html';
 import { STAGE_HOST_ATTR } from '../../export-stage/stage-host-attr';
 import { searchForSecureImageNodeAndEmbedImageContent } from '../mardown-paste-handler';
 import { ExportStageError } from '../../export-stage/stage-ready';
+import { mermaidBlockViews } from '../../export-stage/stage-mermaid-views';
 import { collectLeaves } from './collect-leaves';
 import { PageGrid } from './page-grid';
 import { place, type Placement } from './place';
@@ -179,24 +180,10 @@ const repeatedHeaderRows = (placement: Placement): BlockAttrs =>
 // Mermaid blocks the live editor shows as source: Pages prints a diagram in
 // the state it shows, so these stay code.
 const MERMAID_SOURCE = 'data-print-mermaid-source';
-const mermaidSourceBlocks = (editor: Editor) => {
-  const out: { pos: number; attrs: Record<string, string> }[] = [];
-  editor.state.doc.descendants((node, pos) => {
-    if (node.type.name !== 'codeBlock' || node.attrs.language !== 'mermaid') {
-      return true;
-    }
-    const el = editor.view.nodeDOM(pos);
-    const pre =
-      el instanceof HTMLElement
-        ? (el.closest('pre') ?? el.querySelector('pre') ?? el)
-        : null;
-    if (pre?.getAttribute('data-mermaid-view') === 'source') {
-      out.push({ pos, attrs: { [MERMAID_SOURCE]: '' } });
-    }
-    return false;
-  });
-  return out;
-};
+const mermaidSourceBlocks = (editor: Editor) =>
+  mermaidBlockViews(editor)
+    .filter((block) => block.view === 'source')
+    .map(({ pos }) => ({ pos, attrs: { [MERMAID_SOURCE]: '' } }));
 
 // The live layout's placement, so print breaks where the screen does. Null
 // (extension idle or failed) lets buildPrintHtml measure afresh.
@@ -296,6 +283,8 @@ export type PrintInputs = {
   fontFamily?: string;
   stageExtensions?: () => AnyExtension[];
   onExportError?: ExportErrorHandler;
+  // As the code block's isPreviewMode: !editor.isEditable || suggestion mode.
+  isPreviewMode?: boolean;
 };
 
 const printInputsByEditor = new WeakMap<Editor, () => PrintInputs>();

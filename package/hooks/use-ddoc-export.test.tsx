@@ -514,6 +514,51 @@ describe.each([1, 2] as const)(
       expect(mocks.buildHeadlessStageExtensions).not.toHaveBeenCalled();
     });
 
+    it('prints the other tabs’ Mermaid blocks as source from an editable editor', async () => {
+      await exportAll();
+      const parts = builtParts();
+      expect(parts[1].mermaidViews).toEqual({ fallback: 'source' });
+      expect(parts[5].mermaidViews).toEqual({ fallback: 'source' });
+    });
+
+    it('prints the other tabs’ Mermaid blocks as diagrams from a read-only editor', async () => {
+      editor.setEditable(false);
+      await exportAll();
+      const parts = builtParts();
+      expect(parts[1].mermaidViews).toEqual({ fallback: 'preview' });
+      expect(parts[5].mermaidViews).toEqual({ fallback: 'preview' });
+    });
+
+    it('takes the preview mode from the print inputs when they give it', async () => {
+      vi.mocked(getPrintInputs).mockReturnValue({
+        pageSetup: pages,
+        isPagesActive: true,
+        isPreviewMode: true,
+      });
+      await exportAll();
+      expect(builtParts()[1].mermaidViews).toEqual({ fallback: 'preview' });
+    });
+
+    it('a staged open tab prints its Mermaid blocks as its editor shows them', async () => {
+      vi.mocked(getPrintInputs).mockReturnValue({
+        pageSetup: pages,
+        isPagesActive: false,
+      });
+      await exportAll();
+      expect(builtParts()[3].mermaidViews).toEqual({
+        blocks: [],
+        fallback: 'preview',
+      });
+    });
+
+    it('passes no Mermaid views with a given stage source (the headless hook)', async () => {
+      await exportAll({ stageSource: { extensions: [], schemaVersion: 2 } });
+      const views = builtParts().map(
+        (p: { mermaidViews?: unknown }) => p.mermaidViews,
+      );
+      expect(views.every((value: unknown) => value === undefined)).toBe(true);
+    });
+
     it('builds no stage when every tab has a live layout', async () => {
       await exportAll({}, [tabs[1]]);
       const { parts, stage } = mocks.buildPrintDocument.mock.calls[0][0];

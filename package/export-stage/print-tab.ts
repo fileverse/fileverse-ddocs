@@ -13,6 +13,7 @@ import {
 } from './print-document';
 import { runPrintJob, type PrintJobResult } from './print-job';
 import { buildHeadlessStageExtensions } from './stage-extensions';
+import { readMermaidViews } from './stage-mermaid-views';
 
 type Fetchers = Pick<PrintInputs, 'ipfsImageFetchFn' | 'fetchV1ImageFn'>;
 
@@ -79,7 +80,12 @@ export function tabPrintPart(
   if (inputs && source === 'live') {
     return { kind: 'live', editor, inputs };
   }
-  return { kind: 'stage', content: editor.getJSON() };
+  // Mermaid blocks print as the open tab shows them.
+  return {
+    kind: 'stage',
+    content: editor.getJSON(),
+    mermaidViews: { blocks: readMermaidViews(editor), fallback: 'preview' },
+  };
 }
 
 // A print for an editor ends when the editor is destroyed (the user left);

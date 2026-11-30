@@ -857,6 +857,12 @@ const DdocEditor = forwardRef(
       fontFamily: documentStyling?.fontFamily,
       stageExtensions: buildStageExtensions,
       onExportError,
+      // Read at print time: the editable flag is set outside render.
+      get isPreviewMode() {
+        return (
+          !editor?.isEditable || (isPreviewMode && viewerMode === 'suggest')
+        );
+      },
     };
     const baseWidth =
       isPagesMode && pageSetup

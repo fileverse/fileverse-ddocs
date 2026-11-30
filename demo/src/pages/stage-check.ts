@@ -4,6 +4,7 @@ import {
   mountExportStage,
   type ExportStage,
 } from '../../../package/export-stage/export-stage';
+import { readMermaidViews } from '../../../package/export-stage/stage-mermaid-views';
 import {
   recordVisibleChanges,
   type VisibleChangeReport,
@@ -208,6 +209,7 @@ export async function runStageCheck(
         content: editor.getJSON(),
         schemaVersion,
         documentStyling: styling,
+        mermaidViews: { blocks: readMermaidViews(editor), fallback: 'preview' },
       });
       const mountMs = Math.round(performance.now() - started);
 

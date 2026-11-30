@@ -24,6 +24,7 @@ import {
   PageGrid,
 } from '../../../package/extensions/pagination/page-grid';
 import { buildPrintDocument } from '../../../package/export-stage/print-document';
+import { readMermaidViews } from '../../../package/export-stage/stage-mermaid-views';
 import { buildHeadlessStageExtensions } from '../../../package/export-stage/stage-extensions';
 import { mountContentPrintHost } from '../../../package/utils/handle-print';
 import { getZoomScale } from '../../../package/utils/zoom';
@@ -345,7 +346,16 @@ export const installPagesDebug = (deps: PagesDebugDeps) => {
           ? 2
           : 1;
       const built = await buildPrintDocument({
-        parts: [{ kind: 'stage', content: editor.getJSON() }],
+        parts: [
+          {
+            kind: 'stage',
+            content: editor.getJSON(),
+            mermaidViews: {
+              blocks: readMermaidViews(editor),
+              fallback: 'preview',
+            },
+          },
+        ],
         stage: {
           extensions: buildHeadlessStageExtensions({ schemaVersion }),
           schemaVersion,

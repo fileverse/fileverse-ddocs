@@ -66,20 +66,29 @@ describe('buildPrintDocument', () => {
     });
   });
 
-  it('mounts one stage for several stage parts and swaps in order', async () => {
+  it('mounts one stage for several stage parts and swaps in order, each with its Mermaid views', async () => {
     const out = await buildPrintDocument({
       parts: [
         { kind: 'html', html: '<h1>A</h1>' },
-        { kind: 'stage', content: docA },
+        {
+          kind: 'stage',
+          content: docA,
+          mermaidViews: { blocks: ['source'], fallback: 'preview' },
+        },
         { kind: 'html', html: '<h1>B</h1>' },
-        { kind: 'stage', content: docB },
+        { kind: 'stage', content: docB, mermaidViews: { fallback: 'source' } },
       ],
       stage: stageSource,
     });
     expect(mountExportStage).toHaveBeenCalledTimes(1);
-    expect(vi.mocked(mountExportStage).mock.calls[0][0].content).toBe(docA);
+    expect(vi.mocked(mountExportStage).mock.calls[0][0]).toMatchObject({
+      content: docA,
+      mermaidViews: { blocks: ['source'], fallback: 'preview' },
+    });
     expect(fakeStage.setContent).toHaveBeenCalledTimes(1);
-    expect(fakeStage.setContent).toHaveBeenCalledWith(docB);
+    expect(fakeStage.setContent).toHaveBeenCalledWith(docB, {
+      mermaidViews: { fallback: 'source' },
+    });
     expect(out.html).toBe(
       ['<h1>A</h1>', '<p>1</p>', '<h1>B</h1>', '<p>2</p>'].join(
         PRINT_PART_BREAK,

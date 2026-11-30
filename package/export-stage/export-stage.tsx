@@ -21,6 +21,10 @@ import {
 } from './stage-host';
 import { resolveStagePageSetup, type StagePageSetup } from './stage-page-setup';
 import {
+  setStageMermaidViews,
+  type StageMermaidViews,
+} from './stage-mermaid-views';
+import {
   ExportStageError,
   waitForStageReady,
   type StageTimeouts,
@@ -40,6 +44,8 @@ export type ExportStageOptions = {
   customCSS?: string; // raw author CSS; sanitised and scoped to the stage here
   width?: number;
   timeouts?: Partial<StageTimeouts>;
+  // How each Mermaid block shows; absent, every block shows its diagram.
+  mermaidViews?: StageMermaidViews;
   // Aborting tears the stage down and rejects with the signal's reason.
   signal?: AbortSignal;
 };
@@ -48,7 +54,10 @@ export type ExportStage = StagePageSetup & {
   editor: Editor;
   host: HTMLElement;
   readonly placement: Placement; // the latest settled one
-  setContent(content: JSONContent): Promise<Placement>; // swap, then settle
+  setContent(
+    content: JSONContent,
+    options?: { mermaidViews?: StageMermaidViews },
+  ): Promise<Placement>; // swap, then settle
   destroy: () => void; // idempotent
 };
 
@@ -103,6 +112,7 @@ export async function mountExportStage({
   customCSS,
   width,
   timeouts,
+  mermaidViews,
   signal,
 }: ExportStageOptions): Promise<ExportStage> {
   let stageHost: StageHost | undefined;
@@ -170,6 +180,7 @@ export async function mountExportStage({
       stageHost.host.appendChild(style);
     }
 
+    setStageMermaidViews(stageHost.host, mermaidViews);
     // Node views are first built at construction; build them under the host.
     const stageEditor = new Editor({
       element: stageHost.host.appendChild(document.createElement('div')),
@@ -252,7 +263,10 @@ export async function mountExportStage({
       );
     }
 
-    const setContent = async (next: JSONContent) => {
+    const setContent = async (
+      next: JSONContent,
+      options?: { mermaidViews?: StageMermaidViews },
+    ) => {
       signal?.throwIfAborted();
       if (destroyed) {
         throw new ExportStageError('stage-mount', 'The stage is destroyed');
@@ -274,6 +288,8 @@ export async function mountExportStage({
           { cause },
         );
       }
+      // Before the swap, so no settle reads a block in its previous view.
+      setStageMermaidViews(host, options?.mermaidViews);
       const { tr, doc } = stageEditor.state;
       stageEditor.view.dispatch(
         tr

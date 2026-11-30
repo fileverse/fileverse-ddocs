@@ -173,10 +173,14 @@ describe.each([1, 2] as const)('stageSourceFor (v%i)', (schemaVersion) => {
 });
 
 describe('tabPrintPart', () => {
-  it('a stage part carries editor.getJSON()', () => {
+  it('a stage part carries editor.getJSON() and previews a doc without Mermaid', () => {
     const editor = makeEditor();
     const part = tabPrintPart(editor);
-    expect(part).toEqual({ kind: 'stage', content: editor.getJSON() });
+    expect(part).toEqual({
+      kind: 'stage',
+      content: editor.getJSON(),
+      mermaidViews: { blocks: [], fallback: 'preview' },
+    });
   });
 
   it('a live part carries the editor and its inputs', () => {
