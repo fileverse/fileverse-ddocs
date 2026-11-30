@@ -338,7 +338,13 @@ All milestones are built on the one branch `TEC-3160` (decision, 2026-11-29); no
 
 - **M0, the stage.** Build §5.2 and the stage check. No user-visible change. Ends at the M0 gate; a failure that cannot be fixed stops the project for a decision.
 - **M1, print through the stage (built).** §5.3 to §5.6. Closes TEC-3160's acceptance, TEC-3076, TEC-2988, TEC-3385 and the blank-lines half of TEC-3253.
-- **M2, ddocs.new.** Folder-view wiring, Sentry stages, manual QA.
+- **M2, ddocs.new (code built 2026-11-30, not pinned yet).** On ddocs.new's branch `TEC-3160`, built against a local pack of this branch (nothing published):
+  - The folder view's `exportContent` call passes the doc's `fontFamily` and `customCSS` (from its decrypted styling), the font catalog and both image fetchers, and the hook gets `onExportError`.
+  - The viewers that can print (document view, viewer edit, owner read-only, folder document viewer, version history) pass `onExportError`; before, only the main editor did, so a failed print from a viewer reached nobody.
+  - The menu's print action no longer reports a rejected `printCurrentTab()` itself: the editor's `onExportError` already reports it with its stage, and the two made one failure two Sentry events.
+  - Checked in the real app, signed out, in headless Chrome: a 53-page local doc printed with Cmd+P in Pageless (stage, progress pill shown) and in Pages (live, no pill) under light, dark and the four colour themes. The twelve PDFs are identical page for page, pixel for pixel, and have the 53 pages the editor's footer counts.
+  - Not checked, because it needs an account: the folder-view export itself on a real doc with a chosen font, secure images and custom CSS, and a print from version history. Version history passes no document styling to `PreviewDdocEditor` (it shows the doc unstyled too), so it prints on A4 in the default font.
+  - Left to do: publish a prerelease of this branch, pin ddocs.new to it, manual QA (TEC-3408).
 
 ## 8. Left to the builder
 
