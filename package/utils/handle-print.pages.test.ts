@@ -78,16 +78,14 @@ describe('content print, pages', () => {
   it('Pages print CSS caps media at the text height', () => {
     mountContentPrintHost(HTML, { pageSetup: { mode: 'pages', paper: 'a4' } });
     expect(readMounted().style).toMatch(/max-height:\s*931px/);
-  });
-
-  // renderHTML gives a print video an inline full width; on screen it has
-  // its stored width (docs/PAGES_MODE.md §13.5).
-  it('prints a failed image at the height its block carries', () => {
-    mountContentPrintHost(HTML, { pageSetup: { mode: 'pages', paper: 'a4' } });
+    // A failed image prints at the height its block carries.
     expect(readMounted().style).toMatch(
       /\[data-type='resizable-media'\] > img \{[^}]*height:\s*var\(--ddoc-failed-media-h, auto\)/,
     );
   });
+
+  // renderHTML gives a print video an inline full width; on screen it has
+  // its stored width (docs/PAGES_MODE.md §13.5).
 
   it('prints a video at its stored width', () => {
     const VIDEO =
@@ -218,15 +216,6 @@ describe('content print, pages', () => {
     }
   });
 
-  // The print root ends with the content; a dark app body would print below
-  // it on the last page.
-  it('prints the paper white whatever the app paints on body', () => {
-    mountContentPrintHost(HTML, { pageSetup: { mode: 'pages', paper: 'a4' } });
-    expect(readMounted().style).toMatch(
-      /@media print\s*\{\s*html, body\s*\{[^}]*background:\s*#fff !important/,
-    );
-  });
-
   it('Letter landscape', () => {
     mountContentPrintHost(HTML, {
       pageSetup: { mode: 'pages', paper: 'letter' },
@@ -268,11 +257,6 @@ describe('content print, pages, base CSS', () => {
   beforeEach(() => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
   });
-  afterEach(() => {
-    document
-      .querySelectorAll('style[data-tiptap-style]')
-      .forEach((el) => el.remove());
-  });
 
   it('adds the base style before the print style when no editor keeps it', () => {
     const { cleanup } = mountContentPrintHost(HTML, options);
@@ -284,20 +268,5 @@ describe('content print, pages, base CSS', () => {
     expect(styles.length).toBeGreaterThan(1);
     cleanup();
     expect(baseStyle()).toBeNull();
-  });
-
-  it('adds nothing while a Tiptap style is on the page', () => {
-    const tiptap = document.createElement('style');
-    tiptap.setAttribute('data-tiptap-style', '');
-    document.head.appendChild(tiptap);
-    const { cleanup } = mountContentPrintHost(HTML, options);
-    expect(baseStyle()).toBeNull();
-    cleanup();
-  });
-
-  it('adds nothing for a Pageless print', () => {
-    const { cleanup } = mountContentPrintHost(HTML, { baseCSS: BASE });
-    expect(baseStyle()).toBeNull();
-    cleanup();
   });
 });

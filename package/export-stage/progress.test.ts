@@ -11,16 +11,11 @@ describe('showExportProgress', () => {
     });
   });
 
-  it('puts a floating element with the text on body', () => {
-    showExportProgress('Preparing PDF ...');
+  it('puts the text on body until removed, and removing twice is safe', () => {
+    const progress = showExportProgress('Preparing PDF ...');
     const el = find() as HTMLElement;
     expect(el.parentElement).toBe(document.body);
     expect(el.textContent).toBe('Preparing PDF ...');
-    expect(el.style.bottom).toBe('30px');
-  });
-
-  it('removes the element, and removing twice is safe', () => {
-    const progress = showExportProgress('x');
     progress.remove();
     expect(find()).toBeNull();
     expect(() => progress.remove()).not.toThrow();

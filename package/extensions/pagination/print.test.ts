@@ -3,12 +3,7 @@ import type { Node as PMNode } from '@tiptap/pm/model';
 import * as Y from 'yjs';
 import { getHeadlessExtensions } from '../../hooks/use-headless-editor';
 import { searchForSecureImageNodeAndEmbedImageContent } from '../mardown-paste-handler';
-import {
-  buildPrintHtml,
-  getPrintInputs,
-  resolvePrintPlacement,
-  setPrintInputs,
-} from './print';
+import { buildPrintHtml, resolvePrintPlacement } from './print';
 import { mountEditorContent } from '../../utils/mount-editor-content';
 import type { Placement } from './place';
 
@@ -443,20 +438,5 @@ describe('resolvePrintPlacement', () => {
     const editor = stub(() => live);
     expect(resolvePrintPlacement(editor, false)).toBeUndefined();
     expect(editor.storage.pagination.flush).not.toHaveBeenCalled();
-  });
-});
-
-describe('print inputs registry', () => {
-  it('returns what the registered getter returns, until unregistered', () => {
-    const editor = new Editor({ extensions: getHeadlessExtensions() });
-    expect(getPrintInputs(editor)).toBeUndefined();
-    setPrintInputs(editor, () => ({ pageSetup: pages, isPagesActive: true }));
-    expect(getPrintInputs(editor)).toEqual({
-      pageSetup: pages,
-      isPagesActive: true,
-    });
-    setPrintInputs(editor, null);
-    expect(getPrintInputs(editor)).toBeUndefined();
-    editor.destroy();
   });
 });

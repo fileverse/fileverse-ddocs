@@ -32,14 +32,10 @@ const toJSON = (html: string, schemaVersion: 1 | 2) => {
   return json;
 };
 
-const describeError = (error: unknown) => {
-  if (!(error instanceof Error)) return String(error);
-  const stage = error instanceof ExportStageError ? `${error.stage}: ` : '';
-  const cause = (error as { cause?: unknown }).cause;
-  const causeText =
-    cause instanceof Error ? (cause.stack ?? cause.message) : String(cause);
-  return `${stage}${error.message}; cause: ${causeText}`;
-};
+const describeError = (error: unknown) =>
+  error instanceof ExportStageError
+    ? `${error.stage}: ${error.message}; cause: ${String(error.cause)}`
+    : String(error);
 
 const CONTEXT_ERRORS = ['must be used within', 'The above error occurred'];
 
@@ -55,7 +51,6 @@ const rows = PAGES_FIXTURES.filter(
 );
 
 describe('the stage mounts every Pages fixture', () => {
-  let stage: ExportStage | undefined;
   let errors: ReturnType<typeof vi.spyOn>;
   let imagesComplete: ReturnType<typeof vi.spyOn>;
   let live: Editor;
@@ -81,8 +76,6 @@ describe('the stage mounts every Pages fixture', () => {
   });
 
   afterEach(() => {
-    stage?.destroy();
-    stage = undefined;
     const liveElement = live.options.element as HTMLElement;
     live.destroy();
     liveElement.remove();
@@ -113,7 +106,7 @@ describe('the stage mounts every Pages fixture', () => {
         visible = recorder.stop();
       }
       expect(result, describeError(result)).not.toBeInstanceOf(Error);
-      stage = result as ExportStage;
+      const stage = result as ExportStage;
 
       const logged = errors.mock.calls
         .flat()

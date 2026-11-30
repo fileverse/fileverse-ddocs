@@ -23,29 +23,22 @@ const flatDoc = (text: string): JSONContent => ({
   ],
 });
 
-const wrap = (doc: JSONContent): JSONContent => ({
-  type: 'doc',
-  content: doc.content!.map((block) => ({ type: 'dBlock', content: [block] })),
-});
-
-const encode = (schemaVersion: 1 | 2, texts: string[]) => {
+const encode = (texts: string[]) => {
   const convertor = createHeadlessEditorRuntime().getYjsConvertor({
-    schemaVersion,
+    schemaVersion: 2,
   });
-  const content = (text: string) =>
-    schemaVersion === 1 ? wrap(flatDoc(text)) : flatDoc(text);
   const template: TabbedJSONContent = {
     type: 'tabbed-doc',
     title: 'Doc',
     tabs: texts.map((text, index) => ({
       name: `Tab ${index + 1}`,
       emoji: null,
-      content: content(text),
+      content: flatDoc(text),
     })),
   };
   const blob =
     texts.length === 1
-      ? convertor.convertJSONContentToYjsEncodedString(content(texts[0]))
+      ? convertor.convertJSONContentToYjsEncodedString(flatDoc(texts[0]))
       : convertor.convertTabbedJSONContentToYjsEncodedString(template);
   convertor.cleanup();
   return blob;
@@ -53,50 +46,49 @@ const encode = (schemaVersion: 1 | 2, texts: string[]) => {
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
-describe.each([1, 2] as const)(
-  'headless PDF through the real job and stage (v%i)',
-  (schemaVersion) => {
-    beforeEach(() => {
-      stubLayout();
-      vi.mocked(handleContentPrint).mockClear();
-    });
-    afterEach(() => vi.unstubAllGlobals());
+// v2 only: the session editor rewrites a v2 doc's fragments as v1, so the
+// print must read the stored doc, not the session's.
+describe('headless PDF through the real job and stage (v2)', () => {
+  beforeEach(() => {
+    stubLayout();
+    vi.mocked(handleContentPrint).mockClear();
+  });
+  afterEach(() => vi.unstubAllGlobals());
 
-    it.each([
-      ['current', ['Alpha']],
-      ['all', ['Alpha', 'Beta']],
-    ] as const)(
-      'prints the %s tab(s)',
-      async (tab, texts) => {
-        const onExportError = vi.fn();
-        const { result, unmount } = renderHook(() =>
-          useExportHeadlessEditorContent({ onExportError }),
-        );
-        act(() =>
-          result.current.exportContent({
-            content: encode(schemaVersion, [...texts]),
-          }),
-        );
-        // Long enough for the session editor's write-back to its fragment.
-        await act(() => sleep(400));
-        await act(async () => {
-          await result.current.exportModalProps.onExport({
-            format: 'pdf',
-            tab,
-          });
+  it.each([
+    ['current', ['Alpha']],
+    ['all', ['Alpha', 'Beta']],
+  ] as const)(
+    'prints the %s tab(s)',
+    async (tab, texts) => {
+      const onExportError = vi.fn();
+      const { result, unmount } = renderHook(() =>
+        useExportHeadlessEditorContent({ onExportError }),
+      );
+      act(() =>
+        result.current.exportContent({
+          content: encode([...texts]),
+        }),
+      );
+      // Long enough for the session editor's write-back to its fragment.
+      await act(() => sleep(400));
+      await act(async () => {
+        await result.current.exportModalProps.onExport({
+          format: 'pdf',
+          tab,
         });
-        await vi.waitFor(
-          () => {
-            expect(onExportError).not.toHaveBeenCalled();
-            expect(handleContentPrint).toHaveBeenCalledOnce();
-          },
-          { timeout: 5000 },
-        );
-        const html = vi.mocked(handleContentPrint).mock.calls[0][0];
-        for (const text of texts) expect(html).toContain(`${text} body`);
-        unmount();
-      },
-      15000,
-    );
-  },
-);
+      });
+      await vi.waitFor(
+        () => {
+          expect(onExportError).not.toHaveBeenCalled();
+          expect(handleContentPrint).toHaveBeenCalledOnce();
+        },
+        { timeout: 5000 },
+      );
+      const html = vi.mocked(handleContentPrint).mock.calls[0][0];
+      for (const text of texts) expect(html).toContain(`${text} body`);
+      unmount();
+    },
+    15000,
+  );
+});

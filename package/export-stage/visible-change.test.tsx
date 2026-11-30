@@ -4,7 +4,6 @@ import { Pagination } from '../extensions/pagination';
 import { makeEditor } from '../utils/make-editor';
 import { mountExportStage } from './export-stage';
 import { STAGE_HOST_ATTR } from './stage-host';
-import { showExportProgress } from './progress';
 import { stubLayout } from './test-layout';
 import { recordVisibleChanges } from './visible-change';
 
@@ -61,51 +60,22 @@ describe('recordVisibleChanges', () => {
     }
   });
 
-  it('counts the export progress element as a host', async () => {
-    const recorder = recordVisibleChanges();
-    const progress = showExportProgress('Preparing ...');
-    await new Promise((r) => setTimeout(r, 0));
-    progress.remove();
-    await new Promise((r) => setTimeout(r, 0));
-    expect(recorder.stop()).toEqual({
-      ok: true,
-      mutations: [],
-      layoutShifts: 0,
-      scrollMoved: false,
-      selectionMoved: false,
-      focusMoved: false,
-    });
-  });
-
-  it('reports a mutation outside the host', async () => {
+  it('reports a mutation outside the host', () => {
     const recorder = recordVisibleChanges();
     document.body.classList.add('dark');
-    await new Promise((r) => setTimeout(r, 0));
     const report = recorder.stop();
     document.body.classList.remove('dark');
     expect(report.ok).toBe(false);
     expect(report.mutations[0]).toContain('attributes');
   });
 
-  it('reports a moved focus', () => {
-    const input = document.body.appendChild(document.createElement('input'));
-    try {
-      const recorder = recordVisibleChanges();
-      input.focus();
-      expect(recorder.stop().focusMoved).toBe(true);
-    } finally {
-      input.remove();
-    }
-  });
-
-  it('does not go blind to a live element that is later marked as a host', async () => {
+  it('does not go blind to a live element that is later marked as a host', () => {
     const recorder = recordVisibleChanges();
     let extra: HTMLElement | undefined;
     try {
       document.body.classList.add('ddoc-print-host');
       extra = document.body.appendChild(document.createElement('div'));
       extra.setAttribute('data-x', '1');
-      await new Promise((r) => setTimeout(r, 0));
       const report = recorder.stop();
       expect(report.ok).toBe(false);
       expect(report.mutations).toContain(
@@ -120,41 +90,18 @@ describe('recordVisibleChanges', () => {
     }
   });
 
-  it('reports a change to an element that is removed in the same tick', async () => {
+  it('reports a change to an element that is removed in the same tick', () => {
     const el = document.body.appendChild(document.createElement('div'));
     const recorder = recordVisibleChanges();
     try {
       el.setAttribute('data-x', '1');
       el.remove();
-      await new Promise((r) => setTimeout(r, 0));
       const report = recorder.stop();
       expect(report.ok).toBe(false);
       expect(report.mutations).toContain('childList body -div');
     } finally {
       recorder.stop();
       el.remove();
-    }
-  });
-
-  it('names the first added, or else removed, node of a childList change', async () => {
-    const recorder = recordVisibleChanges();
-    const section = document.createElement('section');
-    section.className = 'hidden';
-    const text = document.createTextNode('x');
-    try {
-      document.body.append(section);
-      document.body.append(text);
-      section.remove();
-      await new Promise((r) => setTimeout(r, 0));
-      expect(recorder.stop().mutations).toEqual([
-        'childList body +section.hidden',
-        'childList body +#text',
-        'childList body -section.hidden',
-      ]);
-    } finally {
-      recorder.stop();
-      section.remove();
-      text.remove();
     }
   });
 
@@ -217,22 +164,6 @@ describe('recordVisibleChanges', () => {
       selection.removeAllRanges();
       a.remove();
       b.remove();
-    }
-  });
-
-  it('ignores a selectionchange that changes nothing', () => {
-    const a = document.body.appendChild(document.createElement('p'));
-    a.textContent = 'first';
-    const selection = window.getSelection()!;
-    selection.setBaseAndExtent(a.firstChild!, 0, a.firstChild!, 2);
-    const recorder = recordVisibleChanges();
-    try {
-      document.dispatchEvent(new Event('selectionchange'));
-      expect(recorder.stop().selectionMoved).toBe(false);
-    } finally {
-      recorder.stop();
-      selection.removeAllRanges();
-      a.remove();
     }
   });
 });

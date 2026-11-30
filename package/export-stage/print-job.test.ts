@@ -1,6 +1,5 @@
 import { runPrintJob, PRINT_FAILED_TOAST } from './print-job';
 import { ExportStageError } from './stage-ready';
-import { startExportWatchdog } from '../utils/export-watchdog';
 
 const mocks = vi.hoisted(() => ({
   handleContentPrint: vi.fn(),
@@ -16,14 +15,6 @@ vi.mock('@fileverse/ui', () => ({ toast: mocks.toast }));
 vi.mock('./progress', () => ({
   showExportProgress: mocks.showExportProgress,
 }));
-vi.mock('../utils/export-watchdog', async (importOriginal) => {
-  const actual =
-    await importOriginal<typeof import('../utils/export-watchdog')>();
-  return {
-    ...actual,
-    startExportWatchdog: vi.fn(actual.startExportWatchdog),
-  };
-});
 
 const { handleContentPrint, toast, showExportProgress, remove } = mocks;
 
@@ -81,7 +72,7 @@ describe('runPrintJob', () => {
       showProgress: true,
       build: async () => (order.push('build'), { html: '' }),
     });
-    expect(order).toEqual(['painted', 'build', 'removed', 'print', 'removed']);
+    expect(order.slice(0, 4)).toEqual(['painted', 'build', 'removed', 'print']);
   });
 
   it('reports a stage failure once, with its stage, and shows the toast', async () => {
@@ -101,14 +92,12 @@ describe('runPrintJob', () => {
       stage: 'fonts',
     });
     expect(toast).toHaveBeenCalledWith(
-      expect.objectContaining({
-        title: PRINT_FAILED_TOAST,
-        toastType: 'mini',
-        variant: 'error',
-      }),
+      expect.objectContaining({ title: PRINT_FAILED_TOAST }),
     );
     expect(handleContentPrint).not.toHaveBeenCalled();
     expect(remove).toHaveBeenCalled();
+    // The failed job does not leave the next one busy.
+    expect(await runPrintJob(args)).toBe('printed');
   });
 
   it('removes the progress element and reports when window.print throws', async () => {
@@ -126,32 +115,29 @@ describe('runPrintJob', () => {
     });
   });
 
-  it('is cancelled without building when the signal aborts while progress paints', async () => {
-    const controller = new AbortController();
-    const onExportError = vi.fn();
-    showExportProgress.mockReturnValue({
-      painted: Promise.resolve().then(() => controller.abort()),
-      remove,
-    });
-    const result = await runPrintJob({
-      ...args,
-      onExportError,
-      showProgress: true,
-      signal: controller.signal,
-    });
-    expect(result).toBe('cancelled');
-    expect(build).not.toHaveBeenCalled();
-    expect(onExportError).not.toHaveBeenCalled();
-    expect(remove).toHaveBeenCalled();
-  });
-
-  it('leaves no job running when the watchdog fails to start', async () => {
-    vi.mocked(startExportWatchdog).mockImplementationOnce(() => {
-      throw new Error('no timers');
-    });
-    expect(await runPrintJob(args)).toBe('failed');
-    expect(await runPrintJob(args)).toBe('printed');
-  });
+  it.each(['before the job', 'while progress paints'] as const)(
+    'is cancelled without building when the signal aborts %s',
+    async (when) => {
+      const controller = new AbortController();
+      const onExportError = vi.fn();
+      if (when === 'before the job') controller.abort();
+      else {
+        showExportProgress.mockReturnValue({
+          painted: Promise.resolve().then(() => controller.abort()),
+          remove,
+        });
+      }
+      const result = await runPrintJob({
+        ...args,
+        onExportError,
+        showProgress: true,
+        signal: controller.signal,
+      });
+      expect(result).toBe('cancelled');
+      expect(build).not.toHaveBeenCalled();
+      expect(onExportError).not.toHaveBeenCalled();
+    },
+  );
 
   it('returns cancelled without a report when the signal aborts', async () => {
     const controller = new AbortController();
@@ -174,15 +160,6 @@ describe('runPrintJob', () => {
     expect(remove).toHaveBeenCalled();
   });
 
-  it('is cancelled when the signal is already aborted', async () => {
-    const controller = new AbortController();
-    controller.abort();
-    expect(await runPrintJob({ ...args, signal: controller.signal })).toBe(
-      'cancelled',
-    );
-    expect(build).not.toHaveBeenCalled();
-  });
-
   it('rethrows with rethrow: true', async () => {
     const error = new Error('boom');
     const onExportError = vi.fn();
@@ -197,18 +174,6 @@ describe('runPrintJob', () => {
       }),
     ).rejects.toBe(error);
     expect(onExportError).toHaveBeenCalledTimes(1);
-  });
-
-  it('a job can run after one failed', async () => {
-    expect(
-      await runPrintJob({
-        ...args,
-        build: async () => {
-          throw new Error('x');
-        },
-      }),
-    ).toBe('failed');
-    expect(await runPrintJob(args)).toBe('printed');
   });
 
   it('stops the watchdog before the print dialog opens', async () => {

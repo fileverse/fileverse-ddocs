@@ -10,15 +10,10 @@ import { IEditorTool } from '../hooks/use-visibility';
 import copy from 'copy-to-clipboard';
 import { toast } from '@fileverse/ui';
 import { printTabThroughLayout } from '../export-stage/print-tab';
-import { getTemporaryEditor } from '../utils/helpers';
 
 vi.mock('../export-stage/print-tab', () => ({
   printTabThroughLayout: vi.fn(),
 }));
-vi.mock('../utils/helpers', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('../utils/helpers')>();
-  return { ...actual, getTemporaryEditor: vi.fn(actual.getTemporaryEditor) };
-});
 
 vi.mock('copy-to-clipboard', () => ({ default: vi.fn() }));
 vi.mock('@fileverse/ui', async () => {
@@ -255,7 +250,6 @@ describe('Print and PDF export through the layout', () => {
   beforeEach(() => {
     vi.useFakeTimers();
     vi.mocked(printTabThroughLayout).mockReset().mockResolvedValue('printed');
-    vi.mocked(getTemporaryEditor).mockClear();
   });
   afterEach(() => {
     editor?.destroy();
@@ -283,48 +277,35 @@ describe('Print and PDF export through the layout', () => {
     });
   };
 
-  it('Export PDF prints through the layout with a loader and the hook’s fetchers', async () => {
-    const onExportError = vi.fn();
-    const ipfsImageFetchFn = vi.fn();
-    const fetchV1ImageFn = vi.fn();
-    const result = render({ onExportError, ipfsImageFetchFn, fetchV1ImageFn });
-    const pdf = result.current.exportOptions.find(
-      (item) => item?.title === 'PDF document (.pdf)',
-    );
-    await run(() => pdf!.onClick());
-    expect(printTabThroughLayout).toHaveBeenCalledTimes(1);
-    expect(printTabThroughLayout).toHaveBeenCalledWith(editor, {
-      format: 'pdf',
-      showProgress: true,
-      onExportError,
-      fetchers: { ipfsImageFetchFn, fetchV1ImageFn },
-    });
-    expect(getTemporaryEditor).not.toHaveBeenCalled();
-  });
-
-  it('toolbar Print prints through the layout without asking for a loader', async () => {
-    const onExportError = vi.fn();
-    const result = render({ onExportError });
-    await run(() => result.current.printHandler());
-    expect(printTabThroughLayout).toHaveBeenCalledTimes(1);
-    expect(printTabThroughLayout).toHaveBeenCalledWith(
-      editor,
-      expect.objectContaining({
-        format: 'print',
-        showProgress: false,
+  it.each([
+    ['Export PDF', 'pdf', true],
+    ['toolbar Print', 'print', false],
+  ] as const)(
+    '%s prints through the layout with the hook’s fetchers',
+    async (_name, format, showProgress) => {
+      const onExportError = vi.fn();
+      const ipfsImageFetchFn = vi.fn();
+      const fetchV1ImageFn = vi.fn();
+      const result = render({
         onExportError,
-      }),
-    );
-    expect(getTemporaryEditor).not.toHaveBeenCalled();
-  });
-
-  it('a job that fails is the job’s to report: nothing prints the plain HTML', async () => {
-    vi.mocked(printTabThroughLayout).mockResolvedValue('failed');
-    const result = render();
-    await run(() => result.current.printHandler());
-    expect(printTabThroughLayout).toHaveBeenCalledTimes(1);
-    expect(getTemporaryEditor).not.toHaveBeenCalled();
-  });
+        ipfsImageFetchFn,
+        fetchV1ImageFn,
+      });
+      const pdf = result.current.exportOptions.find(
+        (item) => item?.title === 'PDF document (.pdf)',
+      );
+      await run(() =>
+        format === 'pdf' ? pdf!.onClick() : result.current.printHandler(),
+      );
+      expect(printTabThroughLayout).toHaveBeenCalledTimes(1);
+      expect(printTabThroughLayout).toHaveBeenCalledWith(editor, {
+        format,
+        showProgress,
+        onExportError,
+        fetchers: { ipfsImageFetchFn, fetchV1ImageFn },
+      });
+    },
+  );
 });
 
 describe('shortcutAction', () => {

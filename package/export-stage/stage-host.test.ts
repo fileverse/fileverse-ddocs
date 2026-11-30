@@ -1,4 +1,3 @@
-import { PageGrid } from '../extensions/pagination/page-grid';
 import { createStageHost, STAGE_HOST_ATTR } from './stage-host';
 
 const a4 = {
@@ -36,36 +35,18 @@ describe('createStageHost', () => {
     expect(mountPoint.parentElement).toBe(root);
     expect(mountPoint.style.width).toBe('794px');
     expect(mountPoint.style.fontFamily).toContain('Inter');
+    expect(root.style.getPropertyValue('--ddoc-page-text-h')).toBe('931px');
   });
-  it('uses the landscape and Letter widths', () => {
-    const { mountPoint } = createStageHost({
+  it('sizes the mount point and text height for Letter landscape', () => {
+    const { host, mountPoint } = createStageHost({
       pageSetup: { mode: 'pages', paper: 'letter' },
       orientation: 'landscape',
     });
     expect(mountPoint.style.width).toBe('1056px');
-  });
-  it('gives the root the page text height that caps Pages media', () => {
-    const textH = (host: HTMLElement) =>
+    expect(
       (host.firstElementChild as HTMLElement).style.getPropertyValue(
         '--ddoc-page-text-h',
-      );
-    const portrait = createStageHost(a4);
-    expect(textH(portrait.host)).toBe(
-      `${new PageGrid('a4', 'portrait').textHeight}px`,
-    );
-    expect(textH(portrait.host)).toBe('931px');
-    const landscape = createStageHost({
-      pageSetup: { mode: 'pages', paper: 'letter' },
-      orientation: 'landscape',
-    });
-    expect(textH(landscape.host)).toBe(
-      `${new PageGrid('letter', 'landscape').textHeight}px`,
-    );
-  });
-  it('remove() detaches the host and can be called twice', () => {
-    const stage = createStageHost(a4);
-    stage.remove();
-    stage.remove();
-    expect(document.querySelector(`[${STAGE_HOST_ATTR}]`)).toBeNull();
+      ),
+    ).toBe('624px');
   });
 });

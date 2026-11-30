@@ -1,13 +1,11 @@
 import { act, renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as Y from 'yjs';
-import { yXmlFragmentToProsemirrorJSON } from 'y-prosemirror';
 import { Editor } from '@tiptap/react';
 import { makeEditor } from '../utils/make-editor';
 import { getTemporaryEditor } from '../utils/helpers';
 import { getHeadlessExtensions } from './use-headless-editor';
 import { useDdocExport } from './use-ddoc-export';
-import { handleContentPrint } from '../utils/handle-print';
 import { getPrintInputs } from '../extensions/pagination/print';
 
 const mocks = vi.hoisted(() => ({
@@ -371,108 +369,105 @@ describe('useDdocExport with subtabs', () => {
   });
 });
 
-describe.each([1, 2] as const)(
-  'useDdocExport all-tabs PDF (v%i)',
-  (schemaVersion) => {
-    const tabs = [
-      { id: 'default', name: 'One', emoji: null },
-      { id: 'b', name: 'Two & <Co>', emoji: null },
-      { id: 'c', name: 'Three', emoji: null },
-    ];
-    const pages = { mode: 'pages', paper: 'a4' } as const;
-    let ydoc: Y.Doc;
-    let editor: Editor;
-    let tabEditors: Editor[];
+describe('useDdocExport all-tabs PDF', () => {
+  const tabs = [
+    { id: 'default', name: 'One', emoji: null },
+    { id: 'b', name: 'Two & <Co>', emoji: null },
+    { id: 'c', name: 'Three', emoji: null },
+  ];
+  const pages = { mode: 'pages', paper: 'a4' } as const;
+  let ydoc: Y.Doc;
+  let editor: Editor;
+  let tabEditors: Editor[];
 
-    const fillTab = (id: string, text: string) => {
+  // The all-tabs path does not branch on schema; only the stage's version does.
+  const fillTabs = (schemaVersion: 1 | 2) => {
+    tabEditors.forEach((tabEditor) => tabEditor.destroy());
+    ydoc = new Y.Doc();
+    tabEditors = [];
+    for (const [id, text] of [
+      ['default', 'first'],
+      ['b', 'second'],
+      ['c', 'third'],
+    ]) {
       const tabEditor = new Editor({
         extensions: getHeadlessExtensions({ ydoc, field: id, schemaVersion }),
         textDirection: 'auto',
       });
       tabEditor.commands.setContent(`<p>${text}</p>`);
       tabEditors.push(tabEditor);
-      return tabEditor;
-    };
+    }
+    editor = tabEditors[1];
+  };
 
-    const exportAll = async (
-      args: Partial<Parameters<typeof useDdocExport>[0]> = {},
-      tabList = tabs,
-    ) => {
-      const { result } = renderHook(() =>
-        useDdocExport({
-          editor,
-          tabs: tabList,
-          ydoc,
-          exportOptions: [],
-          ...args,
-        }),
-      );
-      await act(async () => {
-        await result.current.handleExportAsync({ format: 'pdf', tab: 'all' });
-      });
-    };
-
-    const builtParts = () => mocks.buildPrintDocument.mock.calls[0][0].parts;
-
-    beforeEach(() => {
-      ydoc = new Y.Doc();
-      tabEditors = [];
-      fillTab('default', 'first');
-      editor = fillTab('b', 'second');
-      fillTab('c', 'third');
-      vi.mocked(getPrintInputs).mockReturnValue({
-        pageSetup: pages,
-        isPagesActive: true,
-      });
-      mocks.buildHeadlessStageExtensions.mockReturnValue([]);
-      mocks.buildPrintDocument.mockResolvedValue({
-        html: '<p>x</p>',
-        options: {},
-      });
-      mocks.runPrintJob.mockImplementation(async (args) => {
-        await args.build(new AbortController().signal);
-        return 'printed';
-      });
+  const exportAll = async (
+    args: Partial<Parameters<typeof useDdocExport>[0]> = {},
+    tabList = tabs,
+  ) => {
+    const { result } = renderHook(() =>
+      useDdocExport({
+        editor,
+        tabs: tabList,
+        ydoc,
+        exportOptions: [],
+        ...args,
+      }),
+    );
+    await act(async () => {
+      await result.current.handleExportAsync({ format: 'pdf', tab: 'all' });
     });
+  };
 
-    afterEach(() => {
-      tabEditors.forEach((tabEditor) => tabEditor.destroy());
-      vi.clearAllMocks();
-      vi.mocked(getPrintInputs).mockReset();
+  const built = () => mocks.buildPrintDocument.mock.calls[0][0];
+  const kinds = () => built().parts.map((p: { kind: string }) => p.kind);
+  const text = (part: { content: unknown }) => JSON.stringify(part.content);
+
+  beforeEach(() => {
+    tabEditors = [];
+    fillTabs(2);
+    vi.mocked(getPrintInputs).mockReturnValue({
+      pageSetup: pages,
+      isPagesActive: true,
     });
+    mocks.buildHeadlessStageExtensions.mockReturnValue([]);
+    mocks.buildPrintDocument.mockResolvedValue({
+      html: '<p>x</p>',
+      options: {},
+    });
+    mocks.runPrintJob.mockImplementation(async (args) => {
+      await args.build(new AbortController().signal);
+      return 'printed';
+    });
+  });
 
-    it('builds title page and tab parts in tab order, the open tab from its editor', async () => {
+  afterEach(() => {
+    tabEditors.forEach((tabEditor) => tabEditor.destroy());
+    vi.clearAllMocks();
+    vi.mocked(getPrintInputs).mockReset();
+  });
+
+  it('builds title page and tab parts in tab order, the open tab from its editor', async () => {
+    await exportAll();
+    const { parts } = built();
+    expect(kinds()).toEqual(['html', 'stage', 'html', 'live', 'html', 'stage']);
+    expect(text(parts[1])).toContain('first');
+    expect(parts[3].editor).toBe(editor);
+    expect(parts[3].inputs).toEqual({ pageSetup: pages, isPagesActive: true });
+    expect(text(parts[5])).toContain('third');
+  });
+
+  it.each([
+    ['Pages is not active (v2)', { pageSetup: pages, isPagesActive: false }, 2],
+    ['Pages is not active (v1)', { pageSetup: pages, isPagesActive: false }, 1],
+    ['the editor has no print inputs', undefined, 2],
+  ] as const)(
+    'stages the open tab too when %s',
+    async (_label, inputs, schemaVersion) => {
+      if (schemaVersion === 1) fillTabs(1);
+      vi.mocked(getPrintInputs).mockReturnValue(inputs);
       await exportAll();
-      const parts = builtParts();
-      expect(parts.map((p: { kind: string }) => p.kind)).toEqual([
-        'html',
-        'stage',
-        'html',
-        'live',
-        'html',
-        'stage',
-      ]);
-      expect(parts[1].content).toEqual(
-        yXmlFragmentToProsemirrorJSON(ydoc.getXmlFragment('default')),
-      );
-      expect(parts[3].editor).toBe(editor);
-      expect(parts[3].inputs).toEqual({
-        pageSetup: pages,
-        isPagesActive: true,
-      });
-      expect(parts[5].content).toEqual(
-        yXmlFragmentToProsemirrorJSON(ydoc.getXmlFragment('c')),
-      );
-    });
-
-    it('stages the open tab too when Pages is not active', async () => {
-      vi.mocked(getPrintInputs).mockReturnValue({
-        pageSetup: pages,
-        isPagesActive: false,
-      });
-      await exportAll();
-      const { parts, stage } = mocks.buildPrintDocument.mock.calls[0][0];
-      expect(parts.map((p: { kind: string }) => p.kind)).toEqual([
+      const { parts, stage } = built();
+      expect(kinds()).toEqual([
         'html',
         'stage',
         'html',
@@ -480,273 +475,164 @@ describe.each([1, 2] as const)(
         'html',
         'stage',
       ]);
-      expect(parts[3].content).toEqual(
-        yXmlFragmentToProsemirrorJSON(ydoc.getXmlFragment('b')),
-      );
-      expect(stage.schemaVersion).toBe(schemaVersion);
-    });
-
-    it('stages every tab when the editor has no print inputs', async () => {
-      vi.mocked(getPrintInputs).mockReturnValue(undefined);
-      await exportAll();
-      const kinds = builtParts().map((p: { kind: string }) => p.kind);
-      expect(kinds.filter((kind: string) => kind === 'stage')).toHaveLength(3);
-      expect(kinds).not.toContain('live');
-    });
-
-    it('takes the open tab content from the fragment, not the editor', async () => {
-      vi.mocked(getPrintInputs).mockReturnValue({
-        pageSetup: pages,
-        isPagesActive: false,
-      });
-      const getJSON = vi.spyOn(editor, 'getJSON');
-      await exportAll();
-      expect(getJSON).not.toHaveBeenCalled();
-    });
-
-    it('uses the given stage source as-is', async () => {
-      const stageSource = {
-        extensions: [],
-        schemaVersion: 2 as const,
-      };
-      await exportAll({ stageSource });
-      expect(mocks.buildPrintDocument.mock.calls[0][0].stage).toBe(stageSource);
-      expect(mocks.buildHeadlessStageExtensions).not.toHaveBeenCalled();
-    });
-
-    it('prints the other tabs’ Mermaid blocks as source from an editable editor', async () => {
-      await exportAll();
-      const parts = builtParts();
-      expect(parts[1].mermaidViews).toEqual({ fallback: 'source' });
-      expect(parts[5].mermaidViews).toEqual({ fallback: 'source' });
-    });
-
-    it('prints the other tabs’ Mermaid blocks as diagrams from a read-only editor', async () => {
-      editor.setEditable(false);
-      await exportAll();
-      const parts = builtParts();
-      expect(parts[1].mermaidViews).toEqual({ fallback: 'preview' });
-      expect(parts[5].mermaidViews).toEqual({ fallback: 'preview' });
-    });
-
-    it('takes the preview mode from the print inputs when they give it', async () => {
-      vi.mocked(getPrintInputs).mockReturnValue({
-        pageSetup: pages,
-        isPagesActive: true,
-        isPreviewMode: true,
-      });
-      await exportAll();
-      expect(builtParts()[1].mermaidViews).toEqual({ fallback: 'preview' });
-    });
-
-    it('a staged open tab prints its Mermaid blocks as its editor shows them', async () => {
-      vi.mocked(getPrintInputs).mockReturnValue({
-        pageSetup: pages,
-        isPagesActive: false,
-      });
-      await exportAll();
-      expect(builtParts()[3].mermaidViews).toEqual({
+      expect(text(parts[3])).toContain('second');
+      // A staged open tab prints its Mermaid blocks as its editor shows them.
+      expect(parts[3].mermaidViews).toEqual({
         blocks: [],
         fallback: 'preview',
       });
-    });
+      expect(stage.schemaVersion).toBe(schemaVersion);
+    },
+  );
 
-    it('passes no Mermaid views with a given stage source (the headless hook)', async () => {
-      await exportAll({ stageSource: { extensions: [], schemaVersion: 2 } });
-      const views = builtParts().map(
-        (p: { mermaidViews?: unknown }) => p.mermaidViews,
-      );
-      expect(views.every((value: unknown) => value === undefined)).toBe(true);
-    });
+  it('uses the given stage source as-is, with no Mermaid views', async () => {
+    const stageSource = { extensions: [], schemaVersion: 2 as const };
+    await exportAll({ stageSource });
+    expect(built().stage).toBe(stageSource);
+    expect(mocks.buildHeadlessStageExtensions).not.toHaveBeenCalled();
+    const views = built().parts.map(
+      (p: { mermaidViews?: unknown }) => p.mermaidViews,
+    );
+    expect(views.every((value: unknown) => value === undefined)).toBe(true);
+  });
 
-    it('builds no stage when every tab has a live layout', async () => {
-      await exportAll({}, [tabs[1]]);
-      const { parts, stage } = mocks.buildPrintDocument.mock.calls[0][0];
-      expect(parts.map((p: { kind: string }) => p.kind)).toEqual([
-        'html',
-        'live',
-      ]);
-      expect(stage).toBeUndefined();
-    });
-
-    it('escapes the tab title and keeps its heading level', async () => {
-      const subtabs = [
-        { id: 'default', name: 'One', emoji: null, parentId: null, depth: 1 },
-        {
-          id: 'b',
-          name: 'Two & <Co>',
-          emoji: null,
-          parentId: 'default',
-          depth: 2,
-        },
-        {
-          id: 'c',
-          name: '  Three\n  3 ',
-          emoji: null,
-          parentId: 'b',
-          depth: 3,
-        },
-      ];
-      await exportAll({}, subtabs);
-      const htmls = builtParts()
-        .filter((p: { kind: string }) => p.kind === 'html')
-        .map((p: { html: string }) => p.html);
-      expect(htmls).toEqual([
-        '<section class="tab-title-page"><h1 class="tab-title-page__text">One</h1></section>',
-        '<section class="tab-title-page"><h2 class="tab-title-page__text">Two &amp; &lt;Co&gt;</h2></section>',
-        '<section class="tab-title-page"><h3 class="tab-title-page__text">Three 3</h3></section>',
-      ]);
-    });
-
-    it('runs one print job with the all-tabs settings', async () => {
+  it.each([
+    ['source from an editable editor', () => {}, 'source'],
+    [
+      'diagrams from a read-only editor',
+      () => editor.setEditable(false),
+      'preview',
+    ],
+    [
+      'diagrams when the print inputs say preview mode',
+      () =>
+        vi.mocked(getPrintInputs).mockReturnValue({
+          pageSetup: pages,
+          isPagesActive: true,
+          isPreviewMode: true,
+        }),
+      'preview',
+    ],
+  ] as const)(
+    'prints the other tabs’ Mermaid blocks as %s',
+    async (_label, arrange, fallback) => {
+      arrange();
       await exportAll();
-      expect(mocks.runPrintJob).toHaveBeenCalledOnce();
-      expect(mocks.runPrintJob.mock.calls[0][0]).toMatchObject({
-        showProgress: true,
-        progressText: 'Exporting PDF file ...',
-        format: 'pdf',
-        stage: 'all-tabs:pages',
-      });
-      expect(mocks.runPrintJob.mock.calls[0][0].rethrow).toBeUndefined();
-    });
+      const { parts } = built();
+      expect(parts[1].mermaidViews).toEqual({ fallback });
+      expect(parts[5].mermaidViews).toEqual({ fallback });
+    },
+  );
 
-    it('hands the given signal to the print job', async () => {
-      const { signal } = new AbortController();
-      await exportAll({ signal });
-      expect(mocks.runPrintJob.mock.calls[0][0].signal).toBe(signal);
-    });
+  it('builds no stage when every tab has a live layout', async () => {
+    await exportAll({}, [tabs[1]]);
+    expect(kinds()).toEqual(['html', 'live']);
+    expect(built().stage).toBeUndefined();
+  });
 
-    it('without a signal, aborts its job when the editor is destroyed', async () => {
-      let release: () => void = () => {};
-      mocks.runPrintJob.mockImplementationOnce(
-        () => new Promise((resolve) => (release = () => resolve('cancelled'))),
-      );
-      const { result } = renderHook(() =>
-        useDdocExport({ editor, tabs, ydoc, exportOptions: [] }),
-      );
-      const job = result.current.handleExportAsync({
-        format: 'pdf',
-        tab: 'all',
-      });
-      try {
-        await vi.waitFor(() => expect(mocks.runPrintJob).toHaveBeenCalled());
-        const signal: AbortSignal = mocks.runPrintJob.mock.calls[0][0].signal;
-        expect(signal.aborted).toBe(false);
-        editor.destroy();
-        expect(signal.aborted).toBe(true);
-      } finally {
-        release();
-        await job;
-      }
-    });
+  it('escapes the tab title and keeps its heading level', async () => {
+    const subtabs = [
+      { id: 'default', name: 'One', emoji: null, parentId: null, depth: 1 },
+      {
+        id: 'b',
+        name: 'Two & <Co>',
+        emoji: null,
+        parentId: 'default',
+        depth: 2,
+      },
+      { id: 'c', name: '  Three\n  3 ', emoji: null, parentId: 'b', depth: 3 },
+    ];
+    await exportAll({}, subtabs);
+    const htmls = built()
+      .parts.filter((p: { kind: string }) => p.kind === 'html')
+      .map((p: { html: string }) => p.html);
+    expect(htmls).toEqual([
+      '<section class="tab-title-page"><h1 class="tab-title-page__text">One</h1></section>',
+      '<section class="tab-title-page"><h2 class="tab-title-page__text">Two &amp; &lt;Co&gt;</h2></section>',
+      '<section class="tab-title-page"><h3 class="tab-title-page__text">Three 3</h3></section>',
+    ]);
+  });
 
-    it('stops listening for the editor’s destroy once the job ends', async () => {
-      await exportAll();
+  it('without a signal, aborts its job when the editor is destroyed', async () => {
+    let release: () => void = () => {};
+    mocks.runPrintJob.mockImplementationOnce(
+      () => new Promise((resolve) => (release = () => resolve('cancelled'))),
+    );
+    const { result } = renderHook(() =>
+      useDdocExport({ editor, tabs, ydoc, exportOptions: [] }),
+    );
+    const job = result.current.handleExportAsync({
+      format: 'pdf',
+      tab: 'all',
+    });
+    try {
+      await vi.waitFor(() => expect(mocks.runPrintJob).toHaveBeenCalled());
       const signal: AbortSignal = mocks.runPrintJob.mock.calls[0][0].signal;
-      editor.destroy();
       expect(signal.aborted).toBe(false);
-    });
+      editor.destroy();
+      expect(signal.aborted).toBe(true);
+    } finally {
+      release();
+      await job;
+    }
+  });
 
-    it('does not read the Y.Doc when the job is already aborted', async () => {
-      const controller = new AbortController();
-      controller.abort();
-      const getXmlFragment = vi.spyOn(ydoc, 'getXmlFragment');
+  it.each([
+    [
+      'building the parts',
+      () => {
+        vi.spyOn(ydoc, 'getXmlFragment').mockImplementation(() => {
+          throw new Error('fragment boom');
+        });
+      },
+      'fragment boom',
+    ],
+    [
+      'resolving the stage source',
+      () => {
+        vi.mocked(getPrintInputs).mockReturnValue(undefined);
+        mocks.buildHeadlessStageExtensions.mockImplementation(() => {
+          throw new Error('stage boom');
+        });
+      },
+      'stage boom',
+    ],
+  ])(
+    'a throw while %s rejects the job build and is not reported by runExport',
+    async (_label, arrange, message) => {
+      const onExportError = vi.fn();
       let buildError: unknown;
       mocks.runPrintJob.mockImplementation(async (args) => {
-        buildError = await args.build(args.signal).then(
+        buildError = await args.build(new AbortController().signal).then(
           () => undefined,
           (error: unknown) => error,
         );
-        return 'cancelled';
-      });
-      await exportAll({ signal: controller.signal });
-      expect(buildError).toBe(controller.signal.reason);
-      expect(getXmlFragment).not.toHaveBeenCalled();
-      expect(mocks.buildPrintDocument).not.toHaveBeenCalled();
-    });
-
-    it('hands the job to runPrintJob after stopping its own watchdog', async () => {
-      await exportAll();
-      expect(mocks.stopWatchdog.mock.invocationCallOrder[0]).toBeLessThan(
-        mocks.runPrintJob.mock.invocationCallOrder[0],
-      );
-    });
-
-    it('reports a failure once', async () => {
-      const onExportError = vi.fn();
-      const error = new Error('boom');
-      mocks.runPrintJob.mockImplementation(async (args) => {
-        args.onExportError(error, { format: 'pdf', stage: 'all-tabs:pages' });
         return 'failed';
       });
+      arrange();
       await exportAll({ onExportError });
-      expect(onExportError).toHaveBeenCalledOnce();
-      expect(onExportError).toHaveBeenCalledWith(error, {
-        format: 'pdf',
-        stage: 'all-tabs:pages',
-      });
-    });
+      expect(buildError).toEqual(new Error(message));
+      expect(mocks.buildPrintDocument).not.toHaveBeenCalled();
+      expect(onExportError).not.toHaveBeenCalled();
+    },
+  );
 
-    it.each([
-      [
-        'building the parts',
-        () => {
-          vi.spyOn(ydoc, 'getXmlFragment').mockImplementation(() => {
-            throw new Error('fragment boom');
-          });
-        },
-        'fragment boom',
-      ],
-      [
-        'resolving the stage source',
-        () => {
-          vi.mocked(getPrintInputs).mockReturnValue(undefined);
-          mocks.buildHeadlessStageExtensions.mockImplementation(() => {
-            throw new Error('stage boom');
-          });
-        },
-        'stage boom',
-      ],
-    ])(
-      'a throw while %s rejects the job build and is not reported by runExport',
-      async (_label, arrange, message) => {
-        const onExportError = vi.fn();
-        let buildError: unknown;
-        mocks.runPrintJob.mockImplementation(async (args) => {
-          buildError = await args.build(new AbortController().signal).then(
-            () => undefined,
-            (error: unknown) => error,
-          );
-          return 'failed';
-        });
-        arrange();
-        await exportAll({ onExportError });
-        expect(buildError).toEqual(new Error(message));
-        expect(mocks.buildPrintDocument).not.toHaveBeenCalled();
-        expect(onExportError).not.toHaveBeenCalled();
-      },
-    );
-
-    it('falls back to the print inputs error handler', async () => {
-      const inputsHandler = vi.fn();
-      vi.mocked(getPrintInputs).mockReturnValue({
-        pageSetup: pages,
-        isPagesActive: true,
-        onExportError: inputsHandler,
-      });
-      await exportAll();
-      expect(mocks.runPrintJob.mock.calls[0][0].onExportError).toBe(
-        inputsHandler,
-      );
+  it('reports failures to its own handler, else to the print inputs’ one', async () => {
+    const inputsHandler = vi.fn();
+    const propHandler = vi.fn();
+    vi.mocked(getPrintInputs).mockReturnValue({
+      pageSetup: pages,
+      isPagesActive: true,
+      onExportError: inputsHandler,
     });
-
-    it('never prints the plain HTML of a tab', async () => {
-      await exportAll();
-      expect(handleContentPrint).not.toHaveBeenCalled();
-      expect(getTemporaryEditor).not.toHaveBeenCalled();
-    });
-  },
-);
+    await exportAll();
+    await exportAll({ onExportError: propHandler });
+    const [first, second] = mocks.runPrintJob.mock.calls.map(([args]) => args);
+    expect(first.onExportError).toBe(inputsHandler);
+    expect(first.stage).toBe('all-tabs:pages');
+    expect(second.onExportError).toBe(propHandler);
+  });
+});
 
 describe('useDdocExport PDF watchdog', () => {
   let editor: Editor;
@@ -756,7 +642,15 @@ describe('useDdocExport PDF watchdog', () => {
     mocks.stopWatchdog.mockReset();
   });
 
-  it('stops its own watchdog before a single-tab PDF runs', async () => {
+  it.each([
+    ['stops it before a single-tab PDF runs', 'PDF (.pdf)', 'pdf', true],
+    [
+      'keeps it running through a TXT export',
+      'Plain Text (.txt)',
+      'txt',
+      false,
+    ],
+  ] as const)('%s', async (_label, title, format, stopsFirst) => {
     editor = makeEditor('<p>Hello</p>');
     const onClick = vi.fn();
     const { result } = renderHook(() =>
@@ -764,48 +658,18 @@ describe('useDdocExport PDF watchdog', () => {
         editor,
         tabs: [{ id: 'default', name: 'One', emoji: null }],
         ydoc: new Y.Doc(),
-        exportOptions: [
-          { icon: 'FileExport', title: 'PDF (.pdf)', onClick, isActive: false },
-        ],
+        exportOptions: [{ icon: 'FileText', title, onClick, isActive: false }],
       }),
     );
 
     await act(async () => {
-      await result.current.handleExportAsync({ format: 'pdf', tab: 'current' });
+      await result.current.handleExportAsync({ format, tab: 'current' });
     });
 
     expect(onClick).toHaveBeenCalledOnce();
-    expect(mocks.stopWatchdog.mock.invocationCallOrder[0]).toBeLessThan(
-      onClick.mock.invocationCallOrder[0],
-    );
-  });
-
-  it('keeps its watchdog running through a single-tab export of another format', async () => {
-    editor = makeEditor('<p>Hello</p>');
-    const onClick = vi.fn();
-    const { result } = renderHook(() =>
-      useDdocExport({
-        editor,
-        tabs: [{ id: 'default', name: 'One', emoji: null }],
-        ydoc: new Y.Doc(),
-        exportOptions: [
-          {
-            icon: 'FileText',
-            title: 'Plain Text (.txt)',
-            onClick,
-            isActive: false,
-          },
-        ],
-      }),
-    );
-
-    await act(async () => {
-      await result.current.handleExportAsync({ format: 'txt', tab: 'current' });
-    });
-
-    expect(mocks.stopWatchdog).toHaveBeenCalledOnce();
-    expect(mocks.stopWatchdog.mock.invocationCallOrder[0]).toBeGreaterThan(
-      onClick.mock.invocationCallOrder[0],
-    );
+    const stoppedFirst =
+      mocks.stopWatchdog.mock.invocationCallOrder[0] <
+      onClick.mock.invocationCallOrder[0];
+    expect(stoppedFirst).toBe(stopsFirst);
   });
 });

@@ -2,7 +2,6 @@ import { act, render } from '@testing-library/react';
 import type { JSONContent } from '@tiptap/core';
 import { Editor, EditorContent } from '@tiptap/react';
 import { mountExportStage } from '../../../export-stage/export-stage';
-import { buildPrintDocument } from '../../../export-stage/print-document';
 import { buildHeadlessStageExtensions } from '../../../export-stage/stage-extensions';
 import { STAGE_HOST_ATTR } from '../../../export-stage/stage-host-attr';
 import { STAGE_PENDING_ATTR } from '../../../export-stage/stage-pending-attr';
@@ -13,26 +12,6 @@ const mermaid = vi.hoisted(() => ({
   parse: vi.fn(async () => true),
 }));
 vi.mock('../lazy-mermaid', () => ({ getMermaid: async () => mermaid }));
-
-const skipped: boolean[] = [];
-const printContainers: (Element | null | undefined)[] = [];
-vi.mock('../render-mermaid-html', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('../render-mermaid-html')>()),
-  renderMermaidBlocks: async (
-    html: string,
-    options: {
-      skip?: (pre: HTMLElement) => boolean;
-      container?: Element | null;
-    } = {},
-  ) => {
-    printContainers.push(options.container);
-    new DOMParser()
-      .parseFromString(html, 'text/html')
-      .querySelectorAll<HTMLElement>('pre[data-language="mermaid"]')
-      .forEach((pre) => skipped.push(Boolean(options.skip?.(pre))));
-    return html;
-  },
-}));
 
 const FIRST = 'graph TD; A-->B';
 const SECOND = 'graph TD; C-->D';
@@ -54,12 +33,10 @@ const mermaidDoc = (
 
 const deferred = () => {
   let resolve: (value: { svg: string }) => void = () => {};
-  let reject: (error: Error) => void = () => {};
-  const promise = new Promise<{ svg: string }>((res, rej) => {
+  const promise = new Promise<{ svg: string }>((res) => {
     resolve = res;
-    reject = rej;
   });
-  return { promise, resolve, reject };
+  return { promise, resolve };
 };
 
 const sourceFor = (schemaVersion: 1 | 2) => ({
@@ -78,11 +55,9 @@ const shownViews = (root: ParentNode) =>
 const renderedCodes = () =>
   mermaid.render.mock.calls.map((call) => call[1] as string);
 
-describe.each([1, 2] as const)('Mermaid in an export stage (v%i)', (v) => {
+const useStageCleanup = () => {
   beforeEach(() => {
     stubLayout();
-    skipped.length = 0;
-    printContainers.length = 0;
     mermaid.render.mockReset();
   });
   afterEach(() => {
@@ -91,8 +66,41 @@ describe.each([1, 2] as const)('Mermaid in an export stage (v%i)', (v) => {
       .querySelectorAll(`[${STAGE_HOST_ATTR}]`)
       .forEach((host) => host.remove());
   });
+};
 
-  it('with no views given, starts in preview, is pending until the SVG arrives, and prints as a diagram', async () => {
+// The block index walks through v1's dBlock wrappers, so both schemas.
+describe.each([1, 2] as const)('Mermaid views by block (v%i)', (v) => {
+  useStageCleanup();
+
+  it('shows each block in the view given for it: source is never rendered, preview is pending until its SVG', async () => {
+    const svg = deferred();
+    mermaid.render.mockReturnValue(svg.promise);
+    const mounting = mountExportStage({
+      ...sourceFor(v),
+      content: mermaidDoc(v, [FIRST, SECOND]),
+      mermaidViews: { blocks: ['source', 'preview'], fallback: 'preview' },
+    });
+    await vi.waitFor(() => expect(mermaid.render).toHaveBeenCalled());
+    const pending = stageHost()!.querySelectorAll(`[${STAGE_PENDING_ATTR}]`);
+    expect(pending).toHaveLength(1);
+    expect(pending[0].textContent).toContain(SECOND);
+    expect(shownViews(stageHost()!)).toEqual(['source', 'preview']);
+    svg.resolve({ svg: '<svg data-test="diagram"></svg>' });
+    const stage = await mounting;
+    expect(renderedCodes()).toEqual([SECOND]);
+    expect(stage.host.querySelector(`[${STAGE_PENDING_ATTR}]`)).toBeNull();
+    expect(stage.host.querySelectorAll('[data-test="diagram"]')).toHaveLength(
+      1,
+    );
+    stage.destroy();
+  });
+});
+
+describe('Mermaid in an export stage', () => {
+  useStageCleanup();
+  const v = 2;
+
+  it('with no views given, starts in preview and is pending until the SVG arrives', async () => {
     const svg = deferred();
     mermaid.render.mockReturnValue(svg.promise);
     const mounting = mountExportStage({
@@ -116,50 +124,6 @@ describe.each([1, 2] as const)('Mermaid in an export stage (v%i)', (v) => {
     expect(shownViews(stage.host)).toEqual(['preview']);
     expect(stage.host.querySelector('[data-test="diagram"]')).not.toBeNull();
     stage.destroy();
-
-    mermaid.render.mockResolvedValue({ svg: '<svg></svg>' });
-    await buildPrintDocument({
-      parts: [{ kind: 'stage', content: mermaidDoc(v) }],
-      stage: sourceFor(v),
-    });
-    expect(skipped).toEqual([false]);
-    expect(printContainers[0]?.hasAttribute(STAGE_HOST_ATTR)).toBe(true);
-  });
-
-  it('shows each block in the view given for it: source is never rendered, preview is pending until its SVG', async () => {
-    const svg = deferred();
-    mermaid.render.mockReturnValue(svg.promise);
-    const mounting = mountExportStage({
-      ...sourceFor(v),
-      content: mermaidDoc(v, [FIRST, SECOND]),
-      mermaidViews: { blocks: ['source', 'preview'], fallback: 'preview' },
-    });
-    await vi.waitFor(() => expect(mermaid.render).toHaveBeenCalled());
-    const pending = stageHost()!.querySelectorAll(`[${STAGE_PENDING_ATTR}]`);
-    expect(pending).toHaveLength(1);
-    expect(pending[0].textContent).toContain(SECOND);
-    expect(shownViews(stageHost()!)).toEqual(['source', 'preview']);
-    svg.resolve({ svg: '<svg data-test="diagram"></svg>' });
-    const stage = await mounting;
-    expect(renderedCodes()).toEqual([SECOND]);
-    expect(stage.host.querySelector(`[${STAGE_PENDING_ATTR}]`)).toBeNull();
-    expect(stage.host.querySelectorAll('[data-test="diagram"]')).toHaveLength(
-      1,
-    );
-    stage.destroy();
-
-    mermaid.render.mockResolvedValue({ svg: '<svg></svg>' });
-    await buildPrintDocument({
-      parts: [
-        {
-          kind: 'stage',
-          content: mermaidDoc(v, [FIRST, SECOND]),
-          mermaidViews: { blocks: ['source', 'preview'], fallback: 'preview' },
-        },
-      ],
-      stage: sourceFor(v),
-    });
-    expect(skipped).toEqual([true, false]);
   });
 
   it('setContent with other views changes the state of an identical block', async () => {

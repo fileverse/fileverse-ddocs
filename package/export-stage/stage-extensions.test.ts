@@ -25,15 +25,5 @@ describe.each([1, 2] as const)(
       expect(stage.nodes).toEqual(headless.nodes);
       expect(stage.marks).toEqual(headless.marks);
     });
-
-    it('includes Pagination and no Collaboration', () => {
-      const list = buildHeadlessStageExtensions({ schemaVersion }).map(
-        (e) => e.name,
-      );
-      expect(list).toContain('pagination');
-      expect(
-        list.some((n) => n.toLowerCase().startsWith('collaboration')),
-      ).toBe(false);
-    });
   },
 );

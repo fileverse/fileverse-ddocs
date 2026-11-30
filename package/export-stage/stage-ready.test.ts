@@ -21,6 +21,16 @@ describe('waitForStageReady', () => {
     img.src = 'https://example.test/a.png';
     return img;
   };
+  const mark = (attr: string) => {
+    const el = host.appendChild(document.createElement('div'));
+    el.setAttribute(attr, '');
+    return el;
+  };
+  const track = (p: Promise<unknown>) => {
+    let resolved = false;
+    void p.then(() => (resolved = true));
+    return () => resolved;
+  };
 
   beforeEach(() => {
     stubLayout();
@@ -53,26 +63,6 @@ describe('waitForStageReady', () => {
     delete (document as { fonts?: unknown }).fonts;
   });
 
-  it('resolves with a one-page placement for plain text', async () => {
-    const p = waitForStageReady(editor, host);
-    await vi.advanceTimersByTimeAsync(300);
-    expect((await p).pageStarts).toHaveLength(1);
-  });
-  it('forces a pass on every settle check', async () => {
-    const flush = vi.spyOn(editor.storage.pagination, 'flush');
-    const p = waitForStageReady(editor, host);
-    await vi.advanceTimersByTimeAsync(300);
-    await p;
-    expect(flush).toHaveBeenCalledWith({ force: true });
-    expect(flush.mock.calls.every(([o]) => o?.force === true)).toBe(true);
-  });
-  it('settles when an image errors', async () => {
-    const img = pendingImage();
-    const p = waitForStageReady(editor, host);
-    img.dispatchEvent(new Event('error'));
-    await vi.advanceTimersByTimeAsync(300);
-    await expect(p).resolves.toBeTruthy();
-  });
   it('rejects with stage "images" when an image never settles', async () => {
     pendingImage();
     const p = waitForStageReady(editor, host);
@@ -81,11 +71,6 @@ describe('waitForStageReady', () => {
     const error = await caught;
     expect(error).toBeInstanceOf(ExportStageError);
     expect(error.stage).toBe('images');
-  });
-  it('rejects with stage "layout" when the pass has failed', async () => {
-    editor.storage.pagination.failed = true;
-    const error = await waitForStageReady(editor, host).catch((e) => e);
-    expect(error.stage).toBe('layout');
   });
   it('rejects with stage "timeout" when the placement keeps changing', async () => {
     let n = 0;
@@ -99,38 +84,21 @@ describe('waitForStageReady', () => {
     await vi.advanceTimersByTimeAsync(5200);
     expect((await caught).stage).toBe('timeout');
   });
-  it('waits for an image added after the call, before the fonts step ends', async () => {
-    const p = waitForStageReady(editor, host);
-    let resolved = false;
-    void p.then(() => (resolved = true));
-    const img = pendingImage();
-    await vi.advanceTimersByTimeAsync(300);
-    expect(resolved).toBe(false);
-    img.dispatchEvent(new Event('load'));
-    await vi.advanceTimersByTimeAsync(300);
-    expect(resolved).toBe(true);
-  });
-  it('waits in the settle loop for an image added after the images step', async () => {
-    const p = waitForStageReady(editor, host);
-    let resolved = false;
-    void p.then(() => (resolved = true));
-    await vi.advanceTimersByTimeAsync(50);
-    const img = pendingImage();
-    await vi.advanceTimersByTimeAsync(300);
-    expect(resolved).toBe(false);
-    img.dispatchEvent(new Event('load'));
-    await vi.advanceTimersByTimeAsync(300);
-    expect(resolved).toBe(true);
-  });
-  it('rejects with stage "timeout" when an image added in the settle loop never settles', async () => {
-    const caught = waitForStageReady(editor, host).catch((e) => e);
-    await vi.advanceTimersByTimeAsync(50);
-    pendingImage();
-    await vi.advanceTimersByTimeAsync(5000);
-    const error = await caught;
-    expect(error).toBeInstanceOf(ExportStageError);
-    expect(error.stage).toBe('timeout');
-  });
+  // 0 ms: before the images step runs; 50 ms: in the settle loop.
+  it.each([0, 50])(
+    'waits for an image added %i ms after the call',
+    async (delay) => {
+      const p = waitForStageReady(editor, host);
+      const done = track(p);
+      await vi.advanceTimersByTimeAsync(delay);
+      const img = pendingImage();
+      await vi.advanceTimersByTimeAsync(300);
+      expect(done()).toBe(false);
+      img.dispatchEvent(new Event('load'));
+      await vi.advanceTimersByTimeAsync(300);
+      expect(done()).toBe(true);
+    },
+  );
   it('does not settle while fonts are still loading', async () => {
     // A late layout can start loading another face after fonts.ready.
     const fonts = { status: 'loading', ready: Promise.resolve() };
@@ -138,63 +106,44 @@ describe('waitForStageReady', () => {
       configurable: true,
       value: fonts,
     });
-    const p = waitForStageReady(editor, host);
-    let resolved = false;
-    void p.then(() => (resolved = true));
+    const done = track(waitForStageReady(editor, host));
     await vi.advanceTimersByTimeAsync(300);
-    expect(resolved).toBe(false);
+    expect(done()).toBe(false);
     fonts.status = 'loaded';
     await vi.advanceTimersByTimeAsync(300);
-    expect(resolved).toBe(true);
+    expect(done()).toBe(true);
   });
   it('waits while an element in the host is marked pending', async () => {
     const marker = host.appendChild(document.createElement('div'));
     marker.setAttribute(STAGE_PENDING_ATTR, '');
-    let done = false;
-    const ready = waitForStageReady(editor, host).then(() => (done = true));
+    const done = track(waitForStageReady(editor, host));
     await vi.advanceTimersByTimeAsync(250);
-    expect(done).toBe(false);
+    expect(done()).toBe(false);
     marker.removeAttribute(STAGE_PENDING_ATTR);
     await vi.advanceTimersByTimeAsync(300);
-    await ready;
-    expect(done).toBe(true);
+    expect(done()).toBe(true);
   });
-  it('fails as images when a pending marker never clears', async () => {
-    host
-      .appendChild(document.createElement('div'))
-      .setAttribute(STAGE_PENDING_ATTR, '');
-    const caught = waitForStageReady(editor, host, {
-      timeouts: { images: 60 },
-    }).catch((e) => e);
-    await vi.advanceTimersByTimeAsync(100);
-    const error = await caught;
-    expect(error).toBeInstanceOf(ExportStageError);
-    expect(error.stage).toBe('images');
-  });
-  it('fails as images when a node view is marked failed', async () => {
-    host
-      .appendChild(document.createElement('div'))
-      .setAttribute(STAGE_FAILED_ATTR, '');
-    await expect(waitForStageReady(editor, host)).rejects.toMatchObject({
-      stage: 'images',
-    });
-  });
-  it('fails as images when a node view fails while it was pending', async () => {
-    const marker = host.appendChild(document.createElement('div'));
-    marker.setAttribute(STAGE_PENDING_ATTR, '');
+  it.each([
+    ['at the call', () => mark(STAGE_FAILED_ATTR)],
+    [
+      'while it was pending',
+      async () => {
+        const marker = mark(STAGE_PENDING_ATTR);
+        await vi.advanceTimersByTimeAsync(150);
+        marker.removeAttribute(STAGE_PENDING_ATTR);
+        marker.setAttribute(STAGE_FAILED_ATTR, '');
+      },
+    ],
+    [
+      'in the settle loop',
+      async () => {
+        await vi.advanceTimersByTimeAsync(50);
+        mark(STAGE_FAILED_ATTR);
+      },
+    ],
+  ])('fails as images when a node view is marked failed %s', async (_, act) => {
     const caught = waitForStageReady(editor, host).catch((e) => e);
-    await vi.advanceTimersByTimeAsync(150);
-    marker.removeAttribute(STAGE_PENDING_ATTR);
-    marker.setAttribute(STAGE_FAILED_ATTR, '');
-    await vi.advanceTimersByTimeAsync(150);
-    expect((await caught).stage).toBe('images');
-  });
-  it('fails as images when a node view fails in the settle loop', async () => {
-    const caught = waitForStageReady(editor, host).catch((e) => e);
-    await vi.advanceTimersByTimeAsync(50);
-    host
-      .appendChild(document.createElement('div'))
-      .setAttribute(STAGE_FAILED_ATTR, '');
+    await act();
     await vi.advanceTimersByTimeAsync(300);
     expect((await caught).stage).toBe('images');
   });

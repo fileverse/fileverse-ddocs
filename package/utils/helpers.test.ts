@@ -3,7 +3,7 @@ import { extensionsWithoutCollaboration } from './helpers';
 import { makeEditor } from './make-editor';
 
 describe('extensionsWithoutCollaboration', () => {
-  it('extensionsWithoutCollaboration drops Collaboration and keeps the rest once', () => {
+  it('drops Collaboration and keeps the rest once', () => {
     const editor = makeEditor('<p>x</p>');
     const extensions = extensionsWithoutCollaboration(editor);
     const names = extensions.map((e) => e.name);

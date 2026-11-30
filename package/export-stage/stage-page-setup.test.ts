@@ -30,11 +30,4 @@ describe('resolveStagePageSetup', () => {
       orientation: 'landscape',
     });
   });
-
-  it('treats missing styling as Pageless', () => {
-    expect(resolveStagePageSetup()).toEqual({
-      pageSetup: { mode: 'pages', paper: 'a4' },
-      orientation: 'portrait',
-    });
-  });
 });

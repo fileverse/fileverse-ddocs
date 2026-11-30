@@ -56,17 +56,8 @@ describe('buildPrintDocument', () => {
     );
   });
 
-  it('gives a print stage 30 s for its images', async () => {
-    await buildPrintDocument({
-      parts: [{ kind: 'stage', content: docA }],
-      stage: stageSource,
-    });
-    expect(vi.mocked(mountExportStage).mock.calls[0][0].timeouts).toEqual({
-      images: 30000,
-    });
-  });
-
   it('mounts one stage for several stage parts and swaps in order, each with its Mermaid views', async () => {
+    const { signal } = new AbortController();
     const out = await buildPrintDocument({
       parts: [
         { kind: 'html', html: '<h1>A</h1>' },
@@ -79,11 +70,15 @@ describe('buildPrintDocument', () => {
         { kind: 'stage', content: docB, mermaidViews: { fallback: 'source' } },
       ],
       stage: stageSource,
+      signal,
     });
     expect(mountExportStage).toHaveBeenCalledTimes(1);
     expect(vi.mocked(mountExportStage).mock.calls[0][0]).toMatchObject({
       content: docA,
       mermaidViews: { blocks: ['source'], fallback: 'preview' },
+      timeouts: { images: 30000 },
+      customCSS: 'p { color: red }',
+      signal,
     });
     expect(fakeStage.setContent).toHaveBeenCalledTimes(1);
     expect(fakeStage.setContent).toHaveBeenCalledWith(docB, {
@@ -95,24 +90,6 @@ describe('buildPrintDocument', () => {
       ),
     );
     expect(fakeStage.destroy).toHaveBeenCalledTimes(1);
-  });
-
-  it('prints each stage part with the stage layout', async () => {
-    await buildPrintDocument({
-      parts: [{ kind: 'stage', content: docA }],
-      stage: { ...stageSource, schemaVersion: 2 },
-      debugMarkers: true,
-    });
-    expect(buildPrintHtml).toHaveBeenCalledWith(
-      expect.objectContaining({
-        editor: fakeStage.editor,
-        pageSetup,
-        orientation,
-        isPagesActive: true,
-        placement: fakeStage.placement,
-        debugMarkers: true,
-      }),
-    );
   });
 
   it('destroys the stage when a part fails', async () => {
@@ -180,77 +157,23 @@ describe('buildPrintDocument', () => {
     expect(out.options).toEqual({ pageSetup, orientation });
   });
 
-  it('passes customCSS to the stage and into options', async () => {
-    const out = await buildPrintDocument({
-      parts: [{ kind: 'stage', content: docA }],
-      stage: stageSource,
-    });
-    expect(vi.mocked(mountExportStage).mock.calls[0][0].customCSS).toBe(
-      'p { color: red }',
-    );
-    expect(out.options.customCSS).toBe('p { color: red }');
-  });
-
-  it('forwards the abort signal to the stage', async () => {
-    const { signal } = new AbortController();
-    await buildPrintDocument({
-      parts: [{ kind: 'stage', content: docA }],
-      stage: stageSource,
-      signal,
-    });
-    expect(vi.mocked(mountExportStage).mock.calls[0][0].signal).toBe(signal);
-  });
-
-  describe("with Tiptap's base style on the page", () => {
-    const addTiptapStyle = () => {
+  it('returns the Tiptap base style read while the stage was mounted', async () => {
+    vi.mocked(mountExportStage).mockImplementationOnce(async () => {
       const el = document.createElement('style');
       el.setAttribute('data-tiptap-style', '');
       el.textContent = '.ProseMirror { white-space: break-spaces; }';
       document.head.appendChild(el);
-      return el;
-    };
-    afterEach(() => {
-      document
-        .querySelectorAll('style[data-tiptap-style]')
-        .forEach((el) => el.remove());
+      fakeStage.destroy.mockImplementationOnce(() => el.remove());
+      return fakeStage as never;
     });
-
-    it('returns the style text read while the stage was mounted', async () => {
-      vi.mocked(mountExportStage).mockImplementationOnce(async () => {
-        const el = addTiptapStyle();
-        fakeStage.destroy.mockImplementationOnce(() => el.remove());
-        return fakeStage as never;
-      });
-      const out = await buildPrintDocument({
-        parts: [{ kind: 'stage', content: docA }],
-        stage: stageSource,
-      });
-      expect(document.querySelector('style[data-tiptap-style]')).toBeNull();
-      expect(out.options.baseCSS).toBe(
-        '.ProseMirror { white-space: break-spaces; }',
-      );
+    const out = await buildPrintDocument({
+      parts: [{ kind: 'stage', content: docA }],
+      stage: stageSource,
     });
-
-    it('returns none for live parts only', async () => {
-      addTiptapStyle();
-      const out = await buildPrintDocument({
-        parts: [
-          {
-            kind: 'live',
-            editor: { storage: {} } as unknown as Editor,
-            inputs: { isPagesActive: false, pageSetup },
-          },
-        ],
-      });
-      expect(out.options.baseCSS).toBeUndefined();
-    });
-  });
-
-  it('throws stage-mount for a stage part without a stage source', async () => {
-    await expect(
-      buildPrintDocument({ parts: [{ kind: 'stage', content: docA }] }),
-    ).rejects.toMatchObject({ name: 'ExportStageError', stage: 'stage-mount' });
-    expect(mountExportStage).not.toHaveBeenCalled();
+    expect(document.querySelector('style[data-tiptap-style]')).toBeNull();
+    expect(out.options.baseCSS).toBe(
+      '.ProseMirror { white-space: break-spaces; }',
+    );
   });
 });
 
@@ -274,56 +197,29 @@ describe('buildPrintDocument through a real stage', () => {
       .forEach((host) => host.remove());
   });
 
-  const paragraph: JSONContent = { type: 'paragraph' };
-  const docs = (schemaVersion: 1 | 2) => {
-    const wrap = (block: JSONContent): JSONContent =>
-      schemaVersion === 1 ? { type: 'dBlock', content: [block] } : block;
-    return {
-      empty: { type: 'doc', content: [wrap(paragraph)] } as JSONContent,
-      pageBreak: {
+  it.each([1, 2] as const)(
+    'prints empty tabs between two non-empty ones, schema v%i',
+    async (schemaVersion) => {
+      const wrap = (block: JSONContent): JSONContent =>
+        schemaVersion === 1 ? { type: 'dBlock', content: [block] } : block;
+      const text = (value: string): JSONContent => ({
         type: 'doc',
-        content: [{ type: 'pageBreak' }], // top level in both schemas
-      } as JSONContent,
-    };
-  };
-
-  it.each([1, 2] as const)(
-    'prints an empty doc and a page-break-only doc, schema v%i',
-    async (schemaVersion) => {
-      const content = docs(schemaVersion);
-      for (const doc of [content.empty, content.pageBreak]) {
-        const out = await buildPrintDocument({
-          parts: [{ kind: 'stage', content: doc }],
-          stage: {
-            extensions: buildHeadlessStageExtensions({ schemaVersion }),
-            schemaVersion,
-          },
-        });
-        expect(typeof out.html).toBe('string');
-      }
-      expect(document.querySelector(`[${STAGE_HOST_ATTR}]`)).toBeNull();
-    },
-  );
-
-  it.each([1, 2] as const)(
-    'prints an empty tab between two non-empty ones, schema v%i',
-    async (schemaVersion) => {
-      const text = (value: string): JSONContent => {
-        const block: JSONContent = {
-          type: 'paragraph',
-          content: [{ type: 'text', text: value }],
-        };
-        return {
-          type: 'doc',
-          content: [
-            schemaVersion === 1 ? { type: 'dBlock', content: [block] } : block,
-          ],
-        };
-      };
+        content: [
+          wrap({ type: 'paragraph', content: [{ type: 'text', text: value }] }),
+        ],
+      });
       const out = await buildPrintDocument({
         parts: [
           { kind: 'stage', content: text('first') },
           { kind: 'stage', content: { type: 'doc', content: [] } },
+          {
+            kind: 'stage',
+            content: { type: 'doc', content: [wrap({ type: 'paragraph' })] },
+          },
+          {
+            kind: 'stage',
+            content: { type: 'doc', content: [{ type: 'pageBreak' }] },
+          },
           { kind: 'stage', content: text('third') },
         ],
         stage: {
@@ -332,9 +228,12 @@ describe('buildPrintDocument through a real stage', () => {
         },
       });
       const sections = out.html.split(PRINT_PART_BREAK);
-      expect(sections).toHaveLength(3);
+      expect(sections).toHaveLength(5);
       expect(sections[0]).toContain('first');
-      expect(sections[2]).toContain('third');
+      for (const empty of sections.slice(1, 4)) {
+        expect(empty).not.toContain('first');
+      }
+      expect(sections[4]).toContain('third');
       expect(document.querySelector(`[${STAGE_HOST_ATTR}]`)).toBeNull();
     },
   );

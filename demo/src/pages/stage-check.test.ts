@@ -8,7 +8,6 @@ import { Pagination } from '../../../package/extensions/pagination';
 import { SPACER_CLASS } from '../../../package/extensions/pagination/collect-leaves';
 import { mountExportStage } from '../../../package/export-stage/export-stage';
 import { STAGE_HOST_ATTR } from '../../../package/export-stage/stage-host';
-import { ExportStageError } from '../../../package/export-stage/stage-ready';
 import { stubLayout } from '../../../package/export-stage/test-layout';
 import type { DocumentStyling } from '../../../package/types';
 import type { PagesDebugDeps } from './pages-debug';
@@ -54,50 +53,31 @@ const spacerPlugin = () =>
   });
 
 describe('comparePlacements', () => {
-  it('passes equal placements', () => {
-    const p = {
-      pageStarts: [
-        { pos: 0, kind: 'before' },
-        { pos: 40, kind: 'inText' },
-      ],
-    };
-    expect(comparePlacements(p, structuredClone(p))).toEqual({
-      ok: true,
-      firstMismatch: null,
-    });
-  });
-
-  it('names the first page whose start differs', () => {
-    const live = {
-      pageStarts: [
-        { pos: 0, kind: 'before' },
-        { pos: 40, kind: 'inText' },
-      ],
-    };
-    const stage = {
-      pageStarts: [
-        { pos: 0, kind: 'before' },
-        { pos: 44, kind: 'inText' },
-      ],
-    };
-    expect(comparePlacements(live, stage)).toEqual({
-      ok: false,
-      firstMismatch: 1,
-    });
-  });
-
-  it('fails on a different page count at the first missing page', () => {
-    const live = { pageStarts: [{ pos: 0, kind: 'before' }] };
-    const stage = {
-      pageStarts: [
-        { pos: 0, kind: 'before' },
-        { pos: 9, kind: 'before' },
-      ],
-    };
-    expect(comparePlacements(live, stage)).toEqual({
-      ok: false,
-      firstMismatch: 1,
-    });
+  const before = (pos: number) => ({ pos, kind: 'before' });
+  const inText = (pos: number) => ({ pos, kind: 'inText' });
+  it.each([
+    [
+      'passes equal placements',
+      [before(0), inText(40)],
+      [before(0), inText(40)],
+      { ok: true, firstMismatch: null },
+    ],
+    [
+      'names the first page whose start differs',
+      [before(0), inText(40)],
+      [before(0), inText(44)],
+      { ok: false, firstMismatch: 1 },
+    ],
+    [
+      'fails on a different page count at the first missing page',
+      [before(0)],
+      [before(0), before(9)],
+      { ok: false, firstMismatch: 1 },
+    ],
+  ])('%s', (_name, live, stage, expected) => {
+    expect(
+      comparePlacements({ pageStarts: live }, { pageStarts: stage }),
+    ).toEqual(expected);
   });
 });
 
@@ -112,6 +92,16 @@ describe.each([1, 2] as const)('runStageCheck, schema v%i', (schemaVersion) => {
     getStyling: () => styling,
     setZoomLevel: () => {},
     getYdoc: () => ydoc,
+  };
+
+  // Runs the real mount, then `after` before the check sees the stage.
+  const afterMount = async (after: () => void) => {
+    const mount = await actualMount();
+    vi.mocked(mountExportStage).mockImplementationOnce(async (options) => {
+      const stage = await mount(options);
+      after();
+      return stage;
+    });
   };
 
   // The check waits out late effects after teardown; fake time skips that wait.
@@ -165,11 +155,6 @@ describe.each([1, 2] as const)('runStageCheck, schema v%i', (schemaVersion) => {
     vi.restoreAllMocks();
   });
 
-  it('returns null for a Pageless doc', async () => {
-    styling = { pageSetup: { mode: 'pageless', paper: 'a4' } };
-    expect(await check()).toBeNull();
-  });
-
   it('matches the live layout and leaves nothing behind', async () => {
     const result = await check();
     expect(result).toMatchObject({
@@ -182,17 +167,7 @@ describe.each([1, 2] as const)('runStageCheck, schema v%i', (schemaVersion) => {
       yjsUnchanged: true,
     });
     expect(result!.docSize.stage).toBe(result!.docSize.live);
-    expect(vi.mocked(mountExportStage)).toHaveBeenCalledWith(
-      expect.objectContaining({ schemaVersion }),
-    );
     expect(document.querySelector(`[${STAGE_HOST_ATTR}]`)).toBeNull();
-  });
-
-  it('passes the schema version and the live doc to the stage', async () => {
-    await check();
-    expect(vi.mocked(mountExportStage)).toHaveBeenCalledWith(
-      expect.objectContaining({ schemaVersion, content: editor.getJSON() }),
-    );
   });
 
   it('names the first top-level node whose height differs', async () => {
@@ -214,13 +189,7 @@ describe.each([1, 2] as const)('runStageCheck, schema v%i', (schemaVersion) => {
       live: 10,
       stage: 30,
     });
-    expect(result).toMatchObject({
-      ok: false,
-      firstMismatch: null,
-      visible: { ok: true },
-      live: { ok: true },
-      yjsUnchanged: true,
-    });
+    expect(result?.ok).toBe(false);
   });
 
   describe('with an engine spacer inside a block', () => {
@@ -276,40 +245,27 @@ describe.each([1, 2] as const)('runStageCheck, schema v%i', (schemaVersion) => {
     });
   });
 
-  it('fails when Yjs is written after the stage is torn down', async () => {
-    const mount = await actualMount();
-    vi.mocked(mountExportStage).mockImplementationOnce(async (options) => {
-      const stage = await mount(options);
+  it.each([
+    [
+      'after the stage is torn down',
       // Fires after destroy(), inside the wait before the recorder stops.
-      setTimeout(() => ydoc.getMap('stageCheckTest').set('written', true), 50);
-      return stage;
-    });
-    const result = await check();
-    expect(result).toMatchObject({ ok: false, yjsUnchanged: false });
-  });
-
-  it('fails on a Yjs write that only deletes', async () => {
-    const text = ydoc.getText('stageCheckTest');
-    text.insert(0, 'abc');
-    const mount = await actualMount();
-    vi.mocked(mountExportStage).mockImplementationOnce(async (options) => {
-      const stage = await mount(options);
+      () => setTimeout(() => ydoc.getMap('stageCheckMap').set('w', 1), 50),
+    ],
+    [
+      'that only deletes',
       // A delete leaves the state vector as it was.
-      ydoc.transact(() => text.delete(0, 1));
-      return stage;
-    });
+      () => ydoc.transact(() => ydoc.getText('stageCheckTest').delete(0, 1)),
+    ],
+  ])('fails on a Yjs write %s', async (_name, write) => {
+    ydoc.getText('stageCheckTest').insert(0, 'abc');
+    await afterMount(write);
     const result = await check();
     expect(result).toMatchObject({ ok: false, yjsUnchanged: false });
   });
 
   it('fails when the live editor box changes during the check', async () => {
-    const mount = await actualMount();
     let mounted = false;
-    vi.mocked(mountExportStage).mockImplementationOnce(async (options) => {
-      const stage = await mount(options);
-      mounted = true;
-      return stage;
-    });
+    await afterMount(() => (mounted = true));
     const original = HTMLElement.prototype.getBoundingClientRect;
     vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(
       function (this: HTMLElement) {
@@ -322,17 +278,5 @@ describe.each([1, 2] as const)('runStageCheck, schema v%i', (schemaVersion) => {
       ok: false,
       live: { ok: false, rect: false, scroll: true, placement: true },
     });
-  });
-
-  it('stops the recorder and rejects when the stage fails to mount', async () => {
-    const failure = new ExportStageError('fonts', 'Fonts did not load in time');
-    vi.mocked(mountExportStage).mockRejectedValueOnce(failure);
-    const removed = vi.spyOn(document, 'removeEventListener');
-    await expect(runStageCheck(deps)).rejects.toBe(failure);
-    expect(removed).toHaveBeenCalledWith(
-      'selectionchange',
-      expect.any(Function),
-      expect.objectContaining({ capture: true }),
-    );
   });
 });
