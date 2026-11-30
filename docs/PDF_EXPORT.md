@@ -31,7 +31,7 @@ The rework gives every path the layout the Pages engine produces, whether or not
 - Headers and footers.
 - Markdown, HTML, ODT and text exports, and presentation-mode print (`handlePrint(slides)`).
 - Changing how Pageless or Pages render on screen.
-- The Pageless footer's page estimate (`createPageCounter`); it may now disagree with the printed page count (§10).
+- The Pageless footer's page estimate (`createPageCounter`); it now disagrees with the printed page count (§10; a doc showed `~36` and printed 53 pages). Making it exact is TEC-3433: a version that counts through a warm stage was built and parked, because a hidden second editor in the page broke ddocs.new's test selectors.
 
 **Anti-goals** (a build that does any of these has failed, even if the printout is right)
 
