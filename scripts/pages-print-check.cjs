@@ -16,14 +16,12 @@
  * back: page n must carry exactly §Pn§, and the PDF has the store's page count.
  *
  * --stage (docs/PDF_EXPORT.md §6.2, M1): per fixture, schema and paper, the
- * live print, the editor page's stage print, the tab print and the folder
- * page's export through the headless hook have the same pages, every line of
- * every page compared (live Mermaid blocks switched to preview first); a
- * two-tab doc's all-tabs export equals its title pages and each tab's own PDF;
- * the folder export changes nothing visible; Pageless prints as the Pages
- * layout of the paper it stores; the stage print's colours and the paper's do not follow the theme
- * (dark, the four colour themes) or the canvas background; custom CSS and a
- * catalog doc font reach the folder export as they reach the editor.
+ * live print, the stage print and the tab print have the same pages, every
+ * line of every page compared, in each Mermaid state the screen can show;
+ * Pageless prints as the Pages layout of the paper it stores; the stage
+ * print's colours and the paper's do not follow the theme (dark, the four
+ * colour themes) or the canvas background; custom CSS and a catalog doc font
+ * print the same on every path.
  */
 const path = require('path');
 const fs = require('fs');
@@ -740,26 +738,6 @@ async function invariants(chrome, base, schema) {
   return results;
 }
 
-// --stage: the folder page renders FolderExport, no editor.
-async function openFolder(chrome, base, c, extra = {}) {
-  const query = new URLSearchParams({ folderExport: c.id, paper: c.paper });
-  if (c.schema === 'v1') query.set('v1', '1');
-  if (extra.mode) query.set('mode', extra.mode);
-  Object.entries(extra.params ?? {}).forEach(([k, v]) => query.set(k, v));
-  query.set('n', String((navigations += 1)));
-  await chrome.send('Page.navigate', { url: `${base}?${query}` });
-  await chrome.ev(`new Promise((resolve, reject) => {
-    const deadline = Date.now() + 60000;
-    const tick = () => {
-      const isThisPage = location.search === ${JSON.stringify(`?${query}`)};
-      if (isThisPage && window.__ddocFolder?.ready) return resolve(true);
-      if (Date.now() > deadline) return reject(new Error('folder page never ready'));
-      setTimeout(tick, 150);
-    };
-    tick();
-  })`);
-}
-
 // Mounts a print host with `mountJs`, prints it, unmounts, reads the text back.
 async function printWith(chrome, ctx, mountJs, unmountJs, name) {
   await chrome.ev(mountJs);
@@ -789,15 +767,6 @@ const STAGE = [
 const TAB = [
   'window.__ddocPages.mountTabPrint(true)',
   'window.__ddocPages.unmountPrint()',
-];
-// The folder page runs the headless hook's PDF export (current tab or all).
-const FOLDER = [
-  "window.__ddocFolder.mountPrint('current')",
-  'window.__ddocFolder.unmountPrint()',
-];
-const FOLDER_ALL = [
-  "window.__ddocFolder.mountPrint('all')",
-  'window.__ddocFolder.unmountPrint()',
 ];
 
 // Same page count and the same lines on every page as `ref`. Whitespace is
@@ -834,69 +803,6 @@ function samePages(what, ref, pages) {
     : [];
 }
 
-// Each page's lines without its last, the page number, which must be n.
-function bodyLines(pages, problems) {
-  return pages.lines.map((lines, p) => {
-    if (lines[lines.length - 1] !== String(p + 1)) {
-      problems.push(
-        `${pages.file}: page ${p + 1} does not end with its number`,
-      );
-    }
-    return lines.slice(0, -1);
-  });
-}
-
-// An all-tabs PDF equals each tab's title page, then its own PDF, in order.
-function joinedPages(joined, parts) {
-  const problems = [];
-  const expected = parts.flatMap((part) =>
-    part.title
-      ? [{ lines: [part.title], from: `title page "${part.title}"` }]
-      : bodyLines(part, problems).map((lines, p) => ({
-          lines,
-          from: `${part.file} page ${p + 1}`,
-        })),
-  );
-  const got = bodyLines(joined, problems);
-  if (got.length !== expected.length) {
-    problems.push(
-      `all tabs: ${got.length} pages, expected ${expected.length} (${joined.file})`,
-    );
-    return problems;
-  }
-  let differing = 0;
-  let first = null;
-  expected.forEach((want, p) => {
-    const count = Math.max(want.lines.length, got[p].length);
-    for (let l = 0; l < count; l += 1) {
-      if (want.lines[l] !== got[p][l]) {
-        differing += 1;
-        first ??= `${describeLineDiff(p, l, got[p][l] ?? '-', want.lines[l] ?? '-')} (${want.from})`;
-        break;
-      }
-    }
-  });
-  if (first) {
-    problems.push(
-      `all tabs: ${differing}/${got.length} pages differ (${joined.file}); first: ${first}`,
-    );
-  }
-  return problems;
-}
-
-async function folderVisible(chrome) {
-  const v = await chrome.ev('window.__ddocFolder.visible()');
-  if (!v) return ['folder: no visible-change report'];
-  if (v.ok) return [];
-  const flags = ['scrollMoved', 'selectionMoved', 'focusMoved'].filter(
-    (k) => v[k],
-  );
-  if (v.layoutShifts) flags.push(`layoutShifts=${v.layoutShifts}`);
-  return [
-    `folder visible change: ${[...flags, ...v.mutations.slice(0, 3)].join(', ')}`,
-  ];
-}
-
 // The custom CSS case: paragraph text enlarged, through the demo's styling.
 const CUSTOM_CSS = 'p { font-size: 20px; line-height: 1.9; }';
 
@@ -929,8 +835,7 @@ async function editorPrints(chrome, ctx, name) {
 }
 
 // Prints follow the screen's Mermaid state: a doc with Mermaid is compared as
-// loaded (source) and with every block switched to its diagram. The folder
-// print always shows diagrams, so it is compared with the diagram state only.
+// loaded (source) and with every block switched to its diagram.
 async function stageCase(chrome, base, ctx, c) {
   const name = `${c.id}-${c.schema}-${c.paper}`;
   await open(chrome, base, c);
@@ -941,16 +846,11 @@ async function stageCase(chrome, base, ctx, c) {
     await sleep(300);
     diagrams = await editorPrints(chrome, ctx, `${name}-diagrams`);
   }
-  const ref = diagrams ?? loaded;
-  await openFolder(chrome, base, c);
-  const folder = await printWith(chrome, ctx, ...FOLDER, `${name}-folder`);
-  ref.problems.push(...samePages('folder', ref.live, folder));
-  ref.problems.push(...(await folderVisible(chrome)));
   return { loaded, diagrams };
 }
 
-// Pageless prints as the Pages PDF of the paper it stores, on the editor and
-// folder pages, in each Mermaid state that paper's case printed.
+// Pageless prints as the Pages PDF of the paper it stores, in each Mermaid
+// state that paper's case printed.
 async function pagelessCase(chrome, base, ctx, c, a4) {
   const name = `${c.id}-${c.schema}-${c.paper}-pageless`;
   const problems = [];
@@ -965,12 +865,6 @@ async function pagelessCase(chrome, base, ctx, c, a4) {
       ...samePages('pageless tab print (diagrams)', a4.diagrams, shown),
     );
   }
-  await openFolder(chrome, base, c, { mode: 'pageless' });
-  const folder = await printWith(chrome, ctx, ...FOLDER, `${name}-folder`);
-  problems.push(
-    ...samePages('pageless folder', a4.diagrams ?? a4.loaded, folder),
-  );
-  problems.push(...(await folderVisible(chrome)));
   return problems;
 }
 
@@ -1029,45 +923,7 @@ async function colorsCase(chrome, base, c) {
   ];
 }
 
-// A4: a two-tab doc through the hook's all-tabs PDF equals each tab's
-// title page followed by that tab's own folder PDF. Tab 2 holds a Mermaid block.
-const ALL_TABS = ['03', '06'];
-async function allTabsCase(chrome, base, ctx, schema) {
-  const problems = [];
-  const own = [];
-  for (const id of ALL_TABS) {
-    await openFolder(chrome, base, { id, schema, paper: 'a4' });
-    own.push(
-      await printWith(chrome, ctx, ...FOLDER, `all-tabs-${schema}-${id}`),
-    );
-    problems.push(...(await folderVisible(chrome)));
-  }
-  const [first, second] = ALL_TABS;
-  await openFolder(
-    chrome,
-    base,
-    { id: first, schema, paper: 'a4' },
-    { params: { allTabs: second } },
-  );
-  const joined = await printWith(
-    chrome,
-    ctx,
-    ...FOLDER_ALL,
-    `all-tabs-${schema}-joined`,
-  );
-  problems.push(...(await folderVisible(chrome)));
-  problems.push(
-    ...joinedPages(joined, [
-      { title: `Fixture${first}` },
-      own[0],
-      { title: `Fixture${second}` },
-      own[1],
-    ]),
-  );
-  return { pages: `${joined.length}`, problems };
-}
-
-// Custom CSS on the editor page and the folder page: the same pages.
+// Custom CSS in the doc's styling: the same pages on every print.
 async function customCssCase(chrome, base, ctx, c) {
   const name = `${c.id}-${c.schema}-${c.paper}-css`;
   const params = { customCSS: CUSTOM_CSS };
@@ -1076,15 +932,11 @@ async function customCssCase(chrome, base, ctx, c) {
   const live = await printWith(chrome, ctx, ...LIVE, `${name}-live`);
   const stage = await printWith(chrome, ctx, ...STAGE, `${name}-stage`);
   const tab = await printWith(chrome, ctx, ...TAB, `${name}-tab`);
-  await openFolder(chrome, base, c, { params });
-  const folder = await printWith(chrome, ctx, ...FOLDER, `${name}-folder`);
   return {
-    pages: `${live.length}/${stage.length}/${folder.length}`,
+    pages: `${live.length}/${stage.length}/${tab.length}`,
     problems: [
       ...samePages('css stage', live, stage),
       ...samePages('css tab print', live, tab),
-      ...samePages('css folder', live, folder),
-      ...(await folderVisible(chrome)),
     ],
   };
 }
@@ -1100,19 +952,16 @@ async function fontCase(chrome, base, ctx, c) {
   const live = await printWith(chrome, ctx, ...LIVE, `${name}-live`);
   const stage = await printWith(chrome, ctx, ...STAGE, `${name}-stage`);
   const tab = await printWith(chrome, ctx, ...TAB, `${name}-tab`);
-  await openFolder(chrome, base, c, { params });
-  const folder = await printWith(chrome, ctx, ...FOLDER, `${name}-folder`);
   const embeds = (kind) =>
     fs
       .readFileSync(path.join(ctx.pdfDir, `${name}-${kind}.pdf`))
       .includes(`+${DOC_FONT.embedded}`);
   return {
-    pages: `${live.length}/${stage.length}/${folder.length}`,
+    pages: `${live.length}/${stage.length}/${tab.length}`,
     problems: [
       ...samePages('font stage', live, stage),
       ...samePages('font tab print', live, tab),
-      ...samePages('font folder', live, folder),
-      ...['live', 'stage', 'tab', 'folder']
+      ...['live', 'stage', 'tab']
         .filter((kind) => !embeds(kind))
         .map(
           (kind) => `font: the ${kind} PDF does not embed ${DOC_FONT.embedded}`,
@@ -1143,9 +992,7 @@ async function runStageGate(chrome, ctx, base, fixtures, schema, rows) {
     for (const paper of ['a4', 'letter']) {
       const c = { id: f.id, schema, paper };
       const label = `${f.id} ${schema} ${paper} live/stage/tab`;
-      const r = await guard(`${label}/folder`, () =>
-        stageCase(chrome, base, ctx, c),
-      );
+      const r = await guard(label, () => stageCase(chrome, base, ctx, c));
       if (!r) continue;
       const pages = (p) => `${p.live.length}/${p.stage.length}`;
       if (r.diagrams) {
@@ -1155,12 +1002,12 @@ async function runStageGate(chrome, ctx, base, fixtures, schema, rows) {
           pages(r.loaded),
         );
         report(
-          `${label}/folder (Mermaid diagrams)`,
+          `${label} (Mermaid diagrams)`,
           r.diagrams.problems,
           pages(r.diagrams),
         );
       } else {
-        report(`${label}/folder`, r.loaded.problems, pages(r.loaded));
+        report(label, r.loaded.problems, pages(r.loaded));
       }
       printed[paper] = {
         loaded: r.loaded.live,
@@ -1179,21 +1026,16 @@ async function runStageGate(chrome, ctx, base, fixtures, schema, rows) {
     const colors = await guard(colorsLabel, () => colorsCase(chrome, base, c));
     if (colors) report(colorsLabel, colors);
   }
-  const cssLabel = `01 ${schema} a4 custom CSS live/stage/folder`;
+  const cssLabel = `01 ${schema} a4 custom CSS live/stage/tab`;
   const css = await guard(cssLabel, () =>
     customCssCase(chrome, base, ctx, { id: '01', schema, paper: 'a4' }),
   );
   if (css) report(cssLabel, css.problems, css.pages);
-  const fontLabel = `01 ${schema} a4 doc font live/stage/folder`;
+  const fontLabel = `01 ${schema} a4 doc font live/stage/tab`;
   const font = await guard(fontLabel, () =>
     fontCase(chrome, base, ctx, { id: '01', schema, paper: 'a4' }),
   );
   if (font) report(fontLabel, font.problems, font.pages);
-  const allLabel = `${ALL_TABS.join('+')} ${schema} a4 all tabs through the hook`;
-  const all = await guard(allLabel, () =>
-    allTabsCase(chrome, base, ctx, schema),
-  );
-  if (all) report(allLabel, all.problems, all.pages);
 }
 
 async function main() {

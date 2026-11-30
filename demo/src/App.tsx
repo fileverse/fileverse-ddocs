@@ -15,7 +15,6 @@ import { createDemoAppActions } from './components/second-level-nav/demo-app-act
 import { WordCountModal } from './components/WordCountModal';
 import { DemoFooter } from './components/DemoFooter';
 import { demoFonts } from './demo-fonts';
-import { FolderExport } from './pages/FolderExport';
 import { fixtureStyling } from './pages/fixture-url';
 import {
   Button,
@@ -1120,12 +1119,4 @@ function App() {
   );
 }
 
-// ?folderExport=<fixture id>: the folder view's PDF export, with no editor.
-const Root = () =>
-  new URLSearchParams(window.location.search).get('folderExport') ? (
-    <FolderExport />
-  ) : (
-    <App />
-  );
-
-export default Root;
+export default App;

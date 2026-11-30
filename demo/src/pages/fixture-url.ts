@@ -1,6 +1,6 @@
 import type { DocumentStyling } from '../../../package/types';
 
-// The page setup a ?pagesFixture= or ?folderExport= URL asks for.
+// The page setup a ?pagesFixture= URL asks for.
 export const fixtureStyling = (
   params: URLSearchParams,
 ): Pick<DocumentStyling, 'pageSetup' | 'orientation'> => ({
