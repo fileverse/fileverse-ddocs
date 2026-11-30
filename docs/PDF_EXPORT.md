@@ -1,6 +1,6 @@
 # Print and PDF rework (TEC-3160)
 
-Status: M0 (the export stage) and M1 (print through the stage) are built on the one branch `TEC-3160`, on top of `main` with the Tiptap 3.34 upgrade. Every print and PDF path of the editor and the headless export hook now takes its breaks from the live Pages layout or from the stage. M0's gate passed in Chrome and Firefox (336/336 each) and in Safari by hand (§6.5); after the rebase onto `main` Chrome was rerun (336/336). M1's gate ran in headless Chrome only (§6.6). Firefox and Safari have not been run for M1, and the Firefox rerun of the M0 matrix on `main` is still pending. M2 is not built. Scope (decision, 2026-11-26): every print and PDF path takes its layout from one shared off-screen layout, and the output stays the browser's print dialog. A PDF file without the dialog (TEC-3162) is deferred; what was learned about it is in Appendix A. Sub-tickets in scope: TEC-3076 (spacing matches the editor), TEC-2988 (appearance), TEC-3385 (non-white themes), TEC-3253 (blank lines only). Read `docs/PAGES_MODE.md` first: this builds on its layout engine and its print path.
+Status: M0 (the export stage) and M1 (print through the stage) are built on the one branch `TEC-3160`, on top of `main` with the Tiptap 3.34 upgrade. Every print and PDF path of the editor and the headless export hook now takes its breaks from the live Pages layout or from the stage. M0's gate passed in Chrome and Firefox (336/336 each) and in Safari by hand (§6.5); after the rebase onto `main` Chrome was rerun (336/336). M1's gate passed in headless Chrome, and its stage check passed in Firefox (336/336); the print check, which compares PDFs, runs in Chrome only (§6.6). Safari has not been run for M1. M2 is not built. Scope (decision, 2026-11-26): every print and PDF path takes its layout from one shared off-screen layout, and the output stays the browser's print dialog. A PDF file without the dialog (TEC-3162) is deferred; what was learned about it is in Appendix A. Sub-tickets in scope: TEC-3076 (spacing matches the editor), TEC-2988 (appearance), TEC-3385 (non-white themes), TEC-3253 (blank lines only). Read `docs/PAGES_MODE.md` first: this builds on its layout engine and its print path.
 
 Markers: **decision** = the user decided it, **my call** = the author's proposal the user can overrule, **to prove** = not yet shown to work, with the milestone that proves it.
 
@@ -213,7 +213,7 @@ The check is `window.__ddocPages.stageCheck()` in the demo (the "Stage check" bu
 - the live editor's `.ProseMirror` rect, its scroller's `scrollHeight` and `scrollTop`, and its own placement read the same before and after (the only layout measure in Firefox and Safari, which have no layout-shift entries);
 - the Yjs state vector is unchanged. A state vector does not show a write that only deletes; M1 counts Yjs updates instead (`ydoc.on('update')`, §6.6).
 
-A result holds for the Tiptap version it ran on; rerun the matrix when the base changes. The table is the run on the upgrade branch. After the rebase onto `main` (2026-11-29, v7.3.0) Chrome was rerun: 336/336. Firefox has not been rerun on `main` yet.
+A result holds for the Tiptap version it ran on; rerun the matrix when the base changes. The table is the run on the upgrade branch. After the rebase onto `main` (2026-11-29, v7.3.0) Chrome was rerun: 336/336. Firefox was rerun on `main` with M1's code (§6.6).
 
 | Browser | Result |
 | -- | -- |
@@ -244,9 +244,9 @@ Performance (headless Chrome, v2, A4, width 1280, three runs each), against §5.
 | Fixture 01, 15 pages | 160 ms | 53–61 ms | Under 1.5 s: met. |
 | Fixture 11, about 50,000 words, 179 pages | 624 ms | One task of about 520 ms | No block over 200 ms beyond a Pages pass: not met. The live editor's steady pass on this doc is about 15 ms, and its worst task while the page loads is 151 ms. Accepted (decision, 2026-11-27), with in-progress feedback shown first (§5.7). |
 
-### 6.6 M1 results (2026-11-30, headless Chrome only)
+### 6.6 M1 results (2026-11-30)
 
-The M1 gate ran in headless Chrome against the demo (`http://localhost:5173/`). Firefox and Safari have not been run for M1. The Firefox rerun of the M0 matrix on `main` has not been done either (§6.5).
+The M1 gate ran in headless Chrome against the demo (`http://localhost:5173/`). The stage check also ran in Firefox 161 at `d01a789f` (2026-11-30): 336/336, through same-origin iframes as in M0 (§6.5), with every live Mermaid block switched to its diagram first, as the Chrome check does. This also stands for the Firefox rerun of the M0 matrix on `main`. The print check compares PDFs written through Chrome's `Page.printToPDF`, so no Firefox PDF has been compared. Safari has not been run for M1.
 
 | Command | Result |
 | -- | -- |
@@ -344,7 +344,7 @@ Open after M1:
 - **`setContent` called twice at once** can resolve out of order, and after a swap whose settle fails `stage.placement` still holds the previous placement. Callers destroy the stage on failure and call it one at a time, so neither happens today. A refused swap now fails as `stage-mount` (§5.2).
 - **Pending suggestions.** The layout-source rule is unit-tested, but nothing checks that the print HTML carries no suggestion content. Suggestions are decorations over the document, not content (AGENTS.md), and the print copy is built from the document, so it should not; no test shows it.
 - **Tweets.** The tweet readiness marker has not run in a browser (§6.6).
-- **Not run for M1:** Firefox and Safari, and the Firefox rerun of the M0 matrix on `main`.
+- **Not run for M1:** Safari, and the print check (the PDF compare) in any browser but Chrome. Firefox ran the stage check only (§6.6).
 - **`TrailingNode` (v1)** appends an empty block to any editor built with its content in place: its plugin `init` tests the last top-level node, which is always a dBlock. `getTemporaryEditor` and the headless editors are built that way, so today's v1 exports and prints may carry a trailing empty block. It stays as it is (decision, 2026-11-27): fixing `init` would change their output. The stage is unaffected, because it refuses doc changes (§5.2).
 
 Found in M0, settled in M1:
