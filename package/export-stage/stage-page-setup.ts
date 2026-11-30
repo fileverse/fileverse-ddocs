@@ -9,14 +9,9 @@ export type StagePageSetup = {
 export function resolveStagePageSetup(
   styling?: Pick<DocumentStyling, 'pageSetup' | 'orientation'>,
 ): StagePageSetup {
-  if (styling?.pageSetup?.mode === 'pages') {
-    return {
-      pageSetup: { mode: 'pages', paper: styling.pageSetup.paper },
-      orientation: styling.orientation ?? 'portrait',
-    };
-  }
+  // A Pageless doc prints on the paper it stores, as it would in Pages mode.
   return {
-    pageSetup: { mode: 'pages', paper: 'a4' },
+    pageSetup: { mode: 'pages', paper: styling?.pageSetup?.paper ?? 'a4' },
     orientation: styling?.orientation ?? 'portrait',
   };
 }
