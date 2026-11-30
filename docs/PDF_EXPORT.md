@@ -277,7 +277,7 @@ The `--stage` print check prints through `Page.printToPDF` and reads each PDF ba
 
 Per schema, at A4, a two-tab doc (fixture 03, then fixture 06, which holds a Mermaid block) goes through the hook's all-tabs PDF (`tab: 'all'`): one stage reused through `setContent`, the title pages and `PRINT_PART_BREAK`. Its pages must equal tab 1's title page, tab 1's own folder PDF, tab 2's title page and tab 2's own folder PDF, every line; each page's last line, its page number, is checked against its position in its own PDF.
 
-It also checks that a Pageless doc, through the tab print and the folder view, equals the fixture's Pages A4 print; that the print host's computed colours (`color`, `backgroundColor`, `borderColor`, read under print media) are identical in the light theme, the dark theme and light with `canvasBackground=#1e3a5f`; and, on fixture 01 for each schema, that custom CSS (`p { font-size: 20px; line-height: 1.9; }`) gives the same pages in all four prints (22 pages, against 15 without it).
+It also checks that a Pageless doc, through the tab print and the folder view, equals the fixture's Pages A4 print; that the print host's computed colours (`color`, `backgroundColor`, `borderColor`) and the paper's (`backgroundColor` of `html` and `body`), read under print media, are identical in the light theme, the dark theme and light with `canvasBackground=#1e3a5f`; and, on fixture 01 for each schema, that custom CSS (`p { font-size: 20px; line-height: 1.9; }`) gives the same pages in all four prints (22 pages, against 15 without it).
 
 Fixtures 06 and 12 hold a Mermaid block; fixture 12 holds an iframe. All cases pass, so no width-keyed `@media` rule moved a break at the print page's width ("Print at page width" in M0's list).
 
@@ -311,6 +311,13 @@ What the gate could not cover:
 - The `--stage` print check is portrait only. Landscape is covered by the stage-check matrix.
 - No fixture has a pending suggestion (the demo has no suggestion support). The layout-source rule is covered by a unit test (`layoutSourceFor` and `hasPendingSuggestions`, `print-tab.test.ts`) plus a manual QA case: a doc with a pending add suggestion, printed with Pages active (my call, in place of the fixture §10 planned).
 - The print dialog itself cannot be driven by a script, so the manual cases (every entry point, a narrow window, Split View, version history, dark theme, a failure toast) are not run.
+
+Found by manual QA of the print dialog (2026-11-30, TEC-3408). Both are older than M1: `main` prints the same.
+
+| Found | Fix |
+| -- | -- |
+| Chrome, dark theme: the last page was dark from the end of the text to the bottom margin. The print sheet sets `print-color-adjust: exact` on `html, body`, so the app's dark `body` printed wherever the white print root did not reach. The colour check read only the print host. | The Pages print sheet sets `background: #fff !important` on `html, body` under print media. The colour check reads the paper too. The non-Pages sheet of `handleContentPrint` (no caller in the package or in ddocs.new) has the same defect and is unchanged: its output is pinned byte for byte (`PAGES_MODE.md` §2). |
+| Firefox: a doc with an image that failed to load printed one page more than the footer's count. Gecko prints a failed image as a square of its width (its placeholder has a 1:1 ratio); the screen shows it 24px tall. | `failedMediaHeights` (`pagination/print.ts`) writes the height the screen shows onto the block (`--ddoc-failed-media-h`) for each image the editor shows as failed, and the print sheet uses it. Checked in Firefox 161 on fixture 01 with a failed image: 16 pages before, 15 after, as the editor counts. No fixture holds a failed image. |
 
 ## 7. Milestones
 
