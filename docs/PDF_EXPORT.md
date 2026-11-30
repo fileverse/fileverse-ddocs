@@ -309,7 +309,7 @@ What the gate could not cover:
 - Colours are read from computed styles under print media, not from the PDF.
 - No fixture uses a catalog font (fixture 07 uses system fonts), so `fonts` registration on the folder page is not exercised. No fixture holds a secure image; the demo has no encrypted images.
 - The `--stage` print check is portrait only. Landscape is covered by the stage-check matrix.
-- No fixture has a pending suggestion (the demo has no suggestion support). The layout-source rule is covered by a unit test (`layoutSourceFor` and `hasPendingSuggestions`, `print-tab.test.ts`) plus a manual QA case: a doc with a pending add suggestion, printed with Pages active (my call, in place of the fixture §10 planned).
+- No fixture has a pending suggestion (the demo has no suggestion support). The layout-source rule is covered by a unit test (the `layoutSourceFor` table, `print-tab.test.ts`) plus a manual QA case: a doc with a pending add suggestion, printed with Pages active (my call, in place of the fixture §10 planned).
 - The print dialog itself cannot be driven by a script, so the manual cases (every entry point, a narrow window, Split View, version history, dark theme, a failure toast) are not run.
 
 Found by manual QA of the print dialog (2026-11-30, TEC-3408). Both are older than M1: `main` prints the same.
@@ -318,6 +318,19 @@ Found by manual QA of the print dialog (2026-11-30, TEC-3408). Both are older th
 | -- | -- |
 | Chrome, dark theme: the last page was dark from the end of the text to the bottom margin. The print sheet sets `print-color-adjust: exact` on `html, body`, so the app's dark `body` printed wherever the white print root did not reach. The colour check read only the print host. | The Pages print sheet sets `background: #fff !important` on `html, body` under print media. The colour check reads the paper too. The non-Pages sheet of `handleContentPrint` (no caller in the package or in ddocs.new) has the same defect and is unchanged: its output is pinned byte for byte (`PAGES_MODE.md` §2). |
 | Firefox: a doc with an image that failed to load printed one page more than the footer's count. Gecko prints a failed image as a square of its width (its placeholder has a 1:1 ratio); the screen shows it 24px tall. | `failedMediaHeights` (`pagination/print.ts`) writes the height the screen shows onto the block (`--ddoc-failed-media-h`) for each image the editor shows as failed, and the print sheet uses it. Checked in Firefox 161 on fixture 01 with a failed image: 16 pages before, 15 after, as the editor counts. No fixture holds a failed image. |
+
+Checked on real PDFs after that QA (2026-11-30), because the colour check had read computed styles only. Headless Chrome on the demo, every page rendered and compared pixel for pixel:
+
+- Dark against light: identical on every fixture, v1 and v2, for the live, stage, tab, Pageless and folder prints (120 pairs). The four colour themes of ddocs.new (`theme-sepia`, `theme-pink`, `theme-green`, `theme-palm`) against light: identical on every fixture, v2 (192 pairs). Firefox 161, dark against light on fixtures 06 and 10: identical.
+- The stage, tab, Pageless and folder prints against the live print: identical on every fixture, v1 and v2 (96 pairs).
+- A catalog font in the doc's styling (`fontFamily: 'Inter, sans-serif'`, fixture 01, v1 and v2): all five prints embed `Inter-Regular` and are identical. No gate case had printed a catalog font before.
+- A doc with empty paragraphs and a centred line (TEC-3253): the print keeps the blank lines and the alignment.
+
+The print check now runs two more cases per schema: the doc font case above (same pages on every path, and each PDF embeds the font) and the four colour themes in the colour check. With them it is 110/110. The pixel comparison used a scratch rasteriser (PDFKit) and is not part of the gate.
+
+Seen by looking at a printed page, older than this rework and not changed: a code block with word wrap off cuts a long line at the block's edge, where the screen scrolls (`PAGES_MODE.md` §4.4 mirrors `white-space: pre`). Wrapping it in print would change the block's height, so the screen layout would have to wrap too.
+
+The unit tests of M0 and M1 were audited against the testing rules of `AGENTS.md` (2026-11-30): tests that could not fail, restated a browser gate through mocks, or repeated a schema the code does not branch on were removed, 4,468 added lines to 3,367. Nine deliberate breaks of the print code (content read from the session doc, the busy flag, the layout-source rule, a failed image, the per-block Mermaid views and others) each fail a remaining test.
 
 ## 7. Milestones
 
