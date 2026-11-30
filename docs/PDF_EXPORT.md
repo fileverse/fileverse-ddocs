@@ -19,7 +19,7 @@ The rework gives every path the layout the Pages engine produces, whether or not
 **Goals**
 
 1. Every printout of a doc, with or without the doc open, for any tab, uses the layout the Pages engine produces. For a Pages doc that is the layout of the open tab.
-2. A Pageless doc prints as Pages mode would lay it out on A4 (decision). Its on-screen rendering does not change.
+2. A Pageless doc prints as Pages mode would lay it out on the paper it stores, A4 when it stores none (decision; first "on A4", changed 2026-12-01, §5.3). Its on-screen rendering does not change.
 3. The font comes from the doc's saved styling, not from an open editor.
 4. Output is light (dark text on white paper) whatever theme is on screen.
 5. Acceptance for TEC-3160: a folder-view export and File ▸ Print of the same Pages doc give the same page count and the same first line on every page.
@@ -129,7 +129,7 @@ A Tiptap editor mounted off screen and made inert, laid out exactly as Pages mod
 
 **Calls made in M1** (the user confirmed those marked decision on 2026-11-30; the rest are still my call):
 
-- A Pageless doc prints on A4 through the Pages print CSS (decision, §2). It gains 1 inch margins, the editor's fonts and spacing, and the page number at the bottom right (my call: no special case). A Pageless doc that stores landscape prints on A4 landscape (decision, user, 2026-11-30; M0 turned it into A4 portrait). A doc in Pages mode keeps its own paper and orientation.
+- A Pageless doc prints through the Pages print CSS on the paper and orientation it stores, A4 portrait when it stores none (`resolveStagePageSetup`). It gains 1 inch margins, the editor's fonts and spacing, and the page number at the bottom right (my call: no special case). M1 first printed every Pageless doc on A4, whatever paper it stored. Manual QA in ddocs.new (2026-12-01) found the result: a Letter doc printed 88 pages in Pages mode and 83 after a switch to Pageless, because switching the mode keeps the stored paper. Now both print the same. A doc in Pages mode keeps its own paper and orientation.
 - Print and PDF export show the progress element on `body`, and PDF export no longer uses the in-text inline loader (decision, user, 2026-11-30).
 - Mermaid: a print shows each block in the state the screen shows it, whatever the layout source (§5.2):
 
@@ -199,7 +199,7 @@ All additive.
 | Milestone | Gate |
 | -- | -- |
 | M0 | Stage placement equals live placement on every Pages fixture × v1/v2 × A4/Letter (landscape where the fixture lists it), in dark and light themes, at editor widths 1024, 1280 and 1600, in Chrome, Safari and Firefox. Zero visible change (§6.3). |
-| M1 | Goal 5 through the print check: folder-view export and File ▸ Print give the same page count and the same text on every line of every page, on every fixture. A Pageless doc prints as its Pages A4 layout. Dark and custom-background themes print light. The paths in §5.3 each have a test. |
+| M1 | Goal 5 through the print check: folder-view export and File ▸ Print give the same page count and the same text on every line of every page, on every fixture. A Pageless doc prints as the Pages layout of the paper it stores. Dark and custom-background themes print light. The paths in §5.3 each have a test. |
 | M2 | The same in ddocs.new on a real doc with a chosen font, secure images and custom CSS. |
 
 ### 6.3 The no-visible-change test
@@ -210,7 +210,7 @@ As built (`package/export-stage/visible-change.ts`): a host is an element that w
 
 ### 6.4 Unit tests (vitest)
 
-Stage teardown on failure; the new headless options; each path in §5.3 choosing its layout source; a Pageless doc getting the A4 Pages setup; `onExportError` stages. Behaviour that differs by schema gets a v1 and a v2 case. The "suggestions fixture" planned for M1 is a unit test (`layoutSourceFor` and `hasPendingSuggestions`) plus a manual QA case, because the demo has no suggestion support (my call).
+Stage teardown on failure; the new headless options; each path in §5.3 choosing its layout source; a Pageless doc getting the Pages setup of its stored paper; `onExportError` stages. Behaviour that differs by schema gets a v1 and a v2 case. The "suggestions fixture" planned for M1 is a unit test (`layoutSourceFor` and `hasPendingSuggestions`) plus a manual QA case, because the demo has no suggestion support (my call).
 
 ### 6.5 M0 results (2026-11-26, Tiptap 3.34)
 
@@ -277,7 +277,7 @@ The `--stage` print check prints through `Page.printToPDF` and reads each PDF ba
 
 Per schema, at A4, a two-tab doc (fixture 03, then fixture 06, which holds a Mermaid block) goes through the hook's all-tabs PDF (`tab: 'all'`): one stage reused through `setContent`, the title pages and `PRINT_PART_BREAK`. Its pages must equal tab 1's title page, tab 1's own folder PDF, tab 2's title page and tab 2's own folder PDF, every line; each page's last line, its page number, is checked against its position in its own PDF.
 
-It also checks that a Pageless doc, through the tab print and the folder view, equals the fixture's Pages A4 print; that the print host's computed colours (`color`, `backgroundColor`, `borderColor`) and the paper's (`backgroundColor` of `html` and `body`), read under print media, are identical in the light theme, the dark theme and light with `canvasBackground=#1e3a5f`; and, on fixture 01 for each schema, that custom CSS (`p { font-size: 20px; line-height: 1.9; }`) gives the same pages in all four prints (22 pages, against 15 without it).
+It also checks that a Pageless doc, through the tab print and the folder view, equals the fixture's Pages print on the paper it stores (A4 and, since 2026-12-01, Letter; the gate ran A4 only before, which is why the Letter case above was missed); that the print host's computed colours (`color`, `backgroundColor`, `borderColor`) and the paper's (`backgroundColor` of `html` and `body`), read under print media, are identical in the light theme, the dark theme and light with `canvasBackground=#1e3a5f`; and, on fixture 01 for each schema, that custom CSS (`p { font-size: 20px; line-height: 1.9; }`) gives the same pages in all four prints (22 pages, against 15 without it).
 
 Fixtures 06 and 12 hold a Mermaid block; fixture 12 holds an iframe. All cases pass, so no width-keyed `@media` rule moved a break at the print page's width ("Print at page width" in M0's list).
 
@@ -327,6 +327,8 @@ Checked on real PDFs after that QA (2026-11-30), because the colour check had re
 - A doc with empty paragraphs and a centred line (TEC-3253): the print keeps the blank lines and the alignment.
 
 The print check now runs two more cases per schema: the doc font case above (same pages on every path, and each PDF embeds the font) and the four colour themes in the colour check. With them it is 110/110. The pixel comparison used a scratch rasteriser (PDFKit) and is not part of the gate.
+
+Since 2026-12-01 the Pageless case also runs for a doc that stores Letter (above, §5.3): 134/134.
 
 Seen by looking at a printed page, older than this rework and not changed: a code block with word wrap off cuts a long line at the block's edge, where the screen scrolls (`PAGES_MODE.md` §4.4 mirrors `white-space: pre`). Wrapping it in print would change the block's height, so the screen layout would have to wrap too.
 

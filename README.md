@@ -397,7 +397,7 @@ const fonts: FontDescriptor[] = [
 | `content`                                           | `string`                                | The doc's Yjs update, base64                                                         |
 | `fileName`                                          | `string`                                | Name for the exported file                                                           |
 | `initialFormat`                                     | `'pdf' \| 'md' \| 'html' \| 'txt' \| 'odt'` | Format selected when the modal opens                                              |
-| `pageSetup`, `orientation`                          | `PageSetup`, `'portrait' \| 'landscape'` | The doc's paper and orientation; a Pageless doc prints on A4                         |
+| `pageSetup`, `orientation`                          | `PageSetup`, `'portrait' \| 'landscape'` | The doc's paper and orientation; a Pageless doc prints on the paper it stores        |
 | `fontFamily`                                        | `string`                                | The doc's base font                                                                  |
 | `fonts`                                             | `FontDescriptor[]`                      | The font catalog; registered so the doc's fonts load before the layout is measured   |
 | `customCSS`                                         | `string`                                | The doc's custom CSS, sanitised and applied to the printout                          |

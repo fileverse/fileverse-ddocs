@@ -80,7 +80,7 @@ Pipeline for `printCurrentTab()` (tech spec order; the layout source is chosen a
 
 Found while checking the spec: print restyles content with its own sheet (`CONTENT_STYLES`, `MAIN_DOCUMENT_PRINT_BASELINE` in `utils/handle-print.ts`: Arial fallback, `p` 16px/1.5 with 12px spacing, `pre` 12px monospace with 16px padding, its own list/table spacing), while the screen uses `styles/editor.css` (system-ui, JetBrains Mono 0.8rem, other heading and spacing values). Lines cannot wrap the same under two stylesheets. This is separate from the tech spec's "print measures text slightly differently" risk, which is glyph-metric drift and is what the slack absorbs.
 
-Decision: **in Pages mode the printout is styled by the editor's own CSS** and looks like the editor, not like today's printout. Pageless print kept today's sheet when this was written; since TEC-3160 M1 the editor's own paths print a Pageless doc through this Pages CSS on A4 (`docs/PDF_EXPORT.md` §5.3), and only `handleContentPrint(html)` with no options still uses the Pageless sheet.
+Decision: **in Pages mode the printout is styled by the editor's own CSS** and looks like the editor, not like today's printout. Pageless print kept today's sheet when this was written; since TEC-3160 M1 the editor's own paths print a Pageless doc through this Pages CSS on the paper it stores (`docs/PDF_EXPORT.md` §5.3), and only `handleContentPrint(html)` with no options still uses the Pageless sheet.
 
 `handleContentPrint(content, options?)`, with `options.pageSetup`:
 
@@ -434,7 +434,7 @@ One function prints the active tab: `printTabThroughLayout(editor, options)` (`e
 | The demo styling panel's Print button | `buildPrintHtml` directly, with the live placement (a debug path) | Live |
 | Presentation mode print (`handlePrint(slides)`) | unchanged | none |
 
-- A Pageless doc prints on A4 through the Pages print CSS, with the stage's layout (`docs/PDF_EXPORT.md` §5.3). `handleContentPrint(html)` called without options still prints with the Pageless sheet, for a consumer that passes raw HTML.
+- A Pageless doc prints on the paper it stores (A4 when none) through the Pages print CSS, with the stage's layout (`docs/PDF_EXPORT.md` §5.3). `handleContentPrint(html)` called without options still prints with the Pageless sheet, for a consumer that passes raw HTML.
 - The Cmd/Ctrl+P effect lives in `use-tab-editor.tsx`, which does not hold the print inputs (`printInputsRef` in `ddoc-editor.tsx`: image fetchers, `pageSetup`, `isPagesActive`, the doc's font, the stage's extension builder, `onExportError`). The editor registers them with `setPrintInputs`, and `printTabThroughLayout` reads them with `getPrintInputs`, so every path shares one code path.
 - All-tabs in Pages mode: Pages print is flat (§4.4), so the tab boundaries need the same forced break the Pages CSS gives a page break. `buildPrintDocument` joins the parts with a page-break block (`PRINT_PART_BREAK`). The `tab-title-page` styles live only in Pageless's print sheet (`CONTENT_STYLES`, not emitted in Pages), so the Pages print CSS restates them.
 
