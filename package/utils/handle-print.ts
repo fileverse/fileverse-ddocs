@@ -1099,6 +1099,7 @@ const buildPagesPrintStyles = (
   .${PRINT_HOST_CLASS} [data-type='resizable-media'] > img {
     box-sizing: content-box;
     border: 2px solid transparent;
+    height: var(--ddoc-failed-media-h, auto);
     object-fit: contain;${mediaCap(textHeight, 4)}
   }
   .${PRINT_HOST_CLASS} [data-type='resizable-media']:has(.media-caption) > video {${mediaCap(textHeight - 26)}

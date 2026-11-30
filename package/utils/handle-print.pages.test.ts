@@ -82,6 +82,13 @@ describe('content print, pages', () => {
 
   // renderHTML gives a print video an inline full width; on screen it has
   // its stored width (docs/PAGES_MODE.md §13.5).
+  it('prints a failed image at the height its block carries', () => {
+    mountContentPrintHost(HTML, { pageSetup: { mode: 'pages', paper: 'a4' } });
+    expect(readMounted().style).toMatch(
+      /\[data-type='resizable-media'\] > img \{[^}]*height:\s*var\(--ddoc-failed-media-h, auto\)/,
+    );
+  });
+
   it('prints a video at its stored width', () => {
     const VIDEO =
       '<div data-type="resizable-media" media-type="video"><video controls="true" style="width: 100%" width="400" media-type="video"></video></div>';

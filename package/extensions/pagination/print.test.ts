@@ -380,6 +380,38 @@ describe('buildPrintHtml', () => {
     expect(pre?.hasAttribute('data-print-mermaid-source')).toBe(true);
     expect(pre?.textContent).toContain('graph TD');
   });
+
+  // Gecko prints a failed image as a square of its width; the screen shows a
+  // 24px placeholder, so the print spilled onto an extra page.
+  it('gives an image that failed on screen the height the screen shows', async () => {
+    editor.commands.setContent('<img src="gone.png"><img src="here.png">');
+    const shown = (naturalWidth: number, offsetHeight: number) => {
+      const box = document.createElement('div');
+      const img = box.appendChild(document.createElement('img'));
+      Object.defineProperties(img, {
+        complete: { value: true },
+        naturalWidth: { value: naturalWidth },
+        offsetHeight: { value: offsetHeight },
+      });
+      return box;
+    };
+    const boxes = [shown(0, 24), shown(640, 480)];
+    vi.spyOn(editor.view, 'nodeDOM').mockImplementation(
+      () => boxes.shift() ?? null,
+    );
+    const { html } = await buildPrintHtml({
+      editor,
+      pageSetup: pages,
+      isPagesActive: false,
+    });
+    const div = document.createElement('div');
+    div.innerHTML = html;
+    const [gone, here] = div.querySelectorAll<HTMLElement>(
+      '[data-type="resizable-media"]',
+    );
+    expect(gone.style.getPropertyValue('--ddoc-failed-media-h')).toBe('24px');
+    expect(here.style.getPropertyValue('--ddoc-failed-media-h')).toBe('');
+  });
 });
 
 describe('resolvePrintPlacement', () => {

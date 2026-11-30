@@ -185,6 +185,25 @@ const mermaidSourceBlocks = (editor: Editor) =>
     .filter((block) => block.view === 'source')
     .map(({ pos }) => ({ pos, attrs: { [MERMAID_SOURCE]: '' } }));
 
+// Images the editor shows as failed keep the height they have on screen:
+// Gecko prints a failed image as a square of its width.
+const failedMediaHeights = (editor: Editor): BlockAttrs => {
+  const out: BlockAttrs = [];
+  editor.state.doc.descendants((node, pos) => {
+    if (node.type.name !== 'resizableMedia') return true;
+    const dom = editor.view.nodeDOM(pos);
+    const img = dom instanceof HTMLElement ? dom.querySelector('img') : null;
+    if (img?.complete && !img.naturalWidth) {
+      out.push({
+        pos,
+        attrs: { style: `--ddoc-failed-media-h: ${img.offsetHeight}px` },
+      });
+    }
+    return false;
+  });
+  return out;
+};
+
 // The live layout's placement, so print breaks where the screen does. Null
 // (extension idle or failed) lets buildPrintHtml measure afresh.
 export function resolvePrintPlacement(
@@ -241,6 +260,7 @@ export async function buildPrintHtml(args: {
       sameStructure
         ? [
             ...mermaidSourceBlocks(editor),
+            ...failedMediaHeights(editor),
             ...orderedListMargins(editor),
             ...(placement
               ? [
