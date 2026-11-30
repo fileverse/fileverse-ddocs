@@ -211,6 +211,15 @@ describe('content print, pages', () => {
     }
   });
 
+  // The print root ends with the content; a dark app body would print below
+  // it on the last page.
+  it('prints the paper white whatever the app paints on body', () => {
+    mountContentPrintHost(HTML, { pageSetup: { mode: 'pages', paper: 'a4' } });
+    expect(readMounted().style).toMatch(
+      /@media print\s*\{\s*html, body\s*\{[^}]*background:\s*#fff !important/,
+    );
+  });
+
   it('Letter landscape', () => {
     mountContentPrintHost(HTML, {
       pageSetup: { mode: 'pages', paper: 'letter' },

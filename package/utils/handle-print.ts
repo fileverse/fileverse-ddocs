@@ -996,6 +996,9 @@ const buildPagesPrintStyles = (
       margin: 0 !important;
       padding: 0 !important;
       overflow: visible !important;
+      /* The print root ends with the content: the app's body colour would
+         print under it on the last page. */
+      background: #fff !important;
       -webkit-print-color-adjust: exact;
       print-color-adjust: exact;
     }

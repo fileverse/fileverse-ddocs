@@ -237,26 +237,34 @@ export function checkSheets(
   return { ok: problems.length === 0, problems };
 }
 
-// `tag|color|backgroundColor|borderColor` of the print root and of every
-// element in it with a class or data-type, in document order.
+// The paper's background (html, body), then `tag|color|backgroundColor|
+// borderColor` of the print root and of every element in it with a class or
+// data-type, in document order.
 export const printColors = (): string[] => {
   const root = document.querySelector<HTMLElement>(
     '.ddoc-print-host .print-content-root',
   );
   if (!root) return [];
+  const paper = [document.documentElement, document.body].map(
+    (el) =>
+      `${el.tagName.toLowerCase()}|${getComputedStyle(el).backgroundColor}`,
+  );
   const elements = [
     root,
     ...root.querySelectorAll<HTMLElement>('[class], [data-type]'),
   ];
-  return elements.map((el) => {
-    const style = getComputedStyle(el);
-    return [
-      el.tagName.toLowerCase(),
-      style.color,
-      style.backgroundColor,
-      style.borderColor,
-    ].join('|');
-  });
+  return [
+    ...paper,
+    ...elements.map((el) => {
+      const style = getComputedStyle(el);
+      return [
+        el.tagName.toLowerCase(),
+        style.color,
+        style.backgroundColor,
+        style.borderColor,
+      ].join('|');
+    }),
+  ];
 };
 
 // window.__ddocPages: the hook scripts/pages-print-check.cjs drives.
