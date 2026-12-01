@@ -15,6 +15,7 @@ import {
   getStageTweetHeight,
   subscribeStageTweetHeights,
   tweetIndexAt,
+  TWEET_BOX_PADDING,
 } from '../../export-stage/stage-tweet-heights';
 
 // react-tweet's getEntities iterates over hashtags/user_mentions/urls/symbols
@@ -149,7 +150,12 @@ export const TweetComponentNodeView = ({
       <NodeViewWrapper
         as="div"
         data-page-atom
-        style={stageHeight ? { height: stageHeight } : undefined}
+        style={{
+          boxSizing: 'border-box',
+          padding: TWEET_BOX_PADDING,
+          border: '1px solid',
+          ...(stageHeight ? { height: stageHeight } : {}),
+        }}
       >
         {tweetUrl}
       </NodeViewWrapper>

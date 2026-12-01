@@ -13,6 +13,7 @@ import {
 } from '../extensions/resizable-media/media-ratio';
 import { applyMarkerFonts } from '../extensions/list-toggle/marker-font';
 import { sanitizeCustomCss } from './sanitize-css';
+import { TWEET_BOX_PADDING } from '../export-stage/stage-tweet-heights';
 
 const A4_HEIGHT_INCHES = 11.69;
 const A4_WIDTH_INCHES = 8.27;
@@ -1111,7 +1112,16 @@ const buildPagesPrintStyles = (
     max-height: ${textHeight}px;
   }
   .${PRINT_HOST_CLASS} div[data-tweet-id] {
+    box-sizing: border-box;
     height: var(--ddoc-tweet-h, auto);
+    padding: ${TWEET_BOX_PADDING}px;
+    border: 1px solid hsla(var(--color-border-default));
+    border-radius: 4px;
+    text-align: left;
+  }
+  .${PRINT_HOST_CLASS} div[data-tweet-id] a {
+    color: inherit;
+    text-decoration: underline;
   }
 `;
 };

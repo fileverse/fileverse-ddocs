@@ -92,7 +92,7 @@ export const buildPrintSchema = (live: Schema): Schema => {
         return typeof url === 'string' && url.startsWith('https://')
           ? ([
               ...parts.slice(0, -1),
-              ['a', { href: url, class: 'custom-text-link' }, url],
+              ['a', { href: url }, url],
             ] as unknown as DOMOutputSpec)
           : out;
       },

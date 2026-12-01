@@ -5,6 +5,10 @@ import type { Node as PMNode } from '@tiptap/pm/model';
 // document order. A stage reserves it and never fetches the card; a tweet
 // without one is laid out as its link alone.
 type Entry = { heights: number[]; listeners: Set<() => void> };
+
+// The frame a tweet's link prints in; a stage draws the same one, so a tweet
+// with no height given takes the room its printed box needs.
+export const TWEET_BOX_PADDING = 24;
 const store = new WeakMap<Element, Entry>();
 
 const entryFor = (host: Element) => {
