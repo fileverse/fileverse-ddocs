@@ -173,7 +173,7 @@ All additive.
   - `customCSS?: string`: the doc's custom CSS; the stage and the print host apply it, sanitised and scoped.
   - `ipfsImageFetchFn` and `fetchV1ImageFn`: how secure images are fetched. A doc with secure images printed without them fails with stage `images`; it does not print with wrong heights.
   `pageSetup` and `orientation` stay.
-- `exportContent` decodes the content into a second `Y.Doc` that no editor is bound to, kept with the session and destroyed with it, and the PDF reads the tab fragments and the schema stamp from it (current tab, and all tabs through `useDdocExport`'s optional `contentDoc`). The session editor, which the other formats use, has the v1 schema and rewrites the fragments of its own `Y.Doc` in that schema (§6.6, C1).
+- The PDF decodes the content into a second `Y.Doc` that no editor is bound to and reads the tab fragments and the schema stamp from it (current tab, and all tabs through `useDdocExport`'s optional `headlessPdf`). The session editor, which the other formats use, has the v1 schema and rewrites the fragments of its own `Y.Doc` in that schema (§6.6, C1). That second doc and the stage's extension set are built when a PDF is first asked for, inside the print job, so opening the export and the other formats do not pay for them (review, 2026-12-01); they are kept with the session and destroyed with it. A doc stored as JSON has no Yjs state, so its copy is taken from the session doc.
 - `PreviewDdocEditor` (version history, the blog preview) registers print inputs like `DdocEditor`: its page setup, orientation and font, the image fetchers, its stage extensions and `onExportError`, with `isPagesActive: false`, so its prints use the doc's paper and can load secure images.
 - The headless hook's `onExportError` takes the same `(error, context)` shape as the editor's. Non-PDF export failures and the 60 s watchdog now reach it too (decision, user, 2026-11-30), with `{ format, stage: 'current-tab' | 'all-tabs' }` (the first argument is unchanged). Without a handler a non-PDF failure propagates as before.
 - Closing the export modal does not cancel an export (decision, user, 2026-11-30), because closing and starting an export are the same event in `DdocExportModal`. Unmounting the hook does: it aborts the session's signal, which ends a PDF job in the middle of staging as `'cancelled'` and destroys the session's `Y.Doc`.
@@ -342,13 +342,14 @@ All milestones are built on the one branch `TEC-3160` (decision, 2026-11-29); no
 
 - **M0, the stage.** Build §5.2 and the stage check. No user-visible change. Ends at the M0 gate; a failure that cannot be fixed stops the project for a decision.
 - **M1, print through the stage (built).** §5.3 to §5.6. Closes TEC-3160's acceptance, TEC-3076, TEC-2988, TEC-3385 and the blank-lines half of TEC-3253.
-- **M2, ddocs.new (code built 2026-11-30).** On ddocs.new's branch `TEC-3160` (base `staging`), pinned to the prerelease `7.3.1-pdf-rework.0` of this branch (npm tag `pdf-rework`; its `dist` is byte for byte the build the checks below ran on):
+- **M2, ddocs.new (code built 2026-11-30).** On ddocs.new's branch `TEC-3160` (base `staging`), pinned to the prerelease `7.3.1-pdf-rework.1` of this branch (npm tag `pdf-rework`; the checks below ran on `.0`, and `.1` adds the Pageless paper rule of §5.3):
   - The folder view's `exportContent` call passes the doc's `fontFamily` and `customCSS` (from its decrypted styling), the font catalog and both image fetchers, and the hook gets `onExportError`.
   - The viewers that can print (document view, viewer edit, owner read-only, folder document viewer, version history) pass `onExportError`; before, only the main editor did, so a failed print from a viewer reached nobody.
   - The menu's print action no longer reports a rejected `printCurrentTab()` itself: the editor's `onExportError` already reports it with its stage, and the two made one failure two Sentry events.
   - Checked in the real app, signed out, in headless Chrome: a 53-page local doc printed with Cmd+P in Pageless (stage, progress pill shown) and in Pages (live, no pill) under light, dark and the four colour themes. The twelve PDFs are identical page for page, pixel for pixel, and have the 53 pages the editor's footer counts.
   - Not checked, because it needs an account: the folder-view export itself on a real doc with a chosen font, secure images and custom CSS, and a print from version history. Version history passes no document styling to `PreviewDdocEditor` (it shows the doc unstyled too), so it prints on A4 in the default font.
-  - Left to do: manual QA (TEC-3408), and resetting this package's version from the prerelease before the PR merges to `main`.
+  - Manual QA (TEC-3408) passed on the ddocs.new preview with `.0`, the folder-view export on a real doc included (2026-12-01).
+  - Left to do: resetting this package's version from the prerelease before the PR merges to `main`. The review changes of 2026-12-01 are in no prerelease.
 
 ## 8. Left to the builder
 
