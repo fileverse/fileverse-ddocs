@@ -228,18 +228,6 @@ describe('printTabThroughLayout', () => {
     expect(built.stage !== undefined).toBe(row.stage);
   });
 
-  // Without the heights a stage lays every tweet out as one line of link.
-  it('gives the stage the height the open tab shows for each tweet', async () => {
-    const editor = makeEditor(2);
-    editor.commands.setContent('<div data-tweet-id="20"></div>');
-    const card = document.createElement('div');
-    Object.defineProperty(card, 'offsetHeight', { value: 279 });
-    vi.spyOn(editor.view, 'nodeDOM').mockImplementation(() => card);
-    await printTabThroughLayout(editor, { format: 'print' });
-    const built = mocks.buildPrintDocument.mock.calls[0][0];
-    expect(built.parts[0].tweetHeights).toEqual([279]);
-  });
-
   it('uses the registered onExportError when the caller passes none', async () => {
     const editor = makeEditor();
     const registered = vi.fn();

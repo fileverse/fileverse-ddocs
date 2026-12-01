@@ -246,6 +246,10 @@ export async function buildPrintHtml(args: {
         getPrintBreaks(editor.view, new PageGrid(pageSetup.paper, orientation)))
       : null;
 
+  // Read with the placement: a card that loads during the awaits below
+  // would print taller than the breaks allow.
+  const tweetHeights = isPages ? tweetBoxHeights(editor) : [];
+
   const embedded = await searchForSecureImageNodeAndEmbedImageContent(
     liveDoc,
     args.ipfsImageFetchFn,
@@ -272,7 +276,7 @@ export async function buildPrintHtml(args: {
         ? [
             ...mermaidSourceBlocks(editor),
             ...failedMediaHeights(editor),
-            ...tweetBoxHeights(editor),
+            ...tweetHeights,
             ...orderedListMargins(editor),
             ...(placement
               ? [

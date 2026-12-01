@@ -481,6 +481,9 @@ describe('useDdocExport all-tabs PDF', () => {
         blocks: [],
         fallback: 'preview',
       });
+      // Only the open tab has tweet cards on screen to measure.
+      expect(parts[3].tweetHeights).toEqual([]);
+      expect(parts[1].tweetHeights).toBeUndefined();
       expect(stage.schemaVersion).toBe(schemaVersion);
     },
   );
@@ -496,6 +499,11 @@ describe('useDdocExport all-tabs PDF', () => {
       (p: { mermaidViews?: unknown }) => p.mermaidViews,
     );
     expect(views.every((value: unknown) => value === undefined)).toBe(true);
+    expect(
+      built().parts.every(
+        (p: { tweetHeights?: unknown }) => p.tweetHeights === undefined,
+      ),
+    ).toBe(true);
   });
 
   it.each([
