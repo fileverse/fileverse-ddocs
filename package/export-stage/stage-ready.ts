@@ -78,7 +78,7 @@ function sleep(ms: number, signal: AbortSignal): Promise<void> {
 
 // Node views render images late, so images are found when asked, not at call
 // time; load and error do not bubble but reach the host in the capture phase.
-// Node views whose height arrives late (secure images, mermaid, tweets) mark
+// Node views whose height arrives late (secure images, mermaid) mark
 // themselves pending, and a secure image that gave up marks itself failed.
 function watchImages(host: HTMLElement, signal: AbortSignal) {
   const settled = new WeakSet<EventTarget>();

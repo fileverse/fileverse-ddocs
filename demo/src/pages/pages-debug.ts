@@ -25,6 +25,7 @@ import {
 } from '../../../package/extensions/pagination/page-grid';
 import { buildPrintDocument } from '../../../package/export-stage/print-document';
 import { readMermaidViews } from '../../../package/export-stage/stage-mermaid-views';
+import { readTweetHeights } from '../../../package/export-stage/stage-tweet-heights';
 import { buildHeadlessStageExtensions } from '../../../package/export-stage/stage-extensions';
 import { mountContentPrintHost } from '../../../package/utils/handle-print';
 import { getZoomScale } from '../../../package/utils/zoom';
@@ -362,6 +363,7 @@ export const installPagesDebug = (deps: PagesDebugDeps) => {
               blocks: readMermaidViews(editor),
               fallback: 'preview',
             },
+            tweetHeights: readTweetHeights(editor),
           },
         ],
         stage: {

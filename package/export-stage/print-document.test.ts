@@ -56,7 +56,7 @@ describe('buildPrintDocument', () => {
     );
   });
 
-  it('mounts one stage for several stage parts and swaps in order, each with its Mermaid views', async () => {
+  it('mounts one stage for several stage parts and swaps in order, each with its Mermaid views and tweet heights', async () => {
     const { signal } = new AbortController();
     const out = await buildPrintDocument({
       parts: [
@@ -65,9 +65,15 @@ describe('buildPrintDocument', () => {
           kind: 'stage',
           content: docA,
           mermaidViews: { blocks: ['source'], fallback: 'preview' },
+          tweetHeights: [279],
         },
         { kind: 'html', html: '<h1>B</h1>' },
-        { kind: 'stage', content: docB, mermaidViews: { fallback: 'source' } },
+        {
+          kind: 'stage',
+          content: docB,
+          mermaidViews: { fallback: 'source' },
+          tweetHeights: [120],
+        },
       ],
       stage: stageSource,
       signal,
@@ -76,6 +82,7 @@ describe('buildPrintDocument', () => {
     expect(vi.mocked(mountExportStage).mock.calls[0][0]).toMatchObject({
       content: docA,
       mermaidViews: { blocks: ['source'], fallback: 'preview' },
+      tweetHeights: [279],
       timeouts: { images: 30000 },
       customCSS: 'p { color: red }',
       signal,
@@ -83,6 +90,7 @@ describe('buildPrintDocument', () => {
     expect(fakeStage.setContent).toHaveBeenCalledTimes(1);
     expect(fakeStage.setContent).toHaveBeenCalledWith(docB, {
       mermaidViews: { fallback: 'source' },
+      tweetHeights: [120],
     });
     expect(out.html).toBe(
       ['<h1>A</h1>', '<p>1</p>', '<h1>B</h1>', '<p>2</p>'].join(

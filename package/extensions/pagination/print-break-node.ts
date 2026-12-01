@@ -78,6 +78,26 @@ export const buildPrintSchema = (live: Schema): Schema => {
       toDOM: (node) => ['div', { class: 'tableWrapper' }, tableToDOM(node)],
     });
   }
+  // A tweet prints as its link; the PDF keeps it clickable.
+  const tweet = nodes.get('embeddedTweet');
+  const tweetToDOM = tweet?.toDOM;
+  if (tweet && tweetToDOM) {
+    nodes = nodes.update('embeddedTweet', {
+      ...tweet,
+      toDOM: (node) => {
+        const out = tweetToDOM(node);
+        if (!Array.isArray(out)) return out;
+        const parts = out as readonly unknown[];
+        const url = parts[parts.length - 1];
+        return typeof url === 'string' && url.startsWith('https://')
+          ? ([
+              ...parts.slice(0, -1),
+              ['a', { href: url, class: 'custom-text-link' }, url],
+            ] as unknown as DOMOutputSpec)
+          : out;
+      },
+    });
+  }
   return new Schema({
     nodes,
     marks: live.spec.marks,

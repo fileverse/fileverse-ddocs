@@ -407,6 +407,27 @@ describe('buildPrintHtml', () => {
     expect(gone.style.getPropertyValue('--ddoc-failed-media-h')).toBe('24px');
     expect(here.style.getPropertyValue('--ddoc-failed-media-h')).toBe('');
   });
+
+  // A tweet printed as one line of plain text while the pages were broken
+  // around its card, so the page holding it ended early.
+  it('prints a tweet as its link, in a box as tall as the editor shows it', async () => {
+    editor.commands.setContent('<div data-tweet-id="20"></div>');
+    const card = document.createElement('div');
+    Object.defineProperty(card, 'offsetHeight', { value: 279 });
+    vi.spyOn(editor.view, 'nodeDOM').mockImplementation(() => card);
+    const { html } = await buildPrintHtml({
+      editor,
+      pageSetup: pages,
+      isPagesActive: false,
+    });
+    const div = document.createElement('div');
+    div.innerHTML = html;
+    const tweet = div.querySelector<HTMLElement>('[data-tweet-id="20"]');
+    expect(tweet?.style.getPropertyValue('--ddoc-tweet-h')).toBe('279px');
+    const link = tweet?.querySelector('a');
+    expect(link?.getAttribute('href')).toBe('https://twitter.com/i/status/20');
+    expect(link?.textContent).toBe('https://twitter.com/i/status/20');
+  });
 });
 
 describe('resolvePrintPlacement', () => {

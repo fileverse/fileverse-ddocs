@@ -10,6 +10,7 @@ import { STAGE_HOST_ATTR } from '../../export-stage/stage-host-attr';
 import { searchForSecureImageNodeAndEmbedImageContent } from '../mardown-paste-handler';
 import { ExportStageError } from '../../export-stage/stage-ready';
 import { mermaidBlockViews } from '../../export-stage/stage-mermaid-views';
+import { tweetBoxes } from '../../export-stage/stage-tweet-heights';
 import { collectLeaves } from './collect-leaves';
 import { PageGrid } from './page-grid';
 import { place, type Placement } from './place';
@@ -204,6 +205,16 @@ const failedMediaHeights = (editor: Editor): BlockAttrs => {
   return out;
 };
 
+// A tweet prints as its link, in a box as tall as its layout shows it (the
+// card in an open editor): the page breaks were made for that height.
+const tweetBoxHeights = (editor: Editor): BlockAttrs =>
+  tweetBoxes(editor)
+    .filter((box) => box.height > 0)
+    .map(({ pos, height }) => ({
+      pos,
+      attrs: { style: `--ddoc-tweet-h: ${height}px` },
+    }));
+
 // The live layout's placement, so print breaks where the screen does. Null
 // (extension idle or failed) lets buildPrintHtml measure afresh.
 export function resolvePrintPlacement(
@@ -261,6 +272,7 @@ export async function buildPrintHtml(args: {
         ? [
             ...mermaidSourceBlocks(editor),
             ...failedMediaHeights(editor),
+            ...tweetBoxHeights(editor),
             ...orderedListMargins(editor),
             ...(placement
               ? [

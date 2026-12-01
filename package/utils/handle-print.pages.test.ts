@@ -82,6 +82,10 @@ describe('content print, pages', () => {
     expect(readMounted().style).toMatch(
       /\[data-type='resizable-media'\] > img \{[^}]*height:\s*var\(--ddoc-failed-media-h, auto\)/,
     );
+    // A tweet's box is as tall as its block says.
+    expect(readMounted().style).toMatch(
+      /div\[data-tweet-id\] \{[^}]*height:\s*var\(--ddoc-tweet-h, auto\)/,
+    );
   });
 
   // renderHTML gives a print video an inline full width; on screen it has

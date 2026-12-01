@@ -24,6 +24,7 @@ import {
   setStageMermaidViews,
   type StageMermaidViews,
 } from './stage-mermaid-views';
+import { setStageTweetHeights } from './stage-tweet-heights';
 import {
   ExportStageError,
   waitForStageReady,
@@ -46,6 +47,8 @@ export type ExportStageOptions = {
   timeouts?: Partial<StageTimeouts>;
   // How each Mermaid block shows; absent, every block shows its diagram.
   mermaidViews?: StageMermaidViews;
+  // The height the open editor shows for each tweet, in document order.
+  tweetHeights?: number[];
   // Aborting tears the stage down and rejects with the signal's reason.
   signal?: AbortSignal;
 };
@@ -56,7 +59,7 @@ export type ExportStage = StagePageSetup & {
   readonly placement: Placement; // the latest settled one
   setContent(
     content: JSONContent,
-    options?: { mermaidViews?: StageMermaidViews },
+    options?: { mermaidViews?: StageMermaidViews; tweetHeights?: number[] },
   ): Promise<Placement>; // swap, then settle
   destroy: () => void; // idempotent
 };
@@ -113,6 +116,7 @@ export async function mountExportStage({
   width,
   timeouts,
   mermaidViews,
+  tweetHeights,
   signal,
 }: ExportStageOptions): Promise<ExportStage> {
   let stageHost: StageHost | undefined;
@@ -181,6 +185,7 @@ export async function mountExportStage({
     }
 
     setStageMermaidViews(stageHost.host, mermaidViews);
+    setStageTweetHeights(stageHost.host, tweetHeights);
     // Node views are first built at construction; build them under the host.
     const stageEditor = new Editor({
       element: stageHost.host.appendChild(document.createElement('div')),
@@ -265,7 +270,7 @@ export async function mountExportStage({
 
     const setContent = async (
       next: JSONContent,
-      options?: { mermaidViews?: StageMermaidViews },
+      options?: { mermaidViews?: StageMermaidViews; tweetHeights?: number[] },
     ) => {
       signal?.throwIfAborted();
       if (destroyed) {
@@ -290,6 +295,7 @@ export async function mountExportStage({
       }
       // Before the swap, so no settle reads a block in its previous view.
       setStageMermaidViews(host, options?.mermaidViews);
+      setStageTweetHeights(host, options?.tweetHeights);
       const { tr, doc } = stageEditor.state;
       stageEditor.view.dispatch(
         tr

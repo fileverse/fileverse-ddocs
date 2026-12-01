@@ -24,7 +24,12 @@ export type StagePrintSource = {
 
 export type PrintPart =
   | { kind: 'live'; editor: Editor; inputs: PrintInputs }
-  | { kind: 'stage'; content: JSONContent; mermaidViews?: StageMermaidViews }
+  | {
+      kind: 'stage';
+      content: JSONContent;
+      mermaidViews?: StageMermaidViews;
+      tweetHeights?: number[];
+    }
   | { kind: 'html'; html: string }; // a tab title page
 
 // A secure image may take 60 s with a retry; a print allows 30 s for a tab's
@@ -74,6 +79,7 @@ export async function buildPrintDocument(args: {
         if (stage) {
           await stage.setContent(part.content, {
             mermaidViews: part.mermaidViews,
+            tweetHeights: part.tweetHeights,
           });
         } else {
           stage = await mountExportStage({
@@ -84,6 +90,7 @@ export async function buildPrintDocument(args: {
             customCSS: source!.customCSS,
             timeouts: PRINT_TIMEOUTS,
             mermaidViews: part.mermaidViews,
+            tweetHeights: part.tweetHeights,
             signal,
           });
         }

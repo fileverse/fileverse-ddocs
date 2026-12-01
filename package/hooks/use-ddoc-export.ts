@@ -24,6 +24,7 @@ import {
   readMermaidViews,
   type StageMermaidViews,
 } from '../export-stage/stage-mermaid-views';
+import { readTweetHeights } from '../export-stage/stage-tweet-heights';
 import { htmlToOdt } from 'odf-kit';
 import { preprocessHtml } from '../extensions/odt-export';
 import {
@@ -175,6 +176,11 @@ const useDdocExport = ({
                   contentDoc.getXmlFragment(tab.id),
                 ) as JSONContent,
                 mermaidViews: mermaidViewsFor(tab.id),
+                // Only the open tab has cards on screen to measure.
+                tweetHeights:
+                  !headlessPdf && tab.id === activeTabId
+                    ? readTweetHeights(editor)
+                    : undefined,
               },
         );
       }

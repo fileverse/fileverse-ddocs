@@ -21,7 +21,8 @@
  * Pageless prints as the Pages layout of the paper it stores; the stage
  * print's colours and the paper's do not follow the theme (dark, the four
  * colour themes) or the canvas background; custom CSS and a catalog doc font
- * print the same on every path.
+ * print the same on every path; a tweet prints as its link in the box the
+ * editor shows for it, and no print asks the tweet API for the card.
  */
 const path = require('path');
 const fs = require('fs');
@@ -157,8 +158,12 @@ async function openChrome(profile) {
   let msgId = 0;
   const pending = new Map();
   const errors = [];
+  const requests = []; // filled once a case sends Network.enable
   ws.on('message', (raw) => {
     const m = JSON.parse(raw);
+    if (m.method === 'Network.requestWillBeSent') {
+      requests.push(m.params.request.url);
+    }
     if (m.id && pending.has(m.id)) {
       pending.get(m.id)(m);
       pending.delete(m.id);
@@ -198,7 +203,7 @@ async function openChrome(profile) {
     chrome.kill();
     await sleep(800);
   };
-  return { send, ev, errors, close };
+  return { send, ev, errors, requests, close };
 }
 
 // Waits for this navigation's page: right after Page.navigate the previous
@@ -970,6 +975,87 @@ async function fontCase(chrome, base, ctx, c) {
   };
 }
 
+// A tweet prints as its link in the box the editor shows for it. The tweet
+// API is blocked, so the editor shows its failure box (taller than the link)
+// and a stage that asked for the card would show in the request log.
+const TWEET_ID = '20';
+const TWEET_API = 'react-tweet.vercel.app';
+async function tweetCase(chrome, base, ctx, c) {
+  const name = `${c.id}-${c.schema}-${c.paper}-tweet`;
+  const url = `https://twitter.com/i/status/${TWEET_ID}`;
+  const openWithTweet = async (mode) => {
+    await open(chrome, base, c, { mode, doc: `pages-tweet-${c.schema}` });
+    if (mode === 'pages') await waitSettled(chrome.ev);
+    return chrome.ev(`(async () => {
+      const editor = window.__ddoc.current.getEditor();
+      const { doc, schema } = editor.state;
+      const tweet = { type: 'embeddedTweet', attrs: { tweetId: '${TWEET_ID}' } };
+      editor.commands.insertContentAt(
+        doc.child(0).nodeSize,
+        schema.nodes.dBlock ? { type: 'dBlock', content: [tweet] } : tweet,
+      );
+      const box = () => document.querySelector('.ddoc-editor-root .node-embeddedTweet');
+      const deadline = Date.now() + 20000;
+      while (!/Failed to load tweet/.test(box()?.innerText ?? '')) {
+        if (Date.now() > deadline) throw new Error('the tweet never showed its failure box');
+        await new Promise((r) => setTimeout(r, 100));
+      }
+      return box().offsetHeight;
+    })()`);
+  };
+  await chrome.send('Network.enable');
+  await chrome.send('Network.setBlockedURLs', { urls: [`*${TWEET_API}*`] });
+  try {
+    // An open editor asks for its own card; no print may ask again.
+    const asked = [];
+    const print = async (mount, kind) => {
+      const before = chrome.requests.length;
+      const pages = await printWith(chrome, ctx, ...mount, `${name}-${kind}`);
+      asked.push(
+        ...chrome.requests.slice(before).filter((r) => r.includes(TWEET_API)),
+      );
+      return pages;
+    };
+    const shown = await openWithTweet('pages');
+    await waitSettled(chrome.ev);
+    const live = await print(LIVE, 'live');
+    const stage = await print(STAGE, 'stage');
+    const tab = await print(TAB, 'tab');
+    await chrome.ev(TAB[0]);
+    const printed = await chrome.ev(`(() => {
+      const el = document.querySelector('.ddoc-print-host [data-tweet-id]');
+      return {
+        height: el?.style.getPropertyValue('--ddoc-tweet-h'),
+        href: el?.querySelector('a')?.getAttribute('href'),
+      };
+    })()`);
+    await chrome.ev(TAB[1]);
+    await openWithTweet('pageless');
+    const pageless = await print(TAB, 'pageless');
+    const problems = [
+      ...samePages('tweet stage', live, stage),
+      ...samePages('tweet tab print', live, tab),
+      ...samePages('tweet pageless', live, pageless),
+    ];
+    if (shown < 40) problems.push(`tweet: the editor's box is ${shown}px`);
+    if (printed.height !== `${shown}px`) {
+      problems.push(
+        `tweet: prints ${printed.height} high, the editor shows ${shown}px`,
+      );
+    }
+    if (printed.href !== url) problems.push(`tweet: links to ${printed.href}`);
+    if (asked.length) {
+      problems.push(`tweet: ${asked.length} card requests during the prints`);
+    }
+    return {
+      pages: `${live.length}/${stage.length}/${tab.length}/${pageless.length}`,
+      problems,
+    };
+  } finally {
+    await chrome.send('Network.setBlockedURLs', { urls: [] });
+  }
+}
+
 async function runStageGate(chrome, ctx, base, fixtures, schema, rows) {
   const report = (label, problems, pages) => {
     const result = problems.length ? 'FAIL' : 'PASS';
@@ -1036,6 +1122,11 @@ async function runStageGate(chrome, ctx, base, fixtures, schema, rows) {
     fontCase(chrome, base, ctx, { id: '01', schema, paper: 'a4' }),
   );
   if (font) report(fontLabel, font.problems, font.pages);
+  const tweetLabel = `01 ${schema} a4 tweet live/stage/tab/pageless`;
+  const tweet = await guard(tweetLabel, () =>
+    tweetCase(chrome, base, ctx, { id: '01', schema, paper: 'a4' }),
+  );
+  if (tweet) report(tweetLabel, tweet.problems, tweet.pages);
 }
 
 async function main() {

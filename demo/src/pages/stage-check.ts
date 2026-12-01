@@ -5,6 +5,7 @@ import {
   type ExportStage,
 } from '../../../package/export-stage/export-stage';
 import { readMermaidViews } from '../../../package/export-stage/stage-mermaid-views';
+import { readTweetHeights } from '../../../package/export-stage/stage-tweet-heights';
 import {
   recordVisibleChanges,
   type VisibleChangeReport,
@@ -210,6 +211,7 @@ export async function runStageCheck(
         schemaVersion,
         documentStyling: styling,
         mermaidViews: { blocks: readMermaidViews(editor), fallback: 'preview' },
+        tweetHeights: readTweetHeights(editor),
       });
       const mountMs = Math.round(performance.now() - started);
 

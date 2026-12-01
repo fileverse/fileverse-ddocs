@@ -1110,6 +1110,9 @@ const buildPagesPrintStyles = (
     overflow: hidden;
     max-height: ${textHeight}px;
   }
+  .${PRINT_HOST_CLASS} div[data-tweet-id] {
+    height: var(--ddoc-tweet-h, auto);
+  }
 `;
 };
 
