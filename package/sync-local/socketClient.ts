@@ -840,6 +840,16 @@ export class SocketClient {
         },
       );
 
+      // Share intents (owner ops): the server pushes every change of a
+      // document's intents to its session rooms; forwarded as-is.
+      this._socket.on(
+        '/document/intent_update' as any,
+        (data: { roomId: string; intent: unknown }) => {
+          if (data?.roomId !== this.roomId) return;
+          config.onShareIntentUpdate?.(data);
+        },
+      );
+
       this._socket.on(
         '/document/wire_format' as any,
         (data: { roomId: string; wireFormat: WireFormat }) => {

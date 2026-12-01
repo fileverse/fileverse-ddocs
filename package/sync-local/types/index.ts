@@ -171,6 +171,9 @@ export interface CollabCallbacks {
   onWireTelemetry?: (event: WireTelemetryEvent) => void;
   /** Live rename from the room owner; title is roomKey-encrypted. */
   onTitleUpdate?: (encryptedTitle: string | null) => void;
+  /** Host signal (owner): a share intent of this document changed on the collab server
+   *  (created, state moved, settled). The record is opaque to the package. */
+  onShareIntentUpdate?: (data: { roomId: string; intent: unknown }) => void;
   /** Decrypt-miss self-heal: resolves the CURRENT-epoch roomKey (same resolution the host
    *  uses for `onRotationPrepare`, minus the relay payload — re-read the blob's
    *  `wrappedRoomKey` / appLock). Returns the new base64 roomKey, or `null` if this actor
@@ -292,6 +295,7 @@ export interface ISocketInitConfig {
   }) => void;
   onPresenceChange?: (collaborators: IDocCollabUsers[]) => void;
   onTitleUpdate?: (encryptedTitle: string | null) => void;
+  onShareIntentUpdate?: (data: { roomId: string; intent: unknown }) => void;
   onWireFormat?: (data: { roomId: string; wireFormat: WireFormat }) => void;
   onSessionTerminated: (data: { roomId: string }) => void;
   onReconnectFailed: () => void;
