@@ -351,14 +351,14 @@ All milestones are built on the one branch `TEC-3160` (decision, 2026-11-29); no
 
 - **M0, the stage.** Build §5.2 and the stage check. No user-visible change. Ends at the M0 gate; a failure that cannot be fixed stops the project for a decision.
 - **M1, print through the stage (built).** §5.3 to §5.6. Closes TEC-3160's acceptance, TEC-3076, TEC-2988, TEC-3385 and the blank-lines half of TEC-3253.
-- **M2, ddocs.new (code built 2026-11-30).** On ddocs.new's branch `TEC-3160` (base `staging`), pinned to the prerelease `7.3.1-pdf-rework.1` of this branch (npm tag `pdf-rework`; the checks below ran on `.0`, and `.1` adds the Pageless paper rule of §5.3):
+- **M2, ddocs.new (code built 2026-11-30).** On ddocs.new's branch `TEC-3160` (base `staging`), pinned to the prerelease `7.3.1-pdf-rework.2` of this branch (npm tag `pdf-rework`; the checks below ran on `.0`, `.1` adds the Pageless paper rule of §5.3, and `.2` the review changes of 2026-12-01):
   - The folder view's `exportContent` call passes the doc's `fontFamily` and `customCSS` (from its decrypted styling), the font catalog and both image fetchers, and the hook gets `onExportError`.
   - The viewers that can print (document view, viewer edit, owner read-only, folder document viewer, version history) pass `onExportError`; before, only the main editor did, so a failed print from a viewer reached nobody.
   - The menu's print action no longer reports a rejected `printCurrentTab()` itself: the editor's `onExportError` already reports it with its stage, and the two made one failure two Sentry events.
   - Checked in the real app, signed out, in headless Chrome: a 53-page local doc printed with Cmd+P in Pageless (stage, progress pill shown) and in Pages (live, no pill) under light, dark and the four colour themes. The twelve PDFs are identical page for page, pixel for pixel, and have the 53 pages the editor's footer counts.
   - Not checked, because it needs an account: the folder-view export itself on a real doc with a chosen font, secure images and custom CSS, and a print from version history. Version history passes no document styling to `PreviewDdocEditor` (it shows the doc unstyled too), so it prints on A4 in the default font.
   - Manual QA (TEC-3408) passed on the ddocs.new preview with `.0`, the folder-view export on a real doc included (2026-12-01).
-  - Left to do: resetting this package's version from the prerelease before the PR merges to `main`. The review changes of 2026-12-01 are in no prerelease.
+  - Left to do: resetting this package's version from the prerelease before the PR merges to `main`. The review changes of 2026-12-01 are in `.2` and have not been through manual QA in ddocs.new.
 
 ## 8. Left to the builder
 
