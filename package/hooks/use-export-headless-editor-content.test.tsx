@@ -248,6 +248,7 @@ describe('useExportHeadlessEditorContent PDF', () => {
       });
       expect(createObjectURL).toHaveBeenCalledOnce();
       expect(mocks.runPrintJob).not.toHaveBeenCalled();
+      expect(buildHeadlessStageExtensions).not.toHaveBeenCalled();
     } finally {
       vi.unstubAllGlobals();
       click.mockRestore();

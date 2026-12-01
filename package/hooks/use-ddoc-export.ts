@@ -35,12 +35,11 @@ interface UseDdocExportArgs {
   editor: Editor | null;
   tabs: Tab[];
   ydoc: Y.Doc | null;
-  // When given, all-tabs PDF parts read their fragments from it.
-  contentDoc?: Y.Doc;
+  // The headless hook's stored doc and stage, built when a PDF asks for them.
+  headlessPdf?: () => { contentDoc: Y.Doc; stageSource: StagePrintSource };
   exportOptions: (IEditorToolElement | null)[];
   copyAo3Html?: CopyAo3Html;
   onExportError?: ExportErrorHandler;
-  stageSource?: StagePrintSource;
   signal?: AbortSignal;
 }
 
@@ -48,11 +47,10 @@ const useDdocExport = ({
   editor,
   tabs,
   ydoc,
-  contentDoc,
+  headlessPdf,
   exportOptions,
   copyAo3Html,
   onExportError,
-  stageSource,
   signal: jobSignal,
 }: UseDdocExportArgs) => {
   const normalizeTabTitle = useCallback(
@@ -152,7 +150,7 @@ const useDdocExport = ({
     // In the editor, the open tab's Mermaid blocks print as shown and the
     // others as the editor opens them; the headless hook previews them all.
     const mermaidViewsFor = (tabId: string): StageMermaidViews | undefined => {
-      if (stageSource) return undefined;
+      if (headlessPdf) return undefined;
       if (tabId === activeTabId) {
         return { blocks: readMermaidViews(editor), fallback: 'preview' };
       }
@@ -160,7 +158,7 @@ const useDdocExport = ({
       return { fallback: isPreviewMode ? 'preview' : 'source' };
     };
 
-    const buildParts = (): PrintPart[] => {
+    const buildParts = (contentDoc: Y.Doc): PrintPart[] => {
       const parts: PrintPart[] = [];
       for (const tab of tabs) {
         const level = getTabHeadingLevel(tab);
@@ -174,7 +172,7 @@ const useDdocExport = ({
             : {
                 kind: 'stage',
                 content: yXmlFragmentToProsemirrorJSON(
-                  (contentDoc ?? ydoc).getXmlFragment(tab.id),
+                  contentDoc.getXmlFragment(tab.id),
                 ) as JSONContent,
                 mermaidViews: mermaidViewsFor(tab.id),
               },
@@ -188,9 +186,10 @@ const useDdocExport = ({
     await runPrintJob({
       build: async (signal) => {
         signal.throwIfAborted();
-        const parts = buildParts();
+        const headless = headlessPdf?.();
+        const parts = buildParts(headless?.contentDoc ?? ydoc);
         const stage = parts.some((part) => part.kind === 'stage')
-          ? (stageSource ?? stageSourceFor(editor, inputs))
+          ? (headless?.stageSource ?? stageSourceFor(editor, inputs))
           : undefined;
         return buildPrintDocument({
           parts,
@@ -207,13 +206,12 @@ const useDdocExport = ({
       signal: jobSignal ?? job?.signal,
     }).finally(() => job?.release());
   }, [
-    contentDoc,
     editor,
     escapeHtml,
+    headlessPdf,
     jobSignal,
     normalizeTabTitle,
     onExportError,
-    stageSource,
     tabs,
     ydoc,
   ]);

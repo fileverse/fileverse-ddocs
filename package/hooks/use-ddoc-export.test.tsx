@@ -487,7 +487,9 @@ describe('useDdocExport all-tabs PDF', () => {
 
   it('uses the given stage source as-is, with no Mermaid views', async () => {
     const stageSource = { extensions: [], schemaVersion: 2 as const };
-    await exportAll({ stageSource });
+    await exportAll({
+      headlessPdf: () => ({ contentDoc: ydoc, stageSource }),
+    });
     expect(built().stage).toBe(stageSource);
     expect(mocks.buildHeadlessStageExtensions).not.toHaveBeenCalled();
     const views = built().parts.map(
