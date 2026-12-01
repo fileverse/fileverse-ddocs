@@ -19,6 +19,10 @@ export const getThemeStyle = (
     return value;
   }
 
+  if (theme === 'theme-ultra-dark') {
+    return value[theme] || value.dark || value.light;
+  }
+
   return value[theme] || value.light || value.dark;
 };
 

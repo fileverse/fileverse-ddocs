@@ -111,7 +111,8 @@ export type ThemeKey =
   | 'theme-sepia'
   | 'theme-pink'
   | 'theme-green'
-  | 'theme-palm';
+  | 'theme-palm'
+  | 'theme-ultra-dark';
 
 export interface ThemeVariantValue {
   light: string;
