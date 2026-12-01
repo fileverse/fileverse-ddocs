@@ -192,6 +192,11 @@ describe('useExportHeadlessEditorContent PDF', () => {
     expect(text).not.toContain('First');
   });
 
+  it('prints a doc stored as JSON, with no Yjs state', async () => {
+    await exportPdf({ content: paragraph('Legacy') as unknown as string });
+    expect(JSON.stringify(lastBuild().parts[0].content)).toContain('Legacy');
+  });
+
   it('passes failures to onExportError with a context', async () => {
     const onExportError = vi.fn();
     const error = new Error('fonts failed');

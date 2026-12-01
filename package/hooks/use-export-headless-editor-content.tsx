@@ -90,13 +90,15 @@ const HEADLESS_EXPORT_FORMATS: HeadlessEditorExportFormat[] = [
   'odt',
 ];
 
-// The same decoding as the headless setContent; JSON content has no stored
-// doc, so its copy is taken from the session doc it was written into.
-const decodeContent = (content: string | string[], sessionDoc: Y.Doc) => {
+// The same decoding as the headless setContent; JSON content (an object at
+// run time) has no stored doc, so its copy is taken from the session doc.
+const decodeContent = (content: unknown, sessionDoc: Y.Doc) => {
   if (Array.isArray(content)) {
     return toUint8Array(mergeTabAwareYjsUpdates(content));
   }
-  if (!isJSONString(content)) return toUint8Array(content);
+  if (typeof content === 'string' && !isJSONString(content)) {
+    return toUint8Array(content);
+  }
   return Y.encodeStateAsUpdate(sessionDoc);
 };
 
