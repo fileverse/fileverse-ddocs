@@ -108,11 +108,8 @@ import {
   PageGrid,
 } from './extensions/pagination/page-grid';
 import { PageSheets } from './components/page-sheets';
-import {
-  buildPrintHtml,
-  resolvePrintPlacement,
-} from './extensions/pagination/print';
-import { handleContentPrint } from './utils/handle-print';
+import { type PrintInputs } from './extensions/pagination/print';
+import { printTabThroughLayout } from './export-stage/print-tab';
 import {
   EditorWidthContext,
   useEditorMediaQuery,
@@ -302,9 +299,7 @@ const DdocEditor = forwardRef(
     >(null);
     // Latest print inputs for the imperative handle, which is memoised on
     // [editor, awareness] and created before isPagesMode is computed.
-    const printInputsRef = useRef<
-      Omit<Parameters<typeof buildPrintHtml>[0], 'editor'>
-    >({ isPagesActive: false });
+    const printInputsRef = useRef<PrintInputs>({ isPagesActive: false });
 
     /**
      * Document styling system with dark mode support
@@ -433,6 +428,7 @@ const DdocEditor = forwardRef(
       orderTab,
       reparentTab,
       deleteTab,
+      buildStageExtensions,
       commentAnchorsRef,
       draftAnchorsRef,
       storeApiRef,
@@ -663,15 +659,10 @@ const DdocEditor = forwardRef(
         },
         printCurrentTab: async () => {
           if (!editor) return;
-          const { html, options } = await buildPrintHtml({
-            editor,
-            ...printInputsRef.current,
-            placement: resolvePrintPlacement(
-              editor,
-              printInputsRef.current.isPagesActive,
-            ),
+          await printTabThroughLayout(editor, {
+            format: 'print',
+            rethrow: true,
           });
-          await handleContentPrint(html, options);
         },
         terminateSession,
         updateSessionTitle: (args: {
@@ -864,6 +855,15 @@ const DdocEditor = forwardRef(
       isPagesActive: isPagesMode,
       ipfsImageFetchFn,
       fetchV1ImageFn,
+      fontFamily: documentStyling?.fontFamily,
+      stageExtensions: buildStageExtensions,
+      onExportError,
+      // Read at print time: the editable flag is set outside render.
+      get isPreviewMode() {
+        return (
+          !editor?.isEditable || (isPreviewMode && viewerMode === 'suggest')
+        );
+      },
     };
     const baseWidth =
       isPagesMode && pageSetup

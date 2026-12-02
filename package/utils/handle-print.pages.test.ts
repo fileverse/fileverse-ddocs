@@ -78,10 +78,19 @@ describe('content print, pages', () => {
   it('Pages print CSS caps media at the text height', () => {
     mountContentPrintHost(HTML, { pageSetup: { mode: 'pages', paper: 'a4' } });
     expect(readMounted().style).toMatch(/max-height:\s*931px/);
+    // A failed image prints at the height its block carries.
+    expect(readMounted().style).toMatch(
+      /\[data-type='resizable-media'\] > img \{[^}]*height:\s*var\(--ddoc-failed-media-h, auto\)/,
+    );
+    // A tweet's box is as tall as its block says.
+    expect(readMounted().style).toMatch(
+      /div\[data-tweet-id\] \{[^}]*height:\s*var\(--ddoc-tweet-h, auto\)/,
+    );
   });
 
   // renderHTML gives a print video an inline full width; on screen it has
   // its stored width (docs/PAGES_MODE.md §13.5).
+
   it('prints a video at its stored width', () => {
     const VIDEO =
       '<div data-type="resizable-media" media-type="video"><video controls="true" style="width: 100%" width="400" media-type="video"></video></div>';
@@ -237,5 +246,31 @@ describe('content print, pages', () => {
     });
     cleanup();
     expect(readMounted()).toEqual({ style: '', host: '' });
+  });
+});
+
+describe('content print, pages, base CSS', () => {
+  const BASE = '.ProseMirror { white-space: break-spaces; }';
+  const options = {
+    pageSetup: { mode: 'pages', paper: 'a4' },
+    baseCSS: BASE,
+  } as const;
+  const baseStyle = () =>
+    document.querySelector('style[data-ddoc-print="base"]');
+
+  beforeEach(() => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+  });
+
+  it('adds the base style before the print style when no editor keeps it', () => {
+    const { cleanup } = mountContentPrintHost(HTML, options);
+    const styles = [
+      ...document.head.querySelectorAll('style[data-ddoc-print]'),
+    ];
+    expect(baseStyle()?.textContent).toBe(BASE);
+    expect(styles.indexOf(baseStyle()!)).toBe(0);
+    expect(styles.length).toBeGreaterThan(1);
+    cleanup();
+    expect(baseStyle()).toBeNull();
   });
 });

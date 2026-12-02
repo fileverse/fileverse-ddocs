@@ -7,7 +7,6 @@ import {
   useSyncExternalStore,
 } from 'react';
 import DdocEditor from '../../package/ddoc-editor';
-import type { FontDescriptor } from '../../package/types';
 import { Editor, JSONContent } from '@tiptap/react';
 import { SecondLevelNav } from './components/second-level-nav/second-level-nav';
 import { demoMenuTree } from './components/second-level-nav/menu-tree';
@@ -15,19 +14,8 @@ import { deriveCapabilities } from './components/second-level-nav/capabilities';
 import { createDemoAppActions } from './components/second-level-nav/demo-app-actions';
 import { WordCountModal } from './components/WordCountModal';
 import { DemoFooter } from './components/DemoFooter';
-
-const demoFonts: FontDescriptor[] = [
-  {
-    name: 'Poppins',
-    family: 'Poppins, sans-serif',
-    url: 'https://fonts.gstatic.com/s/poppins/v22/pxiEyp8kv8JHgFVrJJfecnFHGPc.woff2',
-  },
-  {
-    name: 'Inter',
-    family: 'Inter, sans-serif',
-    url: 'https://fonts.gstatic.com/s/inter/v20/UcCo3FwrK3iLTcviYwYZ8UA3.woff2',
-  },
-];
+import { demoFonts } from './demo-fonts';
+import { fixtureStyling } from './pages/fixture-url';
 import {
   Button,
   Tag,
@@ -270,18 +258,18 @@ function App() {
   // Document styling state - starts undefined to allow dark mode to work.
   // ?pagesFixture=<id>&paper=a4|letter&orientation=landscape opens a Pages M0
   // fixture (docs/PAGES_MODE.md §6); &mode=pageless opens it in Pageless.
+  // &canvasBackground=, &customCSS= and &fontFamily= set those styling
+  // fields too.
   const [documentStyling, setDocumentStyling] = useState<
     DocumentStyling | undefined
   >(() => {
     const params = new URLSearchParams(window.location.search);
     if (!params.get('pagesFixture')) return undefined;
     return {
-      pageSetup: {
-        mode: params.get('mode') === 'pageless' ? 'pageless' : 'pages',
-        paper: params.get('paper') === 'letter' ? 'letter' : 'a4',
-      },
-      orientation:
-        params.get('orientation') === 'landscape' ? 'landscape' : 'portrait',
+      ...fixtureStyling(params),
+      canvasBackground: params.get('canvasBackground') ?? undefined,
+      customCSS: params.get('customCSS') ?? undefined,
+      fontFamily: params.get('fontFamily') ?? undefined,
     };
   });
   const [showStylingControls, setShowStylingControls] = useState(false);

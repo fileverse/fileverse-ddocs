@@ -7,12 +7,22 @@
  *   node scripts/pages-print-check.cjs "$(mktemp -d)" [--base http://localhost:5174/] [--only 01,04]
  *   node scripts/pages-print-check.cjs "$(mktemp -d)" --invariants   # I1, I2, Enter at the end
  *   node scripts/pages-print-check.cjs --pdf-dir <folder>   # PDFs printed by hand, debug markers on
+ *   node scripts/pages-print-check.cjs [dir] --stage   # print through the export stage (M1 gate)
  *
  * Each case loads a fixture in a real (headless) Chrome, waits for the passes
  * to settle (and checks none runs in the next 2 s), checks every leaf sits on a
  * sheet (I4), checks screen vs print-root block heights, prints to PDF with
  * §Pn§ markers on every page start of the plugin's placement, and reads them
  * back: page n must carry exactly §Pn§, and the PDF has the store's page count.
+ *
+ * --stage (docs/PDF_EXPORT.md §6.2, M1): per fixture, schema and paper, the
+ * live print, the stage print and the tab print have the same pages, every
+ * line of every page compared, in each Mermaid state the screen can show;
+ * Pageless prints as the Pages layout of the paper it stores; the stage
+ * print's colours and the paper's do not follow the theme (dark, the four
+ * colour themes) or the canvas background; custom CSS and a catalog doc font
+ * print the same on every path; a tweet prints as its link in the box the
+ * editor shows for it, and no print asks the tweet API for the card.
  */
 const path = require('path');
 const fs = require('fs');
@@ -41,19 +51,56 @@ async function loadPdfText() {
     console.error('pdfjs-dist missing: npm i --no-save pdfjs-dist@4.10.38');
     process.exit(2);
   }
-  return async (bytes) => {
+  // `byPosition`: items top to bottom, then left to right, not in stream
+  // order (Chrome emits a run with a debug marker after its neighbours);
+  // `pages.lines` then holds each page's text grouped by baseline.
+  return async (bytes, { byPosition = false } = {}) => {
     const doc = await pdfjs.getDocument({
       data: new Uint8Array(bytes),
       disableFontFace: true,
       verbosity: 0,
     }).promise;
     const pages = [];
+    pages.lines = [];
     for (let n = 1; n <= doc.numPages; n += 1) {
       const content = await (await doc.getPage(n)).getTextContent();
-      pages.push(content.items.map((item) => item.str).join(''));
+      const items = content.items.filter((item) => item.str);
+      if (byPosition) {
+        const y = (item) => Math.round(item.transform[5]);
+        items.sort((a, b) => y(b) - y(a) || a.transform[4] - b.transform[4]);
+        pages.lines.push(groupLines(items));
+      }
+      pages.push(items.map((item) => item.str).join(''));
     }
     return pages;
   };
+}
+
+const stripText = (text) =>
+  text.replace(/§\s*P\s*\d+\s*§/g, '').replace(/\s+/g, '');
+
+// Items sorted top to bottom; a line ends where the baseline moves by > 2pt.
+function groupLines(items) {
+  const lines = [];
+  let line = null;
+  for (const item of items) {
+    const y = item.transform[5];
+    if (!line || Math.abs(line.y - y) > 2) {
+      line = { y, items: [] };
+      lines.push(line);
+    }
+    line.items.push(item);
+  }
+  return lines
+    .map((l) =>
+      stripText(
+        l.items
+          .sort((a, b) => a.transform[4] - b.transform[4])
+          .map((item) => item.str)
+          .join(''),
+      ),
+    )
+    .filter(Boolean);
 }
 
 const firstText = (text) =>
@@ -111,8 +158,12 @@ async function openChrome(profile) {
   let msgId = 0;
   const pending = new Map();
   const errors = [];
+  const requests = []; // filled once a case sends Network.enable
   ws.on('message', (raw) => {
     const m = JSON.parse(raw);
+    if (m.method === 'Network.requestWillBeSent') {
+      requests.push(m.params.request.url);
+    }
     if (m.id && pending.has(m.id)) {
       pending.get(m.id)(m);
       pending.delete(m.id);
@@ -152,7 +203,7 @@ async function openChrome(profile) {
     chrome.kill();
     await sleep(800);
   };
-  return { send, ev, errors, close };
+  return { send, ev, errors, requests, close };
 }
 
 // Waits for this navigation's page: right after Page.navigate the previous
@@ -188,6 +239,88 @@ const waitSettled = (ev) =>
     tick();
   })`);
 
+const THEMES = { light: 'Light mode', dark: 'Dark mode' };
+
+async function setTheme(ev, theme) {
+  const clicked = await ev(`(() => {
+    const button = document.querySelector('button[aria-label=${JSON.stringify(THEMES[theme])}]');
+    if (!button) return false;
+    button.click();
+    return true;
+  })()`);
+  if (!clicked) throw new Error(`theme button "${THEMES[theme]}" missing`);
+  const matched = await ev(`new Promise((resolve) => {
+    const deadline = Date.now() + 5000;
+    const tick = () => {
+      const classes = document.documentElement.classList;
+      if (classes.contains(${JSON.stringify(theme)})) return resolve(true);
+      if (Date.now() > deadline) return resolve(false);
+      setTimeout(tick, 50);
+    };
+    tick();
+  })`);
+  if (!matched) {
+    const className = await ev('document.documentElement.className');
+    throw new Error(`theme ${theme} not applied (html class "${className}")`);
+  }
+}
+
+// The demo's live editor shows Mermaid source until toggled: switch every
+// live block through its own toggle and wait for its SVG. Any block left
+// unswitched throws.
+const PREVIEW_MERMAID_JS = `new Promise((resolve) => {
+  const outside = (el) =>
+    !el.closest('[data-ddoc-export-stage], .ddoc-print-host');
+  const editor = window.__ddoc.current.getEditor();
+  let expected = 0;
+  editor.state.doc.descendants((node) => {
+    if (node.type.name === 'codeBlock' && node.attrs.language === 'mermaid') {
+      expected += 1;
+    }
+  });
+  const blocks = () =>
+    [...editor.view.dom.querySelectorAll('pre[data-mermaid-view]')].filter(outside);
+  const found = blocks();
+  if (found.length !== expected) {
+    return resolve({ error: found.length + ' Mermaid views in the page, ' + expected + ' in the doc' });
+  }
+  for (const pre of found) {
+    if (pre.getAttribute('data-mermaid-view') === 'preview') continue;
+    const toggle = pre.querySelector('button[role="switch"][data-testid="toggle"]');
+    if (!toggle) return resolve({ error: 'a Mermaid block has no toggle' });
+    toggle.click();
+  }
+  const deadline = Date.now() + 15000;
+  const tick = () => {
+    const now = blocks();
+    const failed = now.find((pre) => pre.querySelector('.color-text-danger'));
+    if (failed) {
+      return resolve({ error: 'a Mermaid block failed to render: ' + failed.querySelector('.color-text-danger').textContent.slice(0, 120) });
+    }
+    const done = now.every(
+      (pre) =>
+        pre.getAttribute('data-mermaid-view') === 'preview' &&
+        pre.querySelector('svg[id^="mermaid-"]') &&
+        !pre.closest('[data-ddoc-pending]'),
+    );
+    if (done) return resolve({ switched: now.length });
+    if (Date.now() > deadline) {
+      const left = now.filter((pre) => pre.getAttribute('data-mermaid-view') !== 'preview').length;
+      return resolve({ error: left + ' of ' + now.length + ' Mermaid blocks not in preview after 15 s' });
+    }
+    setTimeout(tick, 100);
+  };
+  tick();
+})`;
+
+async function previewLiveMermaid(ev) {
+  const out = await ev(PREVIEW_MERMAID_JS);
+  if (!out || out.error) {
+    throw new Error(`live Mermaid preview: ${out ? out.error : 'no result'}`);
+  }
+  return out.switched;
+}
+
 let navigations = 0;
 async function open(chrome, base, c, extra = {}) {
   // One doc per schema: the schema is stamped when a doc is created.
@@ -200,6 +333,7 @@ async function open(chrome, base, c, extra = {}) {
   if (c.landscape) query.set('orientation', 'landscape');
   if (c.schema === 'v1') query.set('v1', '1');
   if (extra.mode) query.set('mode', extra.mode);
+  Object.entries(extra.params ?? {}).forEach(([k, v]) => query.set(k, v));
   // A fresh URL every time, so waitReady never sees the previous page.
   query.set('n', String((navigations += 1)));
   await chrome.send('Page.navigate', { url: `${base}?${query}` });
@@ -609,6 +743,392 @@ async function invariants(chrome, base, schema) {
   return results;
 }
 
+// Mounts a print host with `mountJs`, prints it, unmounts, reads the text back.
+async function printWith(chrome, ctx, mountJs, unmountJs, name) {
+  await chrome.ev(mountJs);
+  const pdf = await chrome.send('Page.printToPDF', {
+    preferCSSPageSize: true,
+    printBackground: true,
+  });
+  await chrome.ev(unmountJs);
+  if (!pdf.result) throw new Error(`printToPDF: ${JSON.stringify(pdf.error)}`);
+  const bytes = Buffer.from(pdf.result.data, 'base64');
+  fs.writeFileSync(path.join(ctx.pdfDir, `${name}.pdf`), bytes);
+  const pages = await ctx.pdfText(bytes, { byPosition: true });
+  // Stream order for the marker check.
+  pages.stream = await ctx.pdfText(bytes);
+  pages.file = name;
+  return pages;
+}
+
+const LIVE = [
+  'window.__ddocPages.mountPrint(true)',
+  'window.__ddocPages.unmountPrint()',
+];
+const STAGE = [
+  'window.__ddocPages.mountStagePrint(true)',
+  'window.__ddocPages.unmountPrint()',
+];
+const TAB = [
+  'window.__ddocPages.mountTabPrint(true)',
+  'window.__ddocPages.unmountPrint()',
+];
+
+// Same page count and the same lines on every page as `ref`. Whitespace is
+// left out: pdf.js emits spaces as items or not, by run.
+// Around the first character where the two lines part.
+function describeLineDiff(page, line, got, want) {
+  let i = 0;
+  while (i < got.length && got[i] === want[i]) i += 1;
+  const at = (text) => text.slice(Math.max(0, i - 20), i + 20);
+  return `page ${page + 1} line ${line + 1} "…${at(got)}…", expected "…${at(want)}…"`;
+}
+
+function samePages(what, ref, pages) {
+  if (ref.length !== pages.length) {
+    return [`${what}: ${pages.length} pages, expected ${ref.length}`];
+  }
+  let differing = 0;
+  let first = null;
+  ref.lines.forEach((refLines, p) => {
+    const lines = pages.lines[p];
+    const count = Math.max(refLines.length, lines.length);
+    for (let l = 0; l < count; l += 1) {
+      if (refLines[l] !== lines[l]) {
+        differing += 1;
+        first ??= describeLineDiff(p, l, lines[l] ?? '-', refLines[l] ?? '-');
+        break;
+      }
+    }
+  });
+  return first
+    ? [
+        `${what}: ${differing}/${ref.length} pages differ (${pages.file} vs ${ref.file}); first: ${first}`,
+      ]
+    : [];
+}
+
+// The custom CSS case: paragraph text enlarged, through the demo's styling.
+const CUSTOM_CSS = 'p { font-size: 20px; line-height: 1.9; }';
+
+const MERMAID_COUNT_JS = `(() => {
+  let count = 0;
+  window.__ddoc.current.getEditor().state.doc.descendants((node) => {
+    if (node.type.name === 'codeBlock' && node.attrs.language === 'mermaid') {
+      count += 1;
+    }
+  });
+  return count;
+})()`;
+
+// The live, stage and tab prints of the page as it stands, against the live one.
+async function editorPrints(chrome, ctx, name) {
+  const problems = [];
+  await waitSettled(chrome.ev);
+  const breaks = await chrome.ev('window.__ddocPages.breaks()');
+  const live = await printWith(chrome, ctx, ...LIVE, `${name}-live`);
+  const continued = breaks.pageStarts
+    .map((start, i) => (start.kind === 'continued' ? i + 1 : 0))
+    .filter(Boolean);
+  const markers = ctx.checkMarkers(live.stream, breaks.pageCount, continued);
+  problems.push(...markers.problems.slice(0, 2).map((p) => `live ${p}`));
+  const stage = await printWith(chrome, ctx, ...STAGE, `${name}-stage`);
+  problems.push(...samePages('stage', live, stage));
+  const tab = await printWith(chrome, ctx, ...TAB, `${name}-tab`);
+  problems.push(...samePages('tab print', live, tab));
+  return { live, stage, problems };
+}
+
+// Prints follow the screen's Mermaid state: a doc with Mermaid is compared as
+// loaded (source) and with every block switched to its diagram.
+async function stageCase(chrome, base, ctx, c) {
+  const name = `${c.id}-${c.schema}-${c.paper}`;
+  await open(chrome, base, c);
+  const loaded = await editorPrints(chrome, ctx, name);
+  let diagrams = null;
+  if (await chrome.ev(MERMAID_COUNT_JS)) {
+    await previewLiveMermaid(chrome.ev);
+    await sleep(300);
+    diagrams = await editorPrints(chrome, ctx, `${name}-diagrams`);
+  }
+  return { loaded, diagrams };
+}
+
+// Pageless prints as the Pages PDF of the paper it stores, in each Mermaid
+// state that paper's case printed.
+async function pagelessCase(chrome, base, ctx, c, a4) {
+  const name = `${c.id}-${c.schema}-${c.paper}-pageless`;
+  const problems = [];
+  await open(chrome, base, c, { mode: 'pageless' });
+  const editor = await printWith(chrome, ctx, ...TAB, `${name}-tab`);
+  problems.push(...samePages('pageless tab print', a4.loaded, editor));
+  if (a4.diagrams) {
+    await previewLiveMermaid(chrome.ev);
+    await sleep(300);
+    const shown = await printWith(chrome, ctx, ...TAB, `${name}-diagrams-tab`);
+    problems.push(
+      ...samePages('pageless tab print (diagrams)', a4.diagrams, shown),
+    );
+  }
+  return problems;
+}
+
+const COLOR_THEMES = ['theme-sepia', 'theme-pink', 'theme-green', 'theme-palm'];
+
+// A4 only: the stage print's colours and the paper's in light, dark, the
+// four colour themes and a custom canvas.
+async function colorsCase(chrome, base, c) {
+  const read = async () => {
+    await chrome.ev(STAGE[0]);
+    // Under print media, where the print host's @media print rules apply.
+    await chrome.send('Emulation.setEmulatedMedia', { media: 'print' });
+    const colors = await chrome.ev('window.__ddocPages.printColors()');
+    await chrome.send('Emulation.setEmulatedMedia', { media: '' });
+    await chrome.ev(STAGE[1]);
+    return colors;
+  };
+  await open(chrome, base, c);
+  await setTheme(chrome.ev, 'light');
+  const light = await read();
+  await setTheme(chrome.ev, 'dark');
+  const dark = await read();
+  await setTheme(chrome.ev, 'light');
+  // ddocs.new's colour themes are a root class; the demo has no control.
+  const themed = [];
+  for (const theme of COLOR_THEMES) {
+    await chrome.ev(`(() => {
+      const root = document.documentElement;
+      root.classList.remove('light', ...${JSON.stringify(COLOR_THEMES)});
+      root.classList.add(${JSON.stringify(theme)});
+    })()`);
+    const body = await chrome.ev(
+      'getComputedStyle(document.body).backgroundColor',
+    );
+    if (body === 'rgb(255, 255, 255)') {
+      themed.push([theme, null]);
+    } else {
+      themed.push([theme, await read()]);
+    }
+  }
+  await open(chrome, base, c, { params: { canvasBackground: '#1e3a5f' } });
+  const canvas = await read();
+  const diff = (what, other) => {
+    if (!light.length) return [`colors: nothing read in light`];
+    const i = light.findIndex((value, n) => value !== other[n]);
+    return i < 0 && light.length === other.length
+      ? []
+      : [`colors ${what}: #${i} ${light[i]} -> ${other[i]}`];
+  };
+  return [
+    ...diff('dark', dark),
+    ...themed.flatMap(([theme, colors]) =>
+      colors ? diff(theme, colors) : [`colors: ${theme} is not applied`],
+    ),
+    ...diff('canvasBackground', canvas),
+  ];
+}
+
+// Custom CSS in the doc's styling: the same pages on every print.
+async function customCssCase(chrome, base, ctx, c) {
+  const name = `${c.id}-${c.schema}-${c.paper}-css`;
+  const params = { customCSS: CUSTOM_CSS };
+  await open(chrome, base, c, { params });
+  await waitSettled(chrome.ev);
+  const live = await printWith(chrome, ctx, ...LIVE, `${name}-live`);
+  const stage = await printWith(chrome, ctx, ...STAGE, `${name}-stage`);
+  const tab = await printWith(chrome, ctx, ...TAB, `${name}-tab`);
+  return {
+    pages: `${live.length}/${stage.length}/${tab.length}`,
+    problems: [
+      ...samePages('css stage', live, stage),
+      ...samePages('css tab print', live, tab),
+    ],
+  };
+}
+
+// A catalog font saved in the doc's styling (TEC-3160): the same pages on
+// every path, and every PDF embeds that font.
+const DOC_FONT = { family: 'Inter, sans-serif', embedded: 'Inter-Regular' };
+async function fontCase(chrome, base, ctx, c) {
+  const name = `${c.id}-${c.schema}-${c.paper}-font`;
+  const params = { fontFamily: DOC_FONT.family };
+  await open(chrome, base, c, { params });
+  await waitSettled(chrome.ev);
+  const live = await printWith(chrome, ctx, ...LIVE, `${name}-live`);
+  const stage = await printWith(chrome, ctx, ...STAGE, `${name}-stage`);
+  const tab = await printWith(chrome, ctx, ...TAB, `${name}-tab`);
+  const embeds = (kind) =>
+    fs
+      .readFileSync(path.join(ctx.pdfDir, `${name}-${kind}.pdf`))
+      .includes(`+${DOC_FONT.embedded}`);
+  return {
+    pages: `${live.length}/${stage.length}/${tab.length}`,
+    problems: [
+      ...samePages('font stage', live, stage),
+      ...samePages('font tab print', live, tab),
+      ...['live', 'stage', 'tab']
+        .filter((kind) => !embeds(kind))
+        .map(
+          (kind) => `font: the ${kind} PDF does not embed ${DOC_FONT.embedded}`,
+        ),
+    ],
+  };
+}
+
+// A tweet prints as its link in the box the editor shows for it. The tweet
+// API is blocked, so the editor shows its failure box (taller than the link)
+// and a stage that asked for the card would show in the request log.
+const TWEET_ID = '20';
+const TWEET_API = 'react-tweet.vercel.app';
+async function tweetCase(chrome, base, ctx, c) {
+  const name = `${c.id}-${c.schema}-${c.paper}-tweet`;
+  const url = `https://twitter.com/i/status/${TWEET_ID}`;
+  const openWithTweet = async (mode) => {
+    await open(chrome, base, c, { mode, doc: `pages-tweet-${c.schema}` });
+    if (mode === 'pages') await waitSettled(chrome.ev);
+    return chrome.ev(`(async () => {
+      const editor = window.__ddoc.current.getEditor();
+      const { doc, schema } = editor.state;
+      const tweet = { type: 'embeddedTweet', attrs: { tweetId: '${TWEET_ID}' } };
+      editor.commands.insertContentAt(
+        doc.child(0).nodeSize,
+        schema.nodes.dBlock ? { type: 'dBlock', content: [tweet] } : tweet,
+      );
+      const box = () => document.querySelector('.ddoc-editor-root .node-embeddedTweet');
+      const deadline = Date.now() + 20000;
+      while (!/Failed to load tweet/.test(box()?.innerText ?? '')) {
+        if (Date.now() > deadline) throw new Error('the tweet never showed its failure box');
+        await new Promise((r) => setTimeout(r, 100));
+      }
+      return box().offsetHeight;
+    })()`);
+  };
+  await chrome.send('Network.enable');
+  await chrome.send('Network.setBlockedURLs', { urls: [`*${TWEET_API}*`] });
+  try {
+    // An open editor asks for its own card; no print may ask again.
+    const asked = [];
+    const print = async (mount, kind) => {
+      const before = chrome.requests.length;
+      const pages = await printWith(chrome, ctx, ...mount, `${name}-${kind}`);
+      asked.push(
+        ...chrome.requests.slice(before).filter((r) => r.includes(TWEET_API)),
+      );
+      return pages;
+    };
+    const shown = await openWithTweet('pages');
+    await waitSettled(chrome.ev);
+    const live = await print(LIVE, 'live');
+    const stage = await print(STAGE, 'stage');
+    const tab = await print(TAB, 'tab');
+    await chrome.ev(TAB[0]);
+    const printed = await chrome.ev(`(() => {
+      const el = document.querySelector('.ddoc-print-host [data-tweet-id]');
+      return {
+        height: el?.style.getPropertyValue('--ddoc-tweet-h'),
+        href: el?.querySelector('a')?.getAttribute('href'),
+      };
+    })()`);
+    await chrome.ev(TAB[1]);
+    await openWithTweet('pageless');
+    const pageless = await print(TAB, 'pageless');
+    const problems = [
+      ...samePages('tweet stage', live, stage),
+      ...samePages('tweet tab print', live, tab),
+      ...samePages('tweet pageless', live, pageless),
+    ];
+    if (shown < 40) problems.push(`tweet: the editor's box is ${shown}px`);
+    if (printed.height !== `${shown}px`) {
+      problems.push(
+        `tweet: prints ${printed.height} high, the editor shows ${shown}px`,
+      );
+    }
+    if (printed.href !== url) problems.push(`tweet: links to ${printed.href}`);
+    if (asked.length) {
+      problems.push(`tweet: ${asked.length} card requests during the prints`);
+    }
+    return {
+      pages: `${live.length}/${stage.length}/${tab.length}/${pageless.length}`,
+      problems,
+    };
+  } finally {
+    await chrome.send('Network.setBlockedURLs', { urls: [] });
+  }
+}
+
+async function runStageGate(chrome, ctx, base, fixtures, schema, rows) {
+  const report = (label, problems, pages) => {
+    const result = problems.length ? 'FAIL' : 'PASS';
+    rows.push({ result });
+    console.log(
+      `${result.padEnd(5)} ${label}${pages ? `  pages ${pages}` : ''}`,
+    );
+    problems.forEach((p) => console.log(`        ${p}`));
+  };
+  const guard = async (label, fn) => {
+    try {
+      return await fn();
+    } catch (e) {
+      report(label, [`ERROR ${String(e.message || e).slice(0, 200)}`]);
+      return null;
+    }
+  };
+  for (const f of fixtures) {
+    const printed = {};
+    for (const paper of ['a4', 'letter']) {
+      const c = { id: f.id, schema, paper };
+      const label = `${f.id} ${schema} ${paper} live/stage/tab`;
+      const r = await guard(label, () => stageCase(chrome, base, ctx, c));
+      if (!r) continue;
+      const pages = (p) => `${p.live.length}/${p.stage.length}`;
+      if (r.diagrams) {
+        report(
+          `${label} (Mermaid as loaded)`,
+          r.loaded.problems,
+          pages(r.loaded),
+        );
+        report(
+          `${label} (Mermaid diagrams)`,
+          r.diagrams.problems,
+          pages(r.diagrams),
+        );
+      } else {
+        report(label, r.loaded.problems, pages(r.loaded));
+      }
+      printed[paper] = {
+        loaded: r.loaded.live,
+        diagrams: r.diagrams?.live ?? null,
+      };
+    }
+    for (const [paper, pages] of Object.entries(printed)) {
+      const label = `${f.id} ${schema} pageless storing ${paper} -> ${paper} Pages`;
+      const problems = await guard(label, () =>
+        pagelessCase(chrome, base, ctx, { id: f.id, schema, paper }, pages),
+      );
+      if (problems) report(label, problems, String(pages.loaded.length));
+    }
+    const c = { id: f.id, schema, paper: 'a4' };
+    const colorsLabel = `${f.id} ${schema} colors light/dark/colour themes/canvasBackground`;
+    const colors = await guard(colorsLabel, () => colorsCase(chrome, base, c));
+    if (colors) report(colorsLabel, colors);
+  }
+  const cssLabel = `01 ${schema} a4 custom CSS live/stage/tab`;
+  const css = await guard(cssLabel, () =>
+    customCssCase(chrome, base, ctx, { id: '01', schema, paper: 'a4' }),
+  );
+  if (css) report(cssLabel, css.problems, css.pages);
+  const fontLabel = `01 ${schema} a4 doc font live/stage/tab`;
+  const font = await guard(fontLabel, () =>
+    fontCase(chrome, base, ctx, { id: '01', schema, paper: 'a4' }),
+  );
+  if (font) report(fontLabel, font.problems, font.pages);
+  const tweetLabel = `01 ${schema} a4 tweet live/stage/tab/pageless`;
+  const tweet = await guard(tweetLabel, () =>
+    tweetCase(chrome, base, ctx, { id: '01', schema, paper: 'a4' }),
+  );
+  if (tweet) report(tweetLabel, tweet.problems, tweet.pages);
+}
+
 async function main() {
   const { checkMarkers } = await import(
     path.join(REPO, 'demo/src/pages/pdf-markers.ts')
@@ -617,13 +1137,10 @@ async function main() {
   if (flag('--pdf-dir'))
     return checkFolder(flag('--pdf-dir'), pdfText, checkMarkers);
 
-  const profile = args[0];
-  if (!profile || profile.startsWith('--')) {
-    console.error(
-      'usage: node scripts/pages-print-check.cjs <tmpProfileDir> [...]',
-    );
-    process.exit(2);
-  }
+  const profile =
+    args[0] && !args[0].startsWith('--')
+      ? args[0]
+      : fs.mkdtempSync(path.join(require('os').tmpdir(), 'ddoc-print-check-'));
   const base = flag('--base') || 'http://localhost:5174/';
   const only = flag('--only')?.split(',');
   const { PAGES_FIXTURES_META } = await import(
@@ -638,6 +1155,7 @@ async function main() {
   const rows = [];
   const extra = [];
   const runInvariants = args.includes('--invariants');
+  const runStage = args.includes('--stage');
   for (const schema of ['v2', 'v1']) {
     // The schema is stamped once per new doc, so each gets its own profile.
     const chrome = await openChrome(path.join(profile, schema));
@@ -646,7 +1164,11 @@ async function main() {
       if (runInvariants) {
         extra.push(...(await invariants(chrome, base, schema)));
       }
-      for (const f of runInvariants ? [] : fixtures) {
+      if (runStage) {
+        const ctx = { pdfDir, pdfText, checkMarkers };
+        await runStageGate(chrome, ctx, base, fixtures, schema, rows);
+      }
+      for (const f of runInvariants || runStage ? [] : fixtures) {
         for (const paper of ['a4', 'letter']) {
           const cases = [{ id: f.id, schema, paper }];
           if (f.landscape)
@@ -681,7 +1203,7 @@ async function main() {
           }
         }
       }
-      if (!runInvariants && (!only || only.includes('01'))) {
+      if (!runInvariants && !runStage && (!only || only.includes('01'))) {
         const zoom = await zoomCheck(chrome, base, schema);
         extra.push(zoom.ok);
         console.log(
@@ -710,7 +1232,18 @@ async function main() {
   process.exit(failed.length || extraFailed ? 1 : 0);
 }
 
-main().catch((e) => {
-  console.error(e);
-  process.exit(1);
-});
+if (require.main === module) {
+  main().catch((e) => {
+    console.error(e);
+    process.exit(1);
+  });
+}
+
+module.exports = {
+  openChrome,
+  open,
+  waitReady,
+  setTheme,
+  previewLiveMermaid,
+  THEMES,
+};

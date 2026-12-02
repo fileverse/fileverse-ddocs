@@ -12,6 +12,8 @@ import {
   publishMediaRatios,
 } from '../extensions/resizable-media/media-ratio';
 import { applyMarkerFonts } from '../extensions/list-toggle/marker-font';
+import { sanitizeCustomCss } from './sanitize-css';
+import { TWEET_BOX_PADDING } from '../export-stage/stage-tweet-heights';
 
 const A4_HEIGHT_INCHES = 11.69;
 const A4_WIDTH_INCHES = 8.27;
@@ -963,6 +965,11 @@ export type ContentPrintOptions = {
       string
     >
   >;
+  // Raw author CSS; sanitised and scoped to the print host in Pages mode.
+  customCSS?: string;
+  // Tiptap's base style, read while a stage was mounted; restored for the
+  // print host when no editor on the page keeps it.
+  baseCSS?: string;
 };
 
 // Pages mode prints with the editor's own CSS (docs/PAGES_MODE.md §4.4): no
@@ -990,6 +997,9 @@ const buildPagesPrintStyles = (
       margin: 0 !important;
       padding: 0 !important;
       overflow: visible !important;
+      /* The print root ends with the content: the app's body colour would
+         print under it on the last page. */
+      background: #fff !important;
       -webkit-print-color-adjust: exact;
       print-color-adjust: exact;
     }
@@ -1090,6 +1100,7 @@ const buildPagesPrintStyles = (
   .${PRINT_HOST_CLASS} [data-type='resizable-media'] > img {
     box-sizing: content-box;
     border: 2px solid transparent;
+    height: var(--ddoc-failed-media-h, auto);
     object-fit: contain;${mediaCap(textHeight, 4)}
   }
   .${PRINT_HOST_CLASS} [data-type='resizable-media']:has(.media-caption) > video {${mediaCap(textHeight - 26)}
@@ -1099,6 +1110,18 @@ const buildPagesPrintStyles = (
   .${PRINT_HOST_CLASS} :is(div[data-tweet-id], div[data-action-node], div[data-type='ai-writer'], svg[id^='mermaid-export-']) {
     overflow: hidden;
     max-height: ${textHeight}px;
+  }
+  .${PRINT_HOST_CLASS} div[data-tweet-id] {
+    box-sizing: border-box;
+    height: var(--ddoc-tweet-h, auto);
+    padding: ${TWEET_BOX_PADDING}px;
+    border: 1px solid hsla(var(--color-border-default));
+    border-radius: 4px;
+    text-align: left;
+  }
+  .${PRINT_HOST_CLASS} div[data-tweet-id] a {
+    color: inherit;
+    text-decoration: underline;
   }
 `;
 };
@@ -1150,6 +1173,12 @@ export const mountContentPrintHost = (
     isPages && options.pageSetup
       ? buildPagesPrintStyles(options.pageSetup, options.orientation)
       : buildMainDocumentPrintStyles();
+  if (isPages && options.customCSS) {
+    styleEl.textContent += `\n${sanitizeCustomCss(
+      options.customCSS,
+      '.ddoc-print-host .ProseMirror.ProseMirror',
+    )}`;
+  }
 
   const host = document.createElement('div');
   host.className = PRINT_HOST_CLASS;
@@ -1172,6 +1201,17 @@ export const mountContentPrintHost = (
   applyMarkerFonts(contentRoot);
   host.appendChild(contentRoot);
 
+  let baseStyleEl: HTMLStyleElement | null = null;
+  if (
+    isPages &&
+    options.baseCSS &&
+    !document.querySelector('style[data-tiptap-style]')
+  ) {
+    baseStyleEl = document.createElement('style');
+    baseStyleEl.setAttribute('data-ddoc-print', 'base');
+    baseStyleEl.textContent = options.baseCSS;
+    document.head.appendChild(baseStyleEl);
+  }
   document.head.appendChild(styleEl);
   let pageNumberEl: HTMLStyleElement | null = null;
   let stopMediaRatios: (() => void) | null = null;
@@ -1200,6 +1240,7 @@ export const mountContentPrintHost = (
   return {
     cleanup: () => {
       if (styleEl.parentNode) styleEl.parentNode.removeChild(styleEl);
+      baseStyleEl?.remove();
       pageNumberEl?.remove();
       stopMediaRatios?.();
       if (host.parentNode) host.parentNode.removeChild(host);

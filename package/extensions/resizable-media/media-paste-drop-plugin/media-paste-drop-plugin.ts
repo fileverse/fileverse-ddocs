@@ -1,5 +1,5 @@
 import { Plugin, PluginKey } from 'prosemirror-state';
-import { IMG_UPLOAD_SETTINGS } from '../../../components/editor-utils';
+import { IMG_UPLOAD_SETTINGS } from '../../../utils/img-upload-settings';
 import { startImageUpload } from '../../../utils/upload-images.tsx';
 import { validateImageExtension } from '../../../utils/check-image-type.ts';
 import { normalizeSvgFile } from '../../../utils/svg-normalize.ts';

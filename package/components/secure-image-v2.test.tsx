@@ -18,6 +18,10 @@ const loaded = {
 const advance = (ms = 0) => act(() => vi.advanceTimersByTimeAsync(ms));
 const imageSrc = () =>
   screen.queryByRole('img')?.getAttribute('src') ?? undefined;
+const pendingMarked = (c: HTMLElement) =>
+  c.querySelector('[data-ddoc-pending]') !== null;
+const failedMarked = (c: HTMLElement) =>
+  c.querySelector('[data-ddoc-load-failed]') !== null;
 const errorShown = () => screen.queryByText('Failed to load image') !== null;
 
 describe('SecureImageV2', () => {
@@ -50,11 +54,15 @@ describe('SecureImageV2', () => {
 
   it('shows the error when the retry fails too, and loads again on Retry', async () => {
     const fetchFn = vi.fn().mockRejectedValue(new Error('gateway'));
-    render(<SecureImageV2 {...props} ipfsImageFetchFn={fetchFn} />);
+    const { container } = render(
+      <SecureImageV2 {...props} ipfsImageFetchFn={fetchFn} />,
+    );
 
     await advance();
     await advance(4000);
     expect(errorShown()).toBe(true);
+    expect(failedMarked(container)).toBe(true);
+    expect(pendingMarked(container)).toBe(false);
     expect(fetchFn).toHaveBeenCalledTimes(2);
 
     fetchFn.mockResolvedValue(loaded);
@@ -129,5 +137,52 @@ describe('SecureImageV2', () => {
 
     expect(imageSrc()).toBe('blob:other');
     expect(errorShown()).toBe(false);
+  });
+
+  it('marks itself pending while the fetch is in flight, and drops it once shown', async () => {
+    let resolveLoad!: (value: typeof loaded) => void;
+    const fetchFn = vi.fn(
+      () => new Promise<typeof loaded>((resolve) => (resolveLoad = resolve)),
+    );
+    const { container } = render(
+      <SecureImageV2 {...props} ipfsImageFetchFn={fetchFn} />,
+    );
+    await advance();
+    expect(pendingMarked(container)).toBe(true);
+    expect(failedMarked(container)).toBe(false);
+
+    resolveLoad(loaded);
+    await advance();
+    expect(container.querySelector('img')).not.toBeNull();
+    expect(pendingMarked(container)).toBe(false);
+    expect(failedMarked(container)).toBe(false);
+  });
+
+  it.each([
+    [
+      'there is nothing to fetch with',
+      { ipfsImageFetchFn: undefined as never },
+    ],
+    [
+      'the fetcher returns no url',
+      {
+        ipfsImageFetchFn: vi.fn(async () => ({
+          url: '',
+          file: new File([], ''),
+        })),
+      },
+    ],
+    ['the node lacks the key material', { nonce: '' }],
+  ])('fails instead of staying pending when %s', async (_name, override) => {
+    const { container } = render(
+      <SecureImageV2
+        {...props}
+        ipfsImageFetchFn={vi.fn().mockResolvedValue(loaded)}
+        {...override}
+      />,
+    );
+    await advance();
+    expect(failedMarked(container)).toBe(true);
+    expect(pendingMarked(container)).toBe(false);
   });
 });

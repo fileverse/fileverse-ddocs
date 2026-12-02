@@ -1,6 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { mergeAttributes, Node } from '@tiptap/core';
 import { NodeSelection } from '@tiptap/pm/state';
+import { STAGE_HOST_ATTR } from '../../../export-stage/stage-host-attr';
 
 export interface TableRowOptions {
   HTMLAttributes: Record<string, any>;
@@ -163,7 +164,10 @@ export const TableRow = Node.create<TableRowOptions>({
         },
       );
 
+      // Attached on first hover, so an editor nobody sees (headless, export,
+      // stage) adds nothing outside itself.
       const showControls = () => {
+        if (!controlSection.isConnected) controlParent().append(controlSection);
         applyControlsPosition();
         controlSection.classList.remove('hidden');
       };
@@ -190,7 +194,15 @@ export const TableRow = Node.create<TableRowOptions>({
 
       controlSection.append(deleteButton);
 
-      document.body.append(controlSection);
+      // An export stage's editor must add nothing outside its host.
+      const controlParent = () => {
+        const { element } = editor.options;
+        return (
+          (element instanceof Element &&
+            element.closest(`[${STAGE_HOST_ATTR}]`)) ||
+          document.body
+        );
+      };
 
       let rectBefore = '';
 

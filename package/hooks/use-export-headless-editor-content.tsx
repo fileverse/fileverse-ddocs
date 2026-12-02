@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Editor, JSONContent } from '@tiptap/react';
 import { yXmlFragmentToProsemirrorJSON } from 'y-prosemirror';
 import * as Y from 'yjs';
+import { toUint8Array } from 'js-base64';
 import {
   DdocExportModalProps,
   ExportTabOption,
@@ -10,14 +11,28 @@ import { IEditorToolElement } from '../components/editor-utils';
 import {
   DEFAULT_TAB_ID,
   deriveTabsFromEncodedState,
+  mergeTabAwareYjsUpdates,
   Tab,
 } from '../components/tabs/utils/tab-utils';
 import { useDdocExport } from './use-ddoc-export';
 import { extractTitleFromContent } from '../utils/extract-title-from-content';
 import { getTemporaryEditor } from '../utils/helpers';
-import { handleContentPrint } from '../utils/handle-print';
-import { buildPrintHtml, setPrintInputs } from '../extensions/pagination/print';
-import type { PageSetup } from '../types';
+import { setPrintInputs } from '../extensions/pagination/print';
+import {
+  buildPrintDocument,
+  type StagePrintSource,
+} from '../export-stage/print-document';
+import { runPrintJob } from '../export-stage/print-job';
+import { buildHeadlessStageExtensions } from '../export-stage/stage-extensions';
+import { registerFonts } from '../utils/font-loader';
+import { getDocSchemaVersion } from '../utils/schema-version';
+import { isJSONString } from '../utils/isJsonString';
+import type {
+  DdocProps,
+  ExportErrorContext,
+  FontDescriptor,
+  PageSetup,
+} from '../types';
 import {
   useHeadlessEditor,
   UseHeadlessEditorProps,
@@ -29,21 +44,42 @@ export interface HeadlessEditorExportOption {
   content: string;
   fileName?: string;
   initialFormat?: HeadlessEditorExportFormat;
-  // The doc's styling; with mode 'pages' the PDF prints on its paper, with
-  // browser breaks (no live layout here).
+  // The doc's styling; the PDF prints on this paper with the layout built in
+  // an off-screen stage (the folder view mounts no editor).
   pageSetup?: PageSetup;
   orientation?: 'portrait' | 'landscape';
+  fontFamily?: string;
+  fonts?: FontDescriptor[];
+  customCSS?: string;
+  ipfsImageFetchFn?: DdocProps['ipfsImageFetchFn'];
+  fetchV1ImageFn?: DdocProps['fetchV1ImageFn'];
 }
+
+interface PdfSource {
+  // The doc as stored, bound to no editor: the session editor rewrites its
+  // own fragments in its (v1) schema, so print content is read from here.
+  contentDoc: Y.Doc;
+  stageSource: StagePrintSource;
+}
+
+// Only a PDF needs these, so they are built when one is first asked for.
+const lazyPdfSource = (build: () => PdfSource) => {
+  let source: PdfSource | null = null;
+  return {
+    get: () => (source ??= build()),
+    destroy: () => source?.contentDoc.destroy(),
+  };
+};
 
 interface DdocExportSession {
   editor: Editor;
   ydoc: Y.Doc;
+  pdfSource: ReturnType<typeof lazyPdfSource>;
   tabs: Tab[];
   activeTabId: string;
   exportName: string;
   initialFormat: HeadlessEditorExportFormat;
-  pageSetup?: PageSetup;
-  orientation?: 'portrait' | 'landscape';
+  abortController: AbortController;
 }
 
 const HEADLESS_EXPORT_FORMATS: HeadlessEditorExportFormat[] = [
@@ -54,6 +90,18 @@ const HEADLESS_EXPORT_FORMATS: HeadlessEditorExportFormat[] = [
   'odt',
 ];
 
+// The same decoding as the headless setContent; JSON content (an object at
+// run time) has no stored doc, so its copy is taken from the session doc.
+const decodeContent = (content: unknown, sessionDoc: Y.Doc) => {
+  if (Array.isArray(content)) {
+    return toUint8Array(mergeTabAwareYjsUpdates(content));
+  }
+  if (typeof content === 'string' && !isJSONString(content)) {
+    return toUint8Array(content);
+  }
+  return Y.encodeStateAsUpdate(sessionDoc);
+};
+
 const isSupportedFormat = (
   format?: string,
 ): format is HeadlessEditorExportFormat =>
@@ -61,7 +109,9 @@ const isSupportedFormat = (
   HEADLESS_EXPORT_FORMATS.includes(format as HeadlessEditorExportFormat);
 
 export const useExportHeadlessEditorContent = (
-  props?: UseHeadlessEditorProps & { onExportError?: (error: unknown) => void },
+  props?: UseHeadlessEditorProps & {
+    onExportError?: (error: unknown, context?: ExportErrorContext) => void;
+  },
 ) => {
   const activeSessionRef = useRef<DdocExportSession | null>(null);
   const isExportInProgressRef = useRef(false);
@@ -71,6 +121,18 @@ export const useExportHeadlessEditorContent = (
 
   const headlessEditor = useHeadlessEditor(props);
   const { getEditor, setContent } = headlessEditor;
+
+  const onExportErrorRef = useRef(props?.onExportError);
+  onExportErrorRef.current = props?.onExportError;
+  const hasExportErrorHandler = Boolean(props?.onExportError);
+  const reportExportError = useCallback(
+    (error: unknown, context: ExportErrorContext) =>
+      onExportErrorRef.current?.(error, context),
+    [],
+  );
+  const exportErrorHandler = hasExportErrorHandler
+    ? reportExportError
+    : undefined;
 
   const destroyEditorAndDoc = useCallback(
     (editor?: Editor | null, ydoc?: Y.Doc | null) => {
@@ -89,7 +151,9 @@ export const useExportHeadlessEditorContent = (
       const previousSession = activeSessionRef.current;
 
       if (previousSession) {
+        previousSession.abortController.abort();
         destroyEditorAndDoc(previousSession.editor, previousSession.ydoc);
+        previousSession.pdfSource.destroy();
       }
 
       activeSessionRef.current = nextSession;
@@ -118,10 +182,12 @@ export const useExportHeadlessEditorContent = (
   useEffect(() => {
     return () => {
       if (activeSessionRef.current) {
+        activeSessionRef.current.abortController.abort();
         destroyEditorAndDoc(
           activeSessionRef.current.editor,
           activeSessionRef.current.ydoc,
         );
+        activeSessionRef.current.pdfSource.destroy();
         activeSessionRef.current = null;
       }
     };
@@ -165,25 +231,29 @@ export const useExportHeadlessEditorContent = (
         icon: 'FileExport',
         title: 'PDF document (.pdf)',
         onClick: async () => {
-          const tempEditor = createTempEditorForActiveTab();
-          if (!tempEditor) return;
-
-          try {
-            const { pageSetup, orientation } = ddocExportSession;
-            if (pageSetup?.mode === 'pages') {
-              const { html, options } = await buildPrintHtml({
-                editor: tempEditor,
-                pageSetup,
-                orientation,
-                isPagesActive: false,
+          const { pdfSource, activeTabId, abortController } = ddocExportSession;
+          await runPrintJob({
+            build: async (signal) => {
+              signal.throwIfAborted();
+              const { contentDoc, stageSource } = pdfSource.get();
+              return buildPrintDocument({
+                parts: [
+                  {
+                    kind: 'stage',
+                    content: getTabContent(contentDoc, activeTabId),
+                  },
+                ],
+                stage: stageSource,
+                signal,
               });
-              handleContentPrint(html, options);
-            } else {
-              handleContentPrint(tempEditor.getHTML());
-            }
-          } finally {
-            tempEditor.destroy();
-          }
+            },
+            showProgress: true,
+            progressText: 'Exporting PDF file ...',
+            format: 'pdf',
+            stage: 'headless:pdf',
+            onExportError: exportErrorHandler,
+            signal: abortController.signal,
+          });
         },
         isActive: false,
       },
@@ -327,7 +397,9 @@ export const useExportHeadlessEditorContent = (
     ];
   }, [
     createTempEditorForActiveTab,
+    exportErrorHandler,
     extractTabTitle,
+    getTabContent,
     ddocExportSession,
     triggerUrlDownload,
   ]);
@@ -339,7 +411,10 @@ export const useExportHeadlessEditorContent = (
     editor: ddocExportSession?.editor ?? null,
     tabs: ddocExportSession?.tabs ?? [],
     ydoc: ddocExportSession?.ydoc ?? null,
+    headlessPdf: ddocExportSession?.pdfSource.get,
     exportOptions,
+    onExportError: exportErrorHandler,
+    signal: ddocExportSession?.abortController.signal,
   });
 
   const tabOptions = useMemo<ExportTabOption[]>(() => {
@@ -373,27 +448,61 @@ export const useExportHeadlessEditorContent = (
           activeTabId || tabList[0]?.id || DEFAULT_TAB_ID;
         const exportName = option.fileName || 'Untitled';
 
+        const {
+          content,
+          pageSetup,
+          orientation,
+          fontFamily,
+          customCSS,
+          ipfsImageFetchFn,
+          fetchV1ImageFn,
+        } = option;
+        if (option.fonts) registerFonts(option.fonts);
+
+        const pdfSource = lazyPdfSource(() => {
+          const contentDoc = new Y.Doc();
+          Y.applyUpdate(contentDoc, decodeContent(content, ydoc));
+          const schemaVersion = getDocSchemaVersion(contentDoc) >= 2 ? 2 : 1;
+          return {
+            contentDoc,
+            stageSource: {
+              extensions: buildHeadlessStageExtensions({
+                schemaVersion,
+                ipfsImageFetchFn,
+                fetchV1ImageFn,
+              }),
+              schemaVersion,
+              documentStyling: { fontFamily, pageSetup, orientation },
+              customCSS,
+              ipfsImageFetchFn,
+              fetchV1ImageFn,
+            },
+          };
+        });
+
         const nextSession: DdocExportSession = {
           editor,
           ydoc,
+          pdfSource,
           tabs: tabList,
           activeTabId: resolvedActiveTabId,
           exportName,
           initialFormat: isSupportedFormat(option.initialFormat)
             ? option.initialFormat
             : 'pdf',
-          pageSetup: option.pageSetup,
-          orientation: option.orientation,
+          abortController: new AbortController(),
         };
-        // All-tabs PDF finds the setup the way the live editor's does.
-        if (option.pageSetup?.mode === 'pages') {
-          const { pageSetup, orientation } = option;
-          setPrintInputs(editor, () => ({
-            pageSetup,
-            orientation,
-            isPagesActive: false,
-          }));
-        }
+        setPrintInputs(editor, () => ({
+          pageSetup,
+          orientation,
+          isPagesActive: false,
+          fontFamily,
+          ipfsImageFetchFn,
+          fetchV1ImageFn,
+          onExportError: onExportErrorRef.current
+            ? reportExportError
+            : undefined,
+        }));
 
         setExportSession(nextSession);
         setDdocExportModalOpen(true);
@@ -405,6 +514,7 @@ export const useExportHeadlessEditorContent = (
     [
       destroyEditorAndDoc,
       getEditor,
+      reportExportError,
       setContent,
       setExportSession,
       setDdocExportModalOpen,
@@ -427,7 +537,7 @@ export const useExportHeadlessEditorContent = (
         })
         .catch((error) => {
           console.log('Export failed:', error);
-          props?.onExportError?.(error);
+          onExportErrorRef.current?.(error, { format, stage: 'headless' });
         });
     },
     [clearExportSession, handleExportContent, ddocExportSession],

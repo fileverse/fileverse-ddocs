@@ -1,8 +1,22 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
-import { Component, ReactNode, useEffect, useState } from 'react';
+import {
+  Component,
+  ReactNode,
+  useCallback,
+  useEffect,
+  useState,
+  useSyncExternalStore,
+} from 'react';
 import { NodeViewProps } from '@tiptap/core';
 import { NodeViewWrapper } from '@tiptap/react';
 import { EmbeddedTweet } from 'react-tweet';
+import { STAGE_HOST_ATTR } from '../../export-stage/stage-host-attr';
+import {
+  getStageTweetHeight,
+  subscribeStageTweetHeights,
+  tweetIndexAt,
+  TWEET_BOX_PADDING,
+} from '../../export-stage/stage-tweet-heights';
 
 // react-tweet's getEntities iterates over hashtags/user_mentions/urls/symbols
 // unconditionally. Missing OR null arrays both throw "is not iterable" — coerce
@@ -51,12 +65,35 @@ class TweetErrorBoundary extends Component<
   }
 }
 
-export const TweetComponentNodeView = ({ node }: NodeViewProps) => {
+export const TweetComponentNodeView = ({
+  node,
+  editor,
+  getPos,
+}: NodeViewProps) => {
   const [tweetData, setTweetData] = useState<any>(null);
   const [error, setError] = useState(false);
   const [retryKey, setRetryKey] = useState(0);
+  const [stageHost] = useState(() =>
+    editor.view.dom.closest(`[${STAGE_HOST_ATTR}]`),
+  );
+  const stageHeight = useSyncExternalStore(
+    useCallback(
+      (onChange: () => void) =>
+        stageHost ? subscribeStageTweetHeights(stageHost, onChange) : () => {},
+      [stageHost],
+    ),
+    () =>
+      stageHost
+        ? getStageTweetHeight(
+            stageHost,
+            tweetIndexAt(editor.state.doc, getPos() ?? 0),
+          )
+        : undefined,
+  );
 
   useEffect(() => {
+    // A stage lays the tweet out as it prints and never loads the card.
+    if (stageHost) return;
     const fetchTweetData = async () => {
       try {
         const response = await fetch(
@@ -77,7 +114,7 @@ export const TweetComponentNodeView = ({ node }: NodeViewProps) => {
     };
 
     fetchTweetData();
-  }, [node.attrs.tweetId, retryKey]);
+  }, [node.attrs.tweetId, retryKey, stageHost]);
 
   const handleRetry = () => {
     setError(false);
@@ -107,6 +144,23 @@ export const TweetComponentNodeView = ({ node }: NodeViewProps) => {
       </button>
     </div>
   );
+
+  if (stageHost) {
+    return (
+      <NodeViewWrapper
+        as="div"
+        data-page-atom
+        style={{
+          boxSizing: 'border-box',
+          padding: TWEET_BOX_PADDING,
+          border: '1px solid',
+          ...(stageHeight ? { height: stageHeight } : {}),
+        }}
+      >
+        {tweetUrl}
+      </NodeViewWrapper>
+    );
+  }
 
   return (
     <NodeViewWrapper

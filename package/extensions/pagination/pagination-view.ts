@@ -33,7 +33,7 @@ export type PaginationStorage = {
   failed: boolean;
   onError?: (error: unknown) => void;
   store: ReturnType<typeof createPageStore>;
-  flush(): Placement | null;
+  flush(options?: { force?: boolean }): Placement | null;
   lastPass: PassInfo | null;
   isIdle(): boolean;
 };
@@ -149,8 +149,10 @@ export class PaginationView {
     }
   }
 
-  // Runs pending passes, settle follow-ups included, until idle.
-  flush() {
+  // Runs pending passes, settle follow-ups included, until idle. `force`
+  // schedules one first, since a hidden tab schedules none of its own.
+  flush(options?: { force?: boolean }) {
+    if (options?.force) this.trigger(false);
     for (let i = 0; i <= SETTLE_CAP && this.scheduler?.isPending(); i++) {
       this.scheduler.flush();
     }

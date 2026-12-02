@@ -2,7 +2,7 @@
 
 import { LucideIcon } from '@fileverse/ui';
 import { startImageUpload } from '../../utils/upload-images';
-import { IMG_UPLOAD_SETTINGS } from '../../components/editor-utils';
+import { IMG_UPLOAD_SETTINGS } from '../../utils/img-upload-settings';
 import { validateImageExtension } from '../../utils/check-image-type';
 import { CommandProps } from './types';
 import { insertCommands } from '../../utils/insert-commands';

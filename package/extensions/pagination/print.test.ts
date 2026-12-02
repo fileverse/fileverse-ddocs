@@ -3,13 +3,7 @@ import type { Node as PMNode } from '@tiptap/pm/model';
 import * as Y from 'yjs';
 import { getHeadlessExtensions } from '../../hooks/use-headless-editor';
 import { searchForSecureImageNodeAndEmbedImageContent } from '../mardown-paste-handler';
-import {
-  buildPrintHtml,
-  resolvePrintPlacement,
-  setPrintInputs,
-  printPagesTab,
-} from './print';
-import { handleContentPrint } from '../../utils/handle-print';
+import { buildPrintHtml, resolvePrintPlacement } from './print';
 import { mountEditorContent } from '../../utils/mount-editor-content';
 import type { Placement } from './place';
 
@@ -19,8 +13,6 @@ vi.mock('../mardown-paste-handler', async (importOriginal) => ({
     async (doc: PMNode) => doc,
   ),
 }));
-
-vi.mock('../../utils/handle-print', () => ({ handleContentPrint: vi.fn() }));
 
 const pages = { mode: 'pages', paper: 'a4' } as const;
 
@@ -73,8 +65,7 @@ describe('buildPrintHtml', () => {
     expect(options.rootStyle).toBeDefined();
   });
 
-  it('prints without breaks when image embedding changes the structure', async () => {
-    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+  it('fails with an images error when image embedding changes the structure', async () => {
     vi.mocked(
       searchForSecureImageNodeAndEmbedImageContent,
     ).mockImplementationOnce(async () => {
@@ -84,14 +75,14 @@ describe('buildPrintHtml', () => {
       other.destroy();
       return doc;
     });
-    const { html } = await buildPrintHtml({
-      editor,
-      pageSetup: pages,
-      isPagesActive: true,
-      placement,
-    });
-    expect(count(html, '[data-print-break]')).toBe(0);
-    expect(warn).toHaveBeenCalled();
+    await expect(
+      buildPrintHtml({
+        editor,
+        pageSetup: pages,
+        isPagesActive: true,
+        placement,
+      }),
+    ).rejects.toMatchObject({ name: 'ExportStageError', stage: 'images' });
   });
 
   it('pages doc printed while pages is inactive: pages CSS, no breaks', async () => {
@@ -384,6 +375,59 @@ describe('buildPrintHtml', () => {
     expect(pre?.hasAttribute('data-print-mermaid-source')).toBe(true);
     expect(pre?.textContent).toContain('graph TD');
   });
+
+  // Gecko prints a failed image as a square of its width; the screen shows a
+  // 24px placeholder, so the print spilled onto an extra page.
+  it('gives an image that failed on screen the height the screen shows', async () => {
+    editor.commands.setContent('<img src="gone.png"><img src="here.png">');
+    const shown = (naturalWidth: number, offsetHeight: number) => {
+      const box = document.createElement('div');
+      const img = box.appendChild(document.createElement('img'));
+      Object.defineProperties(img, {
+        complete: { value: true },
+        naturalWidth: { value: naturalWidth },
+        offsetHeight: { value: offsetHeight },
+      });
+      return box;
+    };
+    const boxes = [shown(0, 24), shown(640, 480)];
+    vi.spyOn(editor.view, 'nodeDOM').mockImplementation(
+      () => boxes.shift() ?? null,
+    );
+    const { html } = await buildPrintHtml({
+      editor,
+      pageSetup: pages,
+      isPagesActive: false,
+    });
+    const div = document.createElement('div');
+    div.innerHTML = html;
+    const [gone, here] = div.querySelectorAll<HTMLElement>(
+      '[data-type="resizable-media"]',
+    );
+    expect(gone.style.getPropertyValue('--ddoc-failed-media-h')).toBe('24px');
+    expect(here.style.getPropertyValue('--ddoc-failed-media-h')).toBe('');
+  });
+
+  // A tweet printed as one line of plain text while the pages were broken
+  // around its card, so the page holding it ended early.
+  it('prints a tweet as its link, in a box as tall as the editor shows it', async () => {
+    editor.commands.setContent('<div data-tweet-id="20"></div>');
+    const card = document.createElement('div');
+    Object.defineProperty(card, 'offsetHeight', { value: 279 });
+    vi.spyOn(editor.view, 'nodeDOM').mockImplementation(() => card);
+    const { html } = await buildPrintHtml({
+      editor,
+      pageSetup: pages,
+      isPagesActive: false,
+    });
+    const div = document.createElement('div');
+    div.innerHTML = html;
+    const tweet = div.querySelector<HTMLElement>('[data-tweet-id="20"]');
+    expect(tweet?.style.getPropertyValue('--ddoc-tweet-h')).toBe('279px');
+    const link = tweet?.querySelector('a');
+    expect(link?.getAttribute('href')).toBe('https://twitter.com/i/status/20');
+    expect(link?.textContent).toBe('https://twitter.com/i/status/20');
+  });
 });
 
 describe('resolvePrintPlacement', () => {
@@ -415,72 +459,5 @@ describe('resolvePrintPlacement', () => {
     const editor = stub(() => live);
     expect(resolvePrintPlacement(editor, false)).toBeUndefined();
     expect(editor.storage.pagination.flush).not.toHaveBeenCalled();
-  });
-});
-
-describe('printPagesTab', () => {
-  let editor: Editor;
-  beforeEach(() => {
-    editor = new Editor({ extensions: getHeadlessExtensions() });
-    editor.commands.setContent('<p>alpha beta</p><p>gamma</p>');
-    vi.mocked(handleContentPrint).mockClear();
-  });
-  afterEach(() => editor.destroy());
-
-  const withBreak = () => {
-    const doc = editor.state.doc;
-    const pos = textPos(doc, 'beta');
-    const placement: Placement = {
-      breaks: [{ kind: 'inText', pos }],
-      pageStarts: [
-        { kind: 'before', pos: 0 },
-        { kind: 'inText', pos },
-      ],
-      pageCount: 2,
-      spacers: [],
-    };
-    (editor.storage as unknown as Record<string, unknown>).pagination = {
-      flush: () => placement,
-    };
-  };
-
-  it('returns false and prints nothing without registered inputs', async () => {
-    expect(await printPagesTab(editor)).toBe(false);
-    expect(handleContentPrint).not.toHaveBeenCalled();
-  });
-
-  it('returns false for a Pageless pageSetup', async () => {
-    setPrintInputs(editor, () => ({
-      pageSetup: { mode: 'pageless', paper: 'a4' },
-      isPagesActive: false,
-    }));
-    expect(await printPagesTab(editor)).toBe(false);
-    expect(handleContentPrint).not.toHaveBeenCalled();
-  });
-
-  it('prints with the Pages options and the live placement', async () => {
-    setPrintInputs(editor, () => ({ pageSetup: pages, isPagesActive: true }));
-    withBreak();
-    expect(await printPagesTab(editor)).toBe(true);
-    const [html, options] = vi.mocked(handleContentPrint).mock.calls[0];
-    expect(options?.pageSetup).toEqual(pages);
-    expect(html).toContain('data-print-break');
-  });
-
-  it('Pages wanted but inactive prints Pages CSS with no breaks', async () => {
-    setPrintInputs(editor, () => ({
-      pageSetup: { mode: 'pages', paper: 'letter' },
-      isPagesActive: false,
-    }));
-    await printPagesTab(editor);
-    const [html, options] = vi.mocked(handleContentPrint).mock.calls[0];
-    expect(options?.pageSetup?.paper).toBe('letter');
-    expect(html).not.toContain('data-print-break');
-  });
-
-  it('setPrintInputs(editor, null) unregisters', async () => {
-    setPrintInputs(editor, () => ({ pageSetup: pages, isPagesActive: false }));
-    setPrintInputs(editor, null);
-    expect(await printPagesTab(editor)).toBe(false);
   });
 });

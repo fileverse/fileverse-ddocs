@@ -53,8 +53,8 @@ export const Pagination = Extension.create<
   // Storage is copied out of addStorage, so flush binds to the final object.
   onBeforeCreate() {
     const storage = this.storage;
-    storage.flush = () => {
-      controllers.get(storage)?.flush();
+    storage.flush = (options) => {
+      controllers.get(storage)?.flush(options);
       return storage.failed ? null : storage.store.get().placement;
     };
     storage.isIdle = () => controllers.get(storage)?.isIdle() ?? true;

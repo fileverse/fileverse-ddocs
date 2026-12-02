@@ -1,7 +1,7 @@
 import { Editor, Range } from '@tiptap/core';
 import { startImageUpload } from './upload-images';
 import { validateImageExtension } from './check-image-type';
-import { IMG_UPLOAD_SETTINGS } from '../components/editor-utils';
+import { IMG_UPLOAD_SETTINGS } from './img-upload-settings';
 import { IpfsImageUploadResponse } from '../types';
 import { caretStyle, filterSplittable } from '../extensions/caret-marks';
 

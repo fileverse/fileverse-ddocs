@@ -1,14 +1,16 @@
-import type { Editor } from '@tiptap/core';
+import type { AnyExtension, Editor } from '@tiptap/core';
 import type { EditorView } from '@tiptap/pm/view';
 import type { DdocProps, PageSetup } from '../../types';
 import { getTemporaryEditor } from '../../utils/helpers';
 import { getZoomScale } from '../../utils/zoom';
-import {
-  handleContentPrint,
-  type ContentPrintOptions,
-} from '../../utils/handle-print';
+import type { ExportErrorHandler } from '../../utils/export-watchdog';
+import type { ContentPrintOptions } from '../../utils/handle-print';
 import { renderMermaidBlocks } from '../code-block/render-mermaid-html';
+import { STAGE_HOST_ATTR } from '../../export-stage/stage-host-attr';
 import { searchForSecureImageNodeAndEmbedImageContent } from '../mardown-paste-handler';
+import { ExportStageError } from '../../export-stage/stage-ready';
+import { mermaidBlockViews } from '../../export-stage/stage-mermaid-views';
+import { tweetBoxes } from '../../export-stage/stage-tweet-heights';
 import { collectLeaves } from './collect-leaves';
 import { PageGrid } from './page-grid';
 import { place, type Placement } from './place';
@@ -179,24 +181,39 @@ const repeatedHeaderRows = (placement: Placement): BlockAttrs =>
 // Mermaid blocks the live editor shows as source: Pages prints a diagram in
 // the state it shows, so these stay code.
 const MERMAID_SOURCE = 'data-print-mermaid-source';
-const mermaidSourceBlocks = (editor: Editor) => {
-  const out: { pos: number; attrs: Record<string, string> }[] = [];
+const mermaidSourceBlocks = (editor: Editor) =>
+  mermaidBlockViews(editor)
+    .filter((block) => block.view === 'source')
+    .map(({ pos }) => ({ pos, attrs: { [MERMAID_SOURCE]: '' } }));
+
+// Images the editor shows as failed keep the height they have on screen:
+// Gecko prints a failed image as a square of its width.
+const failedMediaHeights = (editor: Editor): BlockAttrs => {
+  const out: BlockAttrs = [];
   editor.state.doc.descendants((node, pos) => {
-    if (node.type.name !== 'codeBlock' || node.attrs.language !== 'mermaid') {
-      return true;
-    }
-    const el = editor.view.nodeDOM(pos);
-    const pre =
-      el instanceof HTMLElement
-        ? (el.closest('pre') ?? el.querySelector('pre') ?? el)
-        : null;
-    if (pre?.getAttribute('data-mermaid-view') === 'source') {
-      out.push({ pos, attrs: { [MERMAID_SOURCE]: '' } });
+    if (node.type.name !== 'resizableMedia') return true;
+    const dom = editor.view.nodeDOM(pos);
+    const img = dom instanceof HTMLElement ? dom.querySelector('img') : null;
+    if (img?.complete && !img.naturalWidth) {
+      out.push({
+        pos,
+        attrs: { style: `--ddoc-failed-media-h: ${img.offsetHeight}px` },
+      });
     }
     return false;
   });
   return out;
 };
+
+// A tweet prints as its link, in a box as tall as its layout shows it (the
+// card in an open editor): the page breaks were made for that height.
+const tweetBoxHeights = (editor: Editor): BlockAttrs =>
+  tweetBoxes(editor)
+    .filter((box) => box.height > 0)
+    .map(({ pos, height }) => ({
+      pos,
+      attrs: { style: `--ddoc-tweet-h: ${height}px` },
+    }));
 
 // The live layout's placement, so print breaks where the screen does. Null
 // (extension idle or failed) lets buildPrintHtml measure afresh.
@@ -223,11 +240,15 @@ export async function buildPrintHtml(args: {
   const liveDoc = editor.state.doc;
   const isPages = pageSetup?.mode === 'pages';
 
-  let placement: Placement | null =
+  const placement: Placement | null =
     isPages && isPagesActive
       ? (args.placement ??
         getPrintBreaks(editor.view, new PageGrid(pageSetup.paper, orientation)))
       : null;
+
+  // Read with the placement: a card that loads during the awaits below
+  // would print taller than the breaks allow.
+  const tweetHeights = isPages ? tweetBoxHeights(editor) : [];
 
   const embedded = await searchForSecureImageNodeAndEmbedImageContent(
     liveDoc,
@@ -237,10 +258,10 @@ export async function buildPrintHtml(args: {
   );
   // Break positions are only valid while the structure is the same.
   if (placement && embedded.content.size !== liveDoc.content.size) {
-    console.warn(
-      `ddoc pages: image embedding changed the document size (${liveDoc.content.size} -> ${embedded.content.size}); printing without page breaks`,
+    throw new ExportStageError(
+      'images',
+      'Image embedding changed the document; the page breaks no longer fit',
     );
-    placement = null;
   }
 
   let html: string;
@@ -254,6 +275,8 @@ export async function buildPrintHtml(args: {
       sameStructure
         ? [
             ...mermaidSourceBlocks(editor),
+            ...failedMediaHeights(editor),
+            ...tweetHeights,
             ...orderedListMargins(editor),
             ...(placement
               ? [
@@ -272,10 +295,10 @@ export async function buildPrintHtml(args: {
     html = temporaryEditor.getHTML();
     temporaryEditor.destroy();
   }
-  html = await renderMermaidBlocks(
-    html,
-    isPages ? { skip: (pre) => pre.hasAttribute(MERMAID_SOURCE) } : {},
-  );
+  html = await renderMermaidBlocks(html, {
+    ...(isPages ? { skip: (pre) => pre.hasAttribute(MERMAID_SOURCE) } : {}),
+    container: editor.view.dom.closest(`[${STAGE_HOST_ATTR}]`),
+  });
   if (args.debugMarkers) html = addDebugMarkers(html);
 
   return {
@@ -286,10 +309,19 @@ export async function buildPrintHtml(args: {
   };
 }
 
-export type PrintInputs = Omit<
-  Parameters<typeof buildPrintHtml>[0],
-  'editor' | 'placement'
->;
+export type PrintInputs = {
+  pageSetup?: PageSetup;
+  orientation?: 'portrait' | 'landscape';
+  isPagesActive: boolean;
+  ipfsImageFetchFn?: DdocProps['ipfsImageFetchFn'];
+  fetchV1ImageFn?: DdocProps['fetchV1ImageFn'];
+  debugMarkers?: boolean;
+  fontFamily?: string;
+  stageExtensions?: () => AnyExtension[];
+  onExportError?: ExportErrorHandler;
+  // As the code block's isPreviewMode: !editor.isEditable || suggestion mode.
+  isPreviewMode?: boolean;
+};
 
 const printInputsByEditor = new WeakMap<Editor, () => PrintInputs>();
 
@@ -303,18 +335,4 @@ export function setPrintInputs(
 
 export function getPrintInputs(editor: Editor): PrintInputs | undefined {
   return printInputsByEditor.get(editor)?.();
-}
-
-// Prints the tab through the Pages pipeline. False (nothing printed) means the
-// caller keeps its Pageless path.
-export async function printPagesTab(editor: Editor): Promise<boolean> {
-  const inputs = getPrintInputs(editor);
-  if (inputs?.pageSetup?.mode !== 'pages') return false;
-  const { html, options } = await buildPrintHtml({
-    editor,
-    ...inputs,
-    placement: resolvePrintPlacement(editor, inputs.isPagesActive),
-  });
-  handleContentPrint(html, options);
-  return true;
 }

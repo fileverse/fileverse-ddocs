@@ -109,11 +109,10 @@ export const getResizableMediaNodeView =
         };
       } else {
         resizableImgRef.current.onload = () => {
+          const img = resizableImgRef.current as HTMLImageElement | null;
+          if (!img) return;
           // Aspect Ratio from its original size
-          setAspectRatio(
-            (resizableImgRef.current as HTMLImageElement).naturalWidth /
-              (resizableImgRef.current as HTMLImageElement).naturalHeight,
-          );
+          setAspectRatio(img.naturalWidth / img.naturalHeight);
         };
       }
 

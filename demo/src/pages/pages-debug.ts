@@ -3,8 +3,14 @@ import type { EditorView } from '@tiptap/pm/view';
 import * as Y from 'yjs';
 import {
   buildPrintHtml,
+  getPrintInputs,
   type PagesPrintBreaks,
 } from '../../../package/extensions/pagination/print';
+import {
+  layoutSourceFor,
+  stageSourceFor,
+  tabPrintPart,
+} from '../../../package/export-stage/print-tab';
 import {
   collectLeaves,
   SPACER_CLASS,
@@ -17,10 +23,15 @@ import {
   PAGE_GAP,
   PageGrid,
 } from '../../../package/extensions/pagination/page-grid';
+import { buildPrintDocument } from '../../../package/export-stage/print-document';
+import { readMermaidViews } from '../../../package/export-stage/stage-mermaid-views';
+import { readTweetHeights } from '../../../package/export-stage/stage-tweet-heights';
+import { buildHeadlessStageExtensions } from '../../../package/export-stage/stage-extensions';
 import { mountContentPrintHost } from '../../../package/utils/handle-print';
 import { getZoomScale } from '../../../package/utils/zoom';
 import type { DocumentStyling } from '../../../package/types';
 import { measurePrintParity } from './print-parity';
+import { runStageCheck, type StageCheckResult } from './stage-check';
 
 export type PagesDebugDeps = {
   getEditor: () => Editor | null | undefined;
@@ -49,8 +60,14 @@ export type PagesDebugApi = {
   writes: () => string[];
   parity: () => Promise<ReturnType<typeof measurePrintParity> | null>;
   mountPrint: (debugMarkers: boolean) => Promise<void>;
+  // The same doc printed through an export stage instead of the live layout.
+  mountStagePrint: (debugMarkers: boolean) => Promise<void>;
+  // What File > Print builds for the open tab (printTabThroughLayout).
+  mountTabPrint: (debugMarkers: boolean) => Promise<void>;
   unmountPrint: () => void;
+  printColors: () => string[];
   setZoomLevel: (zoom: string) => void;
+  stageCheck: () => Promise<StageCheckResult | null>;
 };
 
 declare global {
@@ -221,6 +238,36 @@ export function checkSheets(
   return { ok: problems.length === 0, problems };
 }
 
+// The paper's background (html, body), then `tag|color|backgroundColor|
+// borderColor` of the print root and of every element in it with a class or
+// data-type, in document order.
+export const printColors = (): string[] => {
+  const root = document.querySelector<HTMLElement>(
+    '.ddoc-print-host .print-content-root',
+  );
+  if (!root) return [];
+  const paper = [document.documentElement, document.body].map(
+    (el) =>
+      `${el.tagName.toLowerCase()}|${getComputedStyle(el).backgroundColor}`,
+  );
+  const elements = [
+    root,
+    ...root.querySelectorAll<HTMLElement>('[class], [data-type]'),
+  ];
+  return [
+    ...paper,
+    ...elements.map((el) => {
+      const style = getComputedStyle(el);
+      return [
+        el.tagName.toLowerCase(),
+        style.color,
+        style.backgroundColor,
+        style.borderColor,
+      ].join('|');
+    }),
+  ];
+};
+
 // window.__ddocPages: the hook scripts/pages-print-check.cjs drives.
 export const installPagesDebug = (deps: PagesDebugDeps) => {
   let cleanup: (() => void) | null = null;
@@ -297,11 +344,62 @@ export const installPagesDebug = (deps: PagesDebugDeps) => {
       const built = await buildPagesPrint(deps, debugMarkers);
       if (built) cleanup = mountContentPrintHost(built.html, built.options).cleanup;
     },
+    mountStagePrint: async (debugMarkers) => {
+      cleanup?.();
+      cleanup = null;
+      const editor = deps.getEditor();
+      if (!editor || editor.isDestroyed) return;
+      const styling = deps.getStyling();
+      const schemaVersion =
+        deps.getYdoc?.()?.getMap('ddocMeta').get('schemaVersion') === 2
+          ? 2
+          : 1;
+      const built = await buildPrintDocument({
+        parts: [
+          {
+            kind: 'stage',
+            content: editor.getJSON(),
+            mermaidViews: {
+              blocks: readMermaidViews(editor),
+              fallback: 'preview',
+            },
+            tweetHeights: readTweetHeights(editor),
+          },
+        ],
+        stage: {
+          extensions: buildHeadlessStageExtensions({ schemaVersion }),
+          schemaVersion,
+          documentStyling: styling,
+          customCSS: styling?.customCSS,
+        },
+        debugMarkers,
+      });
+      cleanup = mountContentPrintHost(built.html, built.options).cleanup;
+    },
+    mountTabPrint: async (debugMarkers) => {
+      cleanup?.();
+      cleanup = null;
+      const editor = deps.getEditor();
+      if (!editor || editor.isDestroyed) return;
+      const registered = getPrintInputs(editor);
+      const inputs = registered && { ...registered, debugMarkers };
+      const built = await buildPrintDocument({
+        parts: [tabPrintPart(editor, inputs)],
+        stage:
+          layoutSourceFor(editor, inputs) === 'stage'
+            ? stageSourceFor(editor, inputs)
+            : undefined,
+        debugMarkers,
+      });
+      cleanup = mountContentPrintHost(built.html, built.options).cleanup;
+    },
     unmountPrint: () => {
       cleanup?.();
       cleanup = null;
     },
+    printColors,
     setZoomLevel: deps.setZoomLevel,
+    stageCheck: () => runStageCheck(deps),
   };
   window.__ddocPages = api;
   return api;

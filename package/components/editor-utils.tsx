@@ -43,23 +43,11 @@ import {
 import { useEditorMediaQuery } from '../hooks/use-editor-media-query';
 import { colors, textColors } from '../utils/colors';
 import { validateImageExtension } from '../utils/check-image-type';
-import { ContentPrintOptions, handleContentPrint } from '../utils/handle-print';
-import {
-  buildPrintHtml,
-  getPrintInputs,
-  resolvePrintPlacement,
-} from '../extensions/pagination/print';
+import { printTabThroughLayout } from '../export-stage/print-tab';
 import { useCommentRefs } from '../stores/comment-store-provider';
-import { searchForSecureImageNodeAndEmbedImageContent } from '../extensions/mardown-paste-handler';
-import { renderMermaidBlocks } from '../extensions/code-block/render-mermaid-html';
 import { listAtSelection } from '../extensions/list-toggle';
-import { inlineLoader } from '../utils/inline-loader';
 import { IpfsImageFetchPayload, IpfsImageUploadResponse } from '../types';
-import {
-  ExportErrorHandler,
-  startExportWatchdog,
-} from '../utils/export-watchdog';
-import { getTemporaryEditor } from '../utils/helpers';
+import type { ExportErrorHandler } from '../utils/export-watchdog';
 import { extractTitleFromContent } from '../utils/extract-title-from-content';
 import { getContrastColor } from '../utils/color-utils';
 import { formatAo3Html } from '../utils/format-ao3-html';
@@ -143,16 +131,8 @@ export const ERR_MSG_MAP = {
   IMAGE_SIZE: 'Image size should be less than 10MB',
 };
 
-export const IMG_UPLOAD_SETTINGS = {
-  Extended: {
-    maxSize: 1024 * 1024 * 10,
-    errorMsg: 'Image size should be less than 10MB',
-  },
-  Base: {
-    maxSize: 1024 * 100,
-    errorMsg: 'Image size should be less than 100kb',
-  },
-};
+import { IMG_UPLOAD_SETTINGS } from '../utils/img-upload-settings';
+export { IMG_UPLOAD_SETTINGS };
 
 export function shortcutAction(
   event: Pick<
@@ -719,67 +699,14 @@ export const useEditorToolbar = ({
     [onError],
   );
 
-  const printAsPdf = async (format: string, withLoader: boolean) => {
+  const printAsPdf = async (format: 'pdf' | 'print', withLoader: boolean) => {
     if (!editor) return;
-    const loaderUi = withLoader
-      ? inlineLoader(editor, 'Exporting PDF file ...')
-      : null;
-    const loader = loaderUi?.showLoader();
-    let stage = 'pages-build';
-    const stopWatchdog = startExportWatchdog(
+    await printTabThroughLayout(editor, {
       format,
-      () => stage,
+      showProgress: withLoader,
       onExportError,
-    );
-    try {
-      let printable: { html: string; options?: ContentPrintOptions } | null =
-        null;
-      const inputs = getPrintInputs(editor);
-      if (inputs?.pageSetup?.mode === 'pages') {
-        try {
-          printable = await buildPrintHtml({
-            editor,
-            ...inputs,
-            placement: resolvePrintPlacement(editor, inputs.isPagesActive),
-          });
-        } catch (error) {
-          console.error('Pages print failed, using the plain path', error);
-          onExportError?.(error, { format, stage });
-        }
-      }
-      if (!printable) {
-        stage = 'embed-images';
-        const docWithEmbedImageContent =
-          await searchForSecureImageNodeAndEmbedImageContent(
-            editor.state.doc,
-            ipfsImageFetchFn,
-            fetchV1ImageFn,
-            true,
-          );
-        stage = 'render-html';
-        const temporalEditor = getTemporaryEditor(
-          editor,
-          docWithEmbedImageContent.toJSON(),
-        );
-        try {
-          const rawHtml = temporalEditor.getHTML();
-          stage = 'render-mermaid';
-          printable = { html: await renderMermaidBlocks(rawHtml) };
-        } finally {
-          temporalEditor.destroy();
-        }
-      }
-      stage = 'print';
-      // rAF pauses in a hidden tab, so a parked print is not a hang.
-      stopWatchdog();
-      await handleContentPrint(printable.html, printable.options);
-    } catch (error) {
-      if (!onExportError) throw error;
-      onExportError(error, { format, stage });
-    } finally {
-      stopWatchdog();
-      loaderUi?.removeLoader(loader);
-    }
+      fetchers: { ipfsImageFetchFn, fetchV1ImageFn },
+    });
   };
 
   const exportOptions: Array<IEditorToolElement | null> = [

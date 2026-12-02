@@ -60,14 +60,15 @@ export const dedupeResolvedExtensions = (extensions: AnyExtension[]) => {
   return extensions.filter((extension) => !regenerated.has(extension.name));
 };
 
-export const getTemporaryEditor = (editor: Editor, content: JSONContent) => {
-  const isCollaborationExtension = (name: string) =>
-    name.toLowerCase().startsWith('collaboration');
+/** The editor's resolved extensions, deduplicated, minus Collaboration*. */
+export const extensionsWithoutCollaboration = (editor: Editor) =>
+  dedupeResolvedExtensions(editor.extensionManager.extensions).filter(
+    (extension) => !extension.name.toLowerCase().startsWith('collaboration'),
+  );
 
+export const getTemporaryEditor = (editor: Editor, content: JSONContent) => {
   const temporalEditor = new Editor({
-    extensions: dedupeResolvedExtensions(
-      editor.extensionManager.extensions,
-    ).filter((extension) => !isCollaborationExtension(extension.name)),
+    extensions: extensionsWithoutCollaboration(editor),
     content,
   });
   return temporalEditor;

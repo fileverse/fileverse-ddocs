@@ -43,12 +43,9 @@ import {
 } from '../extensions/comment/comment-decoration-plugin';
 import { SuggestionTrackingExtension } from '../extensions/suggestion/suggestion-tracking-extension';
 import type { createCommentStore } from '../stores/comment-store';
-import {
-  createPageCounter,
-  handleContentPrint,
-  handlePrint,
-} from '../utils/handle-print';
-import { printPagesTab } from '../extensions/pagination/print';
+import { createPageCounter, handlePrint } from '../utils/handle-print';
+import { printTabThroughLayout } from '../export-stage/print-tab';
+import { TAB_EDITOR_ATTRIBUTES } from '../utils/tab-editor-attributes';
 import {
   isBlackOrWhiteShade,
   isPastedBlackOrWhiteShade,
@@ -125,29 +122,10 @@ export const printTab = (
   slides: string[],
 ) => {
   if (isPresentationMode) return handlePrint(slides);
-  return printPagesTab(editor).then(
-    (done) => {
-      if (!done) handleContentPrint(editor.getHTML());
-    },
-    (error) => {
-      console.error('Pages print failed, using the plain path', error);
-      handleContentPrint(editor.getHTML());
-    },
-  );
+  return printTabThroughLayout(editor, { format: 'print' });
 };
 
-// The single source of truth for the tab editor's construction-time
-// `editorProps.attributes` (the `main-doc-editor`/prose classes,
-// `spellcheck`, `suppressContentEditableWarning`). Extracted to a named,
-// independently-testable constant so a future local `attributes:` key
-// added inline at the `new Editor({ editorProps: { ... } })` call site
-// below can't silently collide with — and replace — the spread of
-// `DdocEditorProps` the way the pre-existing bug did (a later `attributes:`
-// key in the same object literal overwrites the earlier one from
-// `...DdocEditorProps`, rather than merging).
-export const TAB_EDITOR_ATTRIBUTES: Record<string, string> = {
-  ...(DdocEditorProps.attributes as Record<string, string>),
-};
+export { TAB_EDITOR_ATTRIBUTES };
 
 const usercolors = [
   '#30bced',
@@ -392,6 +370,7 @@ export const useTabEditor = ({
 
   const {
     buildExtensionsForTab,
+    buildStageExtensions,
     commentAnchorsRef,
     draftAnchorsRef,
     storeApiRef,
@@ -1547,6 +1526,7 @@ export const useTabEditor = ({
     setActiveCommentId,
     focusCommentWithActiveId,
     isContentLoading,
+    buildStageExtensions,
     commentAnchorsRef,
     draftAnchorsRef,
     storeApiRef,
@@ -1675,6 +1655,184 @@ interface UseExtensionStackArgs {
   docSchemaVersion?: number;
 }
 
+export interface ExtensionSetDeps {
+  ydoc: Y.Doc;
+  handleExtensionError: (error: string) => void;
+  handleCopyHeadingLink: (link: string) => void;
+  ipfsImageUploadFn?: DdocProps['ipfsImageUploadFn'];
+  ipfsImageFetchFn?: DdocProps['ipfsImageFetchFn'];
+  fetchV1ImageFn?: DdocProps['fetchV1ImageFn'];
+  onTocUpdateForTab: (
+    tabId: string,
+    data: ToCItemType[],
+    isCreate: boolean | undefined,
+  ) => void;
+  onCommentActivated: (tabId: string, commentId: string) => void;
+  hasAvailableModels: boolean;
+  dBlockRuntimeStateRef: DBlockRuntimeStateRef;
+  createSlashCommand: () => AnyExtension;
+  externalExtensions?: Record<string, AnyExtension>;
+  activeModel?: DdocProps['activeModel'];
+  maxTokens?: number;
+  docSchemaVersion: number;
+  commentAnchorsRef: MutableRefObject<CommentAnchor[]>;
+  draftAnchorsRef: MutableRefObject<CommentAnchor[]>;
+  activeCommentIdRef: MutableRefObject<string | null>;
+  isSuggestionModeRef: MutableRefObject<boolean>;
+  storeApiRef: MutableRefObject<ReturnType<typeof createCommentStore> | null>;
+}
+
+const noop = () => undefined;
+
+/**
+ * One builder for both sets so they cannot drift. A tab id gives the live
+ * editor's set; null gives the export stage's: same nodes and marks, but no
+ * Collaboration, no live callbacks and no editing-only extensions.
+ */
+export const buildTabExtensions = (
+  deps: ExtensionSetDeps,
+  tabId: string | null,
+): AnyExtension[] => {
+  const {
+    ydoc,
+    hasAvailableModels,
+    dBlockRuntimeStateRef,
+    docSchemaVersion,
+    externalExtensions,
+    activeModel,
+  } = deps;
+  const live = tabId !== null;
+  const ipfsImageUploadFn = live ? deps.ipfsImageUploadFn : undefined;
+  const onCopyHeadingLink = live ? deps.handleCopyHeadingLink : noop;
+
+  const commentExtension = Comment.configure({
+    HTMLAttributes: {
+      class: 'inline-comment',
+    },
+    onCommentActivated: (commentId: string) => {
+      if (live) deps.onCommentActivated(tabId, commentId);
+    },
+  });
+
+  const liveOnlyBefore: AnyExtension[] = live
+    ? [deps.createSlashCommand(), customTextInputRules]
+    : [];
+  const liveOnlyAfter: AnyExtension[] = live
+    ? [
+        Collaboration.configure({
+          document: ydoc,
+          field: tabId,
+        }),
+        CommentDecorationExtension.configure({
+          getAnchors: () => [
+            ...deps.commentAnchorsRef.current,
+            ...deps.draftAnchorsRef.current,
+          ],
+          getActiveCommentId: () => deps.activeCommentIdRef.current,
+        }),
+        SuggestionTrackingExtension.configure({
+          getIsSuggestionMode: () => deps.isSuggestionModeRef.current,
+          onTextInput: (text) =>
+            deps.storeApiRef.current?.getState().appendToDraftAtCursor(text),
+          onBreak: (shift) =>
+            deps.storeApiRef.current
+              ?.getState()
+              .appendBreakToDraftAtCursor(shift),
+          onReplaceTyping: (from, to, text) => {
+            const state = deps.storeApiRef.current?.getState();
+            if (!state) return;
+            state.startDeleteDraft(from, to);
+            state.appendToDraftAtCursor(text);
+          },
+          onDeleteSelection: (from, to) =>
+            deps.storeApiRef.current?.getState().startDeleteDraft(from, to),
+          onPasteLink: (from, to, href) =>
+            deps.storeApiRef.current?.getState().startLinkDraft(from, to, href),
+          onUnsupportedPaste: () =>
+            toast({
+              title:
+                'Suggestion mode only supports single-line plain text paste.',
+              toastType: 'mini',
+            }),
+          onDeleteAtCursor: (direction) =>
+            deps.storeApiRef.current
+              ?.getState()
+              .deleteAtCursorOrUndoActiveDraft(direction),
+          onDeleteRangeWithoutSelection: (from, to) =>
+            deps.storeApiRef.current
+              ?.getState()
+              .deleteRangeOrUndoActiveDraft(from, to),
+          onUndo: () =>
+            deps.storeApiRef.current
+              ?.getState()
+              .undoLastKeystrokeInActiveDraft(),
+        }),
+      ]
+    : [];
+
+  const coreExtensions: AnyExtension[] = [
+    ...defaultExtensions({
+      onError: live ? deps.handleExtensionError : noop,
+      ipfsImageUploadFn,
+      onCopyHeadingLink,
+      ipfsImageFetchFn: deps.ipfsImageFetchFn,
+      fetchV1ImageFn: deps.fetchV1ImageFn,
+      onTocUpdate: (data, isCreate) => {
+        if (live) deps.onTocUpdateForTab(tabId, data, isCreate);
+      },
+      hasAvailableModels,
+      dBlockRuntimeStateRef,
+      schemaVersion: docSchemaVersion,
+    }),
+    ...liveOnlyBefore,
+    PageBreak,
+    Pagination,
+    commentExtension,
+    ...liveOnlyAfter,
+    ...(externalExtensions
+      ? (Object.values(externalExtensions) as AnyExtension[])
+      : []),
+  ] as AnyExtension[];
+
+  if (!activeModel) {
+    return coreExtensions;
+  }
+
+  return [
+    ...coreExtensions.filter(
+      (ext) =>
+        ext.name !== 'aiAutocomplete' &&
+        ext.name !== 'aiWriter' &&
+        ext.name !== 'dBlock' &&
+        ext.name !== 'slash-command',
+    ),
+    ...(live
+      ? [
+          AiAutocomplete.configure({
+            model: activeModel,
+            endpoint: activeModel.endpoint,
+            maxTokens: deps.maxTokens,
+            temperature: 0.1,
+            tone: 'neutral',
+          }),
+        ]
+      : []),
+    AIWriter,
+    // v2 has no dBlock: the filter above removed nothing, re-add nothing.
+    ...(docSchemaVersion >= 2
+      ? []
+      : [
+          createDBlockExtension({
+            hasAvailableModels,
+            ipfsImageUploadFn,
+            onCopyHeadingLink,
+            getRuntimeState: () => dBlockRuntimeStateRef.current,
+          }),
+        ]),
+    ...(live ? [deps.createSlashCommand()] : []),
+  ] as AnyExtension[];
+};
+
 const useEditorExtension = ({
   ydoc,
   onError,
@@ -1764,138 +1922,64 @@ const useEditorExtension = ({
     null,
   );
 
-  const buildExtensionsForTab = useCallback(
-    (tabId: string) => {
-      const tabCommentExtension = Comment.configure({
-        HTMLAttributes: {
-          class: 'inline-comment',
-        },
-        onCommentActivated: (commentId: string) =>
-          onCommentActivated(tabId, commentId),
-      });
-
-      const coreExtensions: AnyExtension[] = [
-        ...defaultExtensions({
-          onError: handleExtensionError,
-          ipfsImageUploadFn,
-          onCopyHeadingLink: handleCopyHeadingLink,
-          ipfsImageFetchFn,
-          fetchV1ImageFn,
-          onTocUpdate: (data, isCreate) =>
-            onTocUpdateForTab(tabId, data, isCreate),
-          hasAvailableModels,
-          dBlockRuntimeStateRef,
-          schemaVersion: docSchemaVersion,
-        }),
-        createSlashCommand(),
-        customTextInputRules,
-        PageBreak,
-        Pagination,
-        tabCommentExtension,
-        Collaboration.configure({
-          document: ydoc,
-          field: tabId,
-        }),
-        CommentDecorationExtension.configure({
-          getAnchors: () => [
-            ...commentAnchorsRef.current,
-            ...draftAnchorsRef.current,
-          ],
-          getActiveCommentId: () => activeCommentIdRef.current,
-        }),
-        SuggestionTrackingExtension.configure({
-          getIsSuggestionMode: () => isSuggestionModeRef.current,
-          onTextInput: (text) =>
-            storeApiRef.current?.getState().appendToDraftAtCursor(text),
-          onBreak: (shift) =>
-            storeApiRef.current?.getState().appendBreakToDraftAtCursor(shift),
-          onReplaceTyping: (from, to, text) => {
-            const state = storeApiRef.current?.getState();
-            if (!state) return;
-            state.startDeleteDraft(from, to);
-            state.appendToDraftAtCursor(text);
-          },
-          onDeleteSelection: (from, to) =>
-            storeApiRef.current?.getState().startDeleteDraft(from, to),
-          onPasteLink: (from, to, href) =>
-            storeApiRef.current?.getState().startLinkDraft(from, to, href),
-          onUnsupportedPaste: () =>
-            toast({
-              title:
-                'Suggestion mode only supports single-line plain text paste.',
-              toastType: 'mini',
-            }),
-          onDeleteAtCursor: (direction) =>
-            storeApiRef.current
-              ?.getState()
-              .deleteAtCursorOrUndoActiveDraft(direction),
-          onDeleteRangeWithoutSelection: (from, to) =>
-            storeApiRef.current
-              ?.getState()
-              .deleteRangeOrUndoActiveDraft(from, to),
-          onUndo: () =>
-            storeApiRef.current?.getState().undoLastKeystrokeInActiveDraft(),
-        }),
-        ...(externalExtensions
-          ? (Object.values(externalExtensions) as AnyExtension[])
-          : []),
-      ] as AnyExtension[];
-
-      if (!activeModel) {
-        return coreExtensions;
-      }
-
-      return [
-        ...coreExtensions.filter(
-          (ext) =>
-            ext.name !== 'aiAutocomplete' &&
-            ext.name !== 'aiWriter' &&
-            ext.name !== 'dBlock' &&
-            ext.name !== 'slash-command',
-        ),
-        AiAutocomplete.configure({
-          model: activeModel,
-          endpoint: activeModel.endpoint,
-          maxTokens: maxTokens,
-          temperature: 0.1,
-          tone: 'neutral',
-        }),
-        AIWriter,
-        // v2 has no dBlock: the filter above removed nothing, re-add nothing.
-        ...(docSchemaVersion >= 2
-          ? []
-          : [
-              createDBlockExtension({
-                hasAvailableModels,
-                ipfsImageUploadFn,
-                onCopyHeadingLink: handleCopyHeadingLink,
-                getRuntimeState: () => dBlockRuntimeStateRef.current,
-              }),
-            ]),
-        createSlashCommand(),
-      ] as AnyExtension[];
-    },
-    [
-      ipfsImageUploadFn,
+  const extensionSetDeps = useMemo<ExtensionSetDeps>(
+    () => ({
+      ydoc,
       handleExtensionError,
       handleCopyHeadingLink,
+      ipfsImageUploadFn,
       ipfsImageFetchFn,
       fetchV1ImageFn,
       onTocUpdateForTab,
+      onCommentActivated,
       hasAvailableModels,
       dBlockRuntimeStateRef,
       createSlashCommand,
-      ydoc,
       externalExtensions,
       activeModel,
       maxTokens,
-      onCommentActivated,
       docSchemaVersion,
+      commentAnchorsRef,
+      draftAnchorsRef,
+      activeCommentIdRef,
+      isSuggestionModeRef,
+      storeApiRef,
+    }),
+    [
+      ydoc,
+      handleExtensionError,
+      handleCopyHeadingLink,
+      ipfsImageUploadFn,
+      ipfsImageFetchFn,
+      fetchV1ImageFn,
+      onTocUpdateForTab,
+      onCommentActivated,
+      hasAvailableModels,
+      dBlockRuntimeStateRef,
+      createSlashCommand,
+      externalExtensions,
+      activeModel,
+      maxTokens,
+      docSchemaVersion,
+      commentAnchorsRef,
+      draftAnchorsRef,
+      storeApiRef,
     ],
+  );
+
+  const buildExtensionsForTab = useCallback(
+    (tabId: string) => buildTabExtensions(extensionSetDeps, tabId),
+    [extensionSetDeps],
+  );
+
+  const buildStageExtensions = useCallback(
+    () => buildTabExtensions(extensionSetDeps, null),
+    [extensionSetDeps],
   );
 
   return {
     buildExtensionsForTab,
+    buildStageExtensions,
     commentAnchorsRef,
     draftAnchorsRef,
     storeApiRef,
