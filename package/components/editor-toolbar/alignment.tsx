@@ -31,7 +31,7 @@ const AlignmentPicker = ({ editor }: { editor: Editor }) => {
           className={cn(
             'rounded w-8 h-8 p-1 flex justify-center items-center cursor-pointer transition',
             editor.isActive({ textAlign: alignment.value }) &&
-              '!bg-[hsl(var(--color-bg-brand))]',
+              '!bg-[hsl(var(--color-bg-brand))] color-text-on-brand',
           )}
         >
           <LucideIcon name={alignment.icon} />

@@ -2034,7 +2034,8 @@ ul[data-type='taskList'] li[data-checked='true'] > div > p > span {
   transition-timing-function: cubic-bezier(0.4, 0, 0.2, 1);
   transition-duration: 150ms;
 
-  .dark & {
+  .dark &,
+  .theme-ultra-dark & {
     background-color: #15521d;
   }
 }
@@ -2059,7 +2060,8 @@ ul[data-type='taskList'] li[data-checked='true'] > div > p > span {
     background-color: rgba(251, 52, 73, 0.08);
   }
 
-  .dark & {
+  .dark &,
+  .theme-ultra-dark & {
     background-color: #450a0a;
     text-decoration-color: #f87171;
 
@@ -2175,7 +2177,8 @@ ul[data-type='taskList'] li[data-checked='true'] > div > p > span {
   }
 
   .dark &,
-  .theme-green & {
+  .theme-green &,
+  .theme-ultra-dark & {
     color: #44ff00;
     background-color: rgba(255, 255, 255, 0.04);
 
@@ -2214,7 +2217,8 @@ ul[data-type='taskList'] li[data-checked='true'] > div > p > span {
   }
 
   .dark &,
-  .theme-green & {
+  .theme-green &,
+  .theme-ultra-dark & {
     color: #5bc3eb;
     text-decoration-color: rgba(91, 195, 235, 0.28);
 

@@ -111,7 +111,8 @@
   --color-editor-neutral-14: #808080;
 }
 .dark,
-.theme-green {
+.theme-green,
+.theme-ultra-dark {
   --color-editor-rose: #ff6161;
   --color-editor-rose-1: #ff9999;
   --color-editor-rose-2: #ffd1d1;
