@@ -4,11 +4,11 @@ import { getResponsiveThemeTextColor, getThemeStyle } from './document-styling';
 const canvas = { light: '#FEE6EF', dark: '#45031b' };
 
 describe('getThemeStyle', () => {
-  it('uses the dark value for Ultra Dark', () => {
+  it('uses the dark value for Dark Dark', () => {
     expect(getThemeStyle(canvas, 'theme-ultra-dark')).toBe('#45031b');
   });
 
-  it('prefers a value stored for Ultra Dark itself', () => {
+  it('prefers a value stored for Dark Dark itself', () => {
     expect(
       getThemeStyle(
         { ...canvas, 'theme-ultra-dark': '#111111' },
@@ -26,7 +26,7 @@ describe('getThemeStyle', () => {
 });
 
 describe('getResponsiveThemeTextColor', () => {
-  it('keeps the dark text color on Ultra Dark', () => {
+  it('keeps the dark text color on Dark Dark', () => {
     expect(
       getResponsiveThemeTextColor(
         { light: '#4C112F', dark: '#daffcc' },
@@ -35,7 +35,7 @@ describe('getResponsiveThemeTextColor', () => {
     ).toBe('#daffcc');
   });
 
-  it('flips hard black to white on Ultra Dark', () => {
+  it('flips hard black to white on Dark Dark', () => {
     expect(getResponsiveThemeTextColor('#000000', 'theme-ultra-dark')).toBe(
       '#FFFFFF',
     );
