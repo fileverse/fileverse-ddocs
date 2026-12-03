@@ -1737,7 +1737,8 @@ export const TextHeading = ({ editor }: { editor: Editor }) => {
           key={heading.title}
           className={cn(
             'gap-2',
-            heading.isActive() && '!bg-[hsl(var(--color-bg-brand))]',
+            heading.isActive() &&
+              '!bg-[hsl(var(--color-bg-brand))] color-text-on-brand',
           )}
         >
           <div className="flex h-10 w-10 items-center justify-center rounded color-bg-default color-text-default">

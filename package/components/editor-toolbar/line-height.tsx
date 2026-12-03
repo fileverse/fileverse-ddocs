@@ -33,11 +33,10 @@ const LineHeightPicker = ({
           onClick={() => onSetLineHeight(lineHeight.value)}
           key={lineHeight.value}
           className={cn(
-            'flex w-full items-center gap-2 rounded px-2 py-1 text-sm color-text-default transition min-w-[120px]',
-            {
-              ['!bg-[hsl(var(--color-bg-brand))]']:
-                currentLineHeight === lineHeight.value,
-            },
+            'flex w-full items-center gap-2 rounded px-2 py-1 text-sm transition min-w-[120px]',
+            currentLineHeight === lineHeight.value
+              ? '!bg-[hsl(var(--color-bg-brand))] color-text-on-brand'
+              : 'color-text-default',
           )}
         >
           {currentLineHeight === lineHeight.value ? (
