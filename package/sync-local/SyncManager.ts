@@ -1515,6 +1515,9 @@ export class SyncManager {
           onTitleUpdate: (encryptedTitle) => {
             this.callbacksRef?.onTitleUpdate?.(encryptedTitle);
           },
+          onShareIntentUpdate: (data) => {
+            this.callbacksRef?.onShareIntentUpdate?.(data);
+          },
           onWireFormat: (data) => {
             this.setWireFormat(data.wireFormat);
           },
