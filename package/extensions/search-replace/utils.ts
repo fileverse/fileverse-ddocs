@@ -1,6 +1,12 @@
 import type { Editor } from '@tiptap/core';
 import { useSearchReplaceStore } from '../../stores/search-replace-store';
 
+// Whitespace-only terms find nothing, as before the engine swap.
+export function applySearchTerm(editor: Editor, term: string) {
+  if (term.trim() === '') editor.commands.clearSearch();
+  else editor.commands.setSearchTerm(term);
+}
+
 export function setShowReplacePopoverWithData(
   editor: Editor,
   meta?: {
@@ -14,12 +20,12 @@ export function setShowReplacePopoverWithData(
   const prevSearchTerm = getState().searchTerm;
 
   if (selectedText === '') {
-    editor.commands.setSearchTerm(prevSearchTerm);
+    applySearchTerm(editor, prevSearchTerm);
   } else {
     setState({
       searchTerm: selectedText,
     });
-    editor.commands.setSearchTerm(selectedText);
+    applySearchTerm(editor, selectedText);
   }
   if (meta?.withReplaceOpen) {
     setState({

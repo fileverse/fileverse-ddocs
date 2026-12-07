@@ -185,6 +185,44 @@ describe('find', () => {
     expect(paragraphs(editor)).toEqual(['z axb']);
   });
 
+  it('scrolls to the next match after Replace', async () => {
+    const scroller = document.createElement('div');
+    scroller.setAttribute('data-editor-scroll-container', 'true');
+    Object.defineProperty(scroller, 'clientHeight', { value: 600 });
+    const scrollBy = vi.fn();
+    scroller.scrollBy = scrollBy;
+    document.body.appendChild(scroller);
+
+    editor.commands.setContent('<p>cat one</p><p>cat two</p><p>cat three</p>');
+    render(<SearchReplace editor={editor} />);
+    typeSearch('cat');
+    pressEnter();
+    typeReplace('dog');
+    fireEvent.click(screen.getByRole('button', { name: 'Replace' }));
+    // one scroll for the search, one for Enter, one for Replace
+    await vi.waitFor(() => expect(scrollBy).toHaveBeenCalledTimes(3));
+    scroller.remove();
+  });
+
+  it('finds nothing for a whitespace-only term', async () => {
+    editor.commands.setContent('<p>a b c</p>');
+    render(<SearchReplace editor={editor} />);
+    typeSearch(' ');
+    pressEnter();
+    expect(await screen.findByText('0/0')).toBeTruthy();
+  });
+
+  it('finds nothing when reopened with a whitespace-only term', async () => {
+    editor.commands.setContent('<p>a b c</p>');
+    useSearchReplaceStore.setState({
+      showSearchReplacePopover: false,
+      searchTerm: ' ',
+    });
+    render(<SearchReplace editor={editor} />);
+    fireEvent.keyDown(window, { code: 'KeyF', metaKey: true });
+    expect(await screen.findByText('0/0')).toBeTruthy();
+  });
+
   it('moves between matches in a view-only editor', async () => {
     editor.commands.setContent('<p>cat one</p><p>cat two</p><p>cat three</p>');
     editor.setEditable(false);

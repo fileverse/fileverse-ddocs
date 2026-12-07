@@ -16,7 +16,7 @@ import { AnimatePresence, motion } from 'framer-motion';
 import type { Editor } from '@tiptap/core';
 import { useEditorState } from '@tiptap/react';
 import { scrollIntoView } from '../../../utils/get-editor-scroll-container';
-import { setShowReplacePopoverWithData } from '../utils';
+import { applySearchTerm, setShowReplacePopoverWithData } from '../utils';
 import { useEventListener } from 'usehooks-ts';
 
 const SearchReplace = ({
@@ -87,7 +87,7 @@ const SearchReplace = ({
     () =>
       debounce((value: string) => {
         if (!editor) return;
-        editor.commands.setSearchTerm(value);
+        applySearchTerm(editor, value);
         gotoSelection();
       }, 350),
     [editor, gotoSelection],
@@ -153,6 +153,7 @@ const SearchReplace = ({
     if (!editor) return;
     pushSearchToEditor.flush();
     editor.commands.replace();
+    gotoSelection();
   }
 
   function handleReplaceAll() {
