@@ -56,7 +56,7 @@ const SHARED_SELECTORS: Record<string, string> = {
   '.hide-inline-comments': 'editor state class on the host element',
   '.ai-preview-editor': 'AI preview editor host',
   '.is-table': 'd-block wrapper state; scoping candidate',
-  '.search-result':
+  '.find-and-replace-result':
     'search/replace decoration inside content; scoping candidate',
   '.trigger-button': 'table cell menu trigger; scoping candidate',
   '.dropdown': 'table cell menu, portal-rendered; namespacing candidate',

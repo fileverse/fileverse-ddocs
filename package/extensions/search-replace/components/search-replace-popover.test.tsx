@@ -1,6 +1,8 @@
-import { fireEvent, render } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import type { Editor } from '@tiptap/core';
+import { Editor as ReactEditor } from '@tiptap/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { getHeadlessExtensions } from '../../../hooks/use-headless-editor';
 import { makeEditor } from '../../../utils/make-editor';
 import { useSearchReplaceStore } from '../../../stores/search-replace-store';
 import SearchReplace from './search-replace-popover';
@@ -96,5 +98,100 @@ describe('find and replace shortcut', () => {
     window.dispatchEvent(event);
     expect(event.defaultPrevented).toBe(false);
     expect(state().showSearchReplacePopover).toBe(false);
+  });
+});
+
+const paragraphs = (editor: Editor) => {
+  const out: string[] = [];
+  editor.state.doc.descendants((node) => {
+    if (node.type.name === 'paragraph') out.push(node.textContent);
+  });
+  return out;
+};
+
+const searchInput = () => screen.getByPlaceholderText('Search text...');
+const typeSearch = (value: string) =>
+  fireEvent.change(searchInput(), { target: { value } });
+const typeReplace = (value: string) =>
+  fireEvent.change(screen.getByPlaceholderText('Replace with...'), {
+    target: { value },
+  });
+// Enter flushes the search debounce and moves to the next match.
+const pressEnter = () => fireEvent.keyDown(searchInput(), { code: 'Enter' });
+
+const openFind = () => {
+  // ProseMirror scrolls to the match; jsdom has no window.scrollTo.
+  vi.spyOn(window, 'scrollTo').mockImplementation(() => {});
+  useSearchReplaceStore.setState({
+    showSearchReplacePopover: true,
+    showReplace: true,
+    searchTerm: '',
+    replaceTerm: '',
+  });
+};
+
+describe.each([
+  ['v1', 1],
+  ['v2', 2],
+])('replace — %s', (_label, schemaVersion) => {
+  let editor: Editor;
+
+  beforeEach(() => {
+    editor = new ReactEditor({
+      extensions: getHeadlessExtensions({ schemaVersion }),
+      textDirection: 'auto',
+    });
+    openFind();
+  });
+
+  afterEach(() => {
+    editor.destroy();
+    vi.restoreAllMocks();
+  });
+
+  it('replaces the match you navigated to, not the first one', async () => {
+    editor.commands.setContent('<p>cat one</p><p>cat two</p><p>cat three</p>');
+    render(<SearchReplace editor={editor} />);
+    typeSearch('cat');
+    pressEnter();
+    pressEnter();
+    typeReplace('dog');
+    fireEvent.click(screen.getByRole('button', { name: 'Replace' }));
+    expect(paragraphs(editor)).toEqual(['cat one', 'dog two', 'cat three']);
+    expect(await screen.findByText('2/2')).toBeTruthy();
+  });
+});
+
+describe('find', () => {
+  let editor: Editor;
+
+  beforeEach(() => {
+    editor = makeEditor();
+    openFind();
+  });
+
+  afterEach(() => {
+    editor.destroy();
+    vi.restoreAllMocks();
+  });
+
+  it('treats regex characters in the search term as plain text', () => {
+    editor.commands.setContent('<p>a.b axb</p>');
+    render(<SearchReplace editor={editor} />);
+    typeSearch('a.b');
+    pressEnter();
+    typeReplace('z');
+    fireEvent.click(screen.getByRole('button', { name: 'Replace All' }));
+    expect(paragraphs(editor)).toEqual(['z axb']);
+  });
+
+  it('moves between matches in a view-only editor', async () => {
+    editor.commands.setContent('<p>cat one</p><p>cat two</p><p>cat three</p>');
+    editor.setEditable(false);
+    render(<SearchReplace editor={editor} viewerMode="view-only" />);
+    typeSearch('cat');
+    pressEnter();
+    pressEnter();
+    expect(await screen.findByText('2/3')).toBeTruthy();
   });
 });

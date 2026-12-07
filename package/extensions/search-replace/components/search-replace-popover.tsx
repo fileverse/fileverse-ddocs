@@ -51,11 +51,11 @@ const SearchReplace = ({
     editor,
     selector: ({ editor: e }: { editor: Editor | null }) => {
       const search = showSearchReplacePopover
-        ? e?.storage.searchAndReplace
+        ? e?.storage.findAndReplace
         : undefined;
       return {
         resultCount: search?.results.length,
-        resultIndex: search?.resultIndex,
+        resultIndex: search?.currentIndex,
       };
     },
   });
@@ -65,8 +65,9 @@ const SearchReplace = ({
   const gotoSelection = useCallback(
     function gotoSelection() {
       if (!editor) return;
-      const { results, resultIndex } = editor.storage.searchAndReplace;
-      const current = results[resultIndex];
+      const search = editor.storage.findAndReplace;
+      if (!search || search.currentIndex === null) return;
+      const current = search.results[search.currentIndex];
       if (!current) return;
 
       const { node } = editor.view.domAtPos(current.from);
@@ -87,7 +88,6 @@ const SearchReplace = ({
       debounce((value: string) => {
         if (!editor) return;
         editor.commands.setSearchTerm(value);
-        editor.commands.resetIndex();
         gotoSelection();
       }, 350),
     [editor, gotoSelection],
@@ -96,7 +96,7 @@ const SearchReplace = ({
   function hidePopover() {
     pushSearchToEditor.cancel();
     if (editor) {
-      editor.commands.setSearchTerm('');
+      editor.commands.clearSearch();
       editor.commands.setReplaceTerm('');
     }
     setReplaceTerm('');
@@ -147,7 +147,6 @@ const SearchReplace = ({
     const { value } = e.target;
     setReplaceTerm(value);
     editor.commands.setReplaceTerm(value);
-    editor.commands.resetIndex();
   }
 
   function handleReplace() {
@@ -165,14 +164,14 @@ const SearchReplace = ({
   function handleNext() {
     if (!editor) return;
     pushSearchToEditor.flush();
-    editor.commands.nextSearchResult();
+    editor.commands.goToNextResult();
     gotoSelection();
   }
 
   function handlePrevious() {
     if (!editor) return;
     pushSearchToEditor.flush();
-    editor.commands.previousSearchResult();
+    editor.commands.goToPreviousResult();
     gotoSelection();
   }
 

@@ -495,9 +495,9 @@ div[data-type='page-break']:hover .remove-page-break-icon {
   padding: 0;
 }
 
-.search-result {
+.find-and-replace-result {
   background-color: hsl(var(--color-inline-comment));
-  &.search-result-current {
+  &.find-and-replace-result-current {
     background-color: hsl(var(--color-inline-comment-active));
   }
 }

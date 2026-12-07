@@ -15,13 +15,11 @@ export function setShowReplacePopoverWithData(
 
   if (selectedText === '') {
     editor.commands.setSearchTerm(prevSearchTerm);
-    editor.commands.resetIndex();
   } else {
     setState({
       searchTerm: selectedText,
     });
     editor.commands.setSearchTerm(selectedText);
-    editor.commands.resetIndex();
   }
   if (meta?.withReplaceOpen) {
     setState({
