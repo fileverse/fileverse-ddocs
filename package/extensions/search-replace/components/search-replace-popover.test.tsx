@@ -154,7 +154,6 @@ describe.each([
     render(<SearchReplace editor={editor} />);
     typeSearch('cat');
     pressEnter();
-    pressEnter();
     typeReplace('dog');
     fireEvent.click(screen.getByRole('button', { name: 'Replace' }));
     expect(paragraphs(editor)).toEqual(['cat one', 'dog two', 'cat three']);
@@ -229,7 +228,14 @@ describe('find', () => {
     render(<SearchReplace editor={editor} viewerMode="view-only" />);
     typeSearch('cat');
     pressEnter();
-    pressEnter();
     expect(await screen.findByText('2/3')).toBeTruthy();
+  });
+
+  it('goes to the last match on Shift+Enter after a new search', async () => {
+    editor.commands.setContent('<p>cat one</p><p>cat two</p><p>cat three</p>');
+    render(<SearchReplace editor={editor} />);
+    typeSearch('cat');
+    fireEvent.keyDown(searchInput(), { code: 'Enter', shiftKey: true });
+    expect(await screen.findByText('3/3')).toBeTruthy();
   });
 });
