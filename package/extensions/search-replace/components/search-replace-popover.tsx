@@ -271,7 +271,7 @@ const SearchReplace = ({
                   />
                 </Tooltip>
                 {!isNonOwner && (
-                  <Tooltip text="Replace">
+                  <Tooltip text="Replace" asTriggerChild>
                     <IconButton
                       icon={'Replace'}
                       variant={'ghost'}
