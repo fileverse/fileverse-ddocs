@@ -212,7 +212,6 @@ const SearchReplace = ({
         align="start"
         side="left"
         arrowPadding={12}
-        container={document.querySelector<HTMLDivElement>('#editor-canvas')}
         className="pt-2 border-none bg-transparent"
       >
         <motion.div className="p-2 border color-border-default w-80 max-w-full rounded-lg space-y-2 color-bg-default">
