@@ -82,7 +82,7 @@ import type { DBlockRuntimeStateRef } from './d-block/dblock-runtime';
 import { CustomLink, autoLinkCandidate } from './custom-link';
 import { suggestionTrackingPluginKey } from './suggestion/suggestion-tracking-extension';
 import { DdocTableOfContents } from './table-of-contents';
-import FindAndReplace from '@tiptap/extension-find-and-replace';
+import { FindAndReplace } from './search-replace/find-and-replace';
 import { SuperscriptSubscriptControls } from './superscript-subscript-controls';
 
 const pendingTocIdRepairs = new WeakSet<Editor>();
@@ -506,8 +506,7 @@ export const defaultExtensions = ({
     transformCopiedText: true,
   }),
   CharacterCount,
-  // The package owns the highlight CSS; the popover debounces itself.
-  FindAndReplace.configure({ injectCSS: false, searchDebounceMs: 0 }),
+  FindAndReplace,
   MathExtension.configure({
     addInlineMath: true,
     // Math is notation here, not a calculator. With evaluation on, clicking a
