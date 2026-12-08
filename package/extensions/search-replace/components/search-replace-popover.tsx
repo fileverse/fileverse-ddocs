@@ -31,20 +31,27 @@ const SearchReplace = ({
   viewerMode?: 'suggest' | 'view-only';
 }) => {
   const isNonOwner = typeof viewerMode !== 'undefined';
-  const { searchTerm, replaceTerm, showSearchReplacePopover, showReplace } =
-    useSearchReplaceStore(
-      useShallow((s) => ({
-        searchTerm: s.searchTerm,
-        replaceTerm: s.replaceTerm,
-        showReplace: s.showReplace,
-        showSearchReplacePopover: s.showSearchReplacePopover,
-      })),
-    );
+  const {
+    searchTerm,
+    replaceTerm,
+    wholeWord,
+    showSearchReplacePopover,
+    showReplace,
+  } = useSearchReplaceStore(
+    useShallow((s) => ({
+      searchTerm: s.searchTerm,
+      replaceTerm: s.replaceTerm,
+      wholeWord: s.wholeWord,
+      showReplace: s.showReplace,
+      showSearchReplacePopover: s.showSearchReplacePopover,
+    })),
+  );
 
   const {
     setShowReplacePopover,
     setSearchTerm,
     setReplaceTerm,
+    setWholeWord,
     setShowReplace,
     toggleShowReplace,
   } = useSearchReplaceStore((s) => s.actions);
@@ -148,6 +155,14 @@ const SearchReplace = ({
       setShowReplace(false);
     }
     toggleShowReplace();
+  }
+
+  function toggleWholeWord() {
+    if (!editor) return;
+    pushSearchToEditor.cancel();
+    setWholeWord(!wholeWord);
+    syncFindState(editor);
+    gotoSelection();
   }
 
   function handleSearchTerm(e: React.ChangeEvent<HTMLInputElement>) {
@@ -259,6 +274,17 @@ const SearchReplace = ({
                     />
                   </Tooltip>
                 </div>
+                <Tooltip text="Match whole word" asTriggerChild>
+                  <IconButton
+                    icon={'WholeWord'}
+                    variant={'ghost'}
+                    size="sm"
+                    isActive={wholeWord}
+                    aria-label="Match whole word"
+                    aria-pressed={wholeWord}
+                    onClick={toggleWholeWord}
+                  />
+                </Tooltip>
                 {!isNonOwner && (
                   <Tooltip text="Replace">
                     <IconButton

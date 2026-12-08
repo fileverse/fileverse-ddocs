@@ -19,7 +19,9 @@ export function applySearchTerm(editor: Editor, term: string) {
 
 // The one place the popover's state is pushed into an editor.
 export function syncFindState(editor: Editor) {
-  const { searchTerm, replaceTerm } = useSearchReplaceStore.getState();
+  const { searchTerm, replaceTerm, wholeWord } =
+    useSearchReplaceStore.getState();
+  editor.commands.setWholeWord(wholeWord);
   editor.commands.setReplaceTerm(replaceTerm);
   applySearchTerm(editor, searchTerm);
 }

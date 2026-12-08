@@ -119,6 +119,8 @@ const typeReplace = (value: string) =>
   fireEvent.change(screen.getByPlaceholderText('Replace with...'), {
     target: { value },
   });
+const wholeWord = () =>
+  screen.getByRole('button', { name: 'Match whole word' });
 // Enter flushes the search debounce and moves to the next match.
 const pressEnter = () => fireEvent.keyDown(searchInput(), { code: 'Enter' });
 
@@ -130,6 +132,7 @@ const openFind = () => {
     showReplace: true,
     searchTerm: '',
     replaceTerm: '',
+    wholeWord: false,
   });
 };
 
@@ -278,5 +281,56 @@ describe('find', () => {
     typeSearch('cat');
     fireEvent.keyDown(searchInput(), { code: 'Enter', shiftKey: true });
     expect(await screen.findByText('3/3')).toBeTruthy();
+  });
+
+  it('matches whole words only when the toggle is on', async () => {
+    editor.commands.setContent('<p>bo box both</p>');
+    render(<SearchReplace editor={editor} />);
+    typeSearch('bo');
+    pressEnter();
+    expect(await screen.findByText('2/3')).toBeTruthy();
+    fireEvent.click(wholeWord());
+    expect(await screen.findByText('1/1')).toBeTruthy();
+    expect(wholeWord().getAttribute('aria-pressed')).toBe('true');
+    typeReplace('al');
+    fireEvent.click(screen.getByRole('button', { name: 'Replace All' }));
+    expect(paragraphs(editor)).toEqual(['al box both']);
+  });
+
+  it('keeps whole-word on after closing and reopening', async () => {
+    editor.commands.setContent('<p>bo box both</p>');
+    render(<SearchReplace editor={editor} />);
+    typeSearch('bo');
+    pressEnter();
+    fireEvent.click(wholeWord());
+    fireEvent.keyDown(document.activeElement ?? document.body, {
+      key: 'Escape',
+    });
+    expect(screen.queryByPlaceholderText('Search text...')).toBeNull();
+    fireEvent.keyDown(window, { code: 'KeyF', metaKey: true });
+    expect(await screen.findByText('1/1')).toBeTruthy();
+    expect(wholeWord().getAttribute('aria-pressed')).toBe('true');
+  });
+
+  it('applies whole-word to the tab you switch to', async () => {
+    editor.commands.setContent('<p>bo box both</p>');
+    const other = makeEditor('<p>bo box</p>');
+    const { rerender } = render(<SearchReplace editor={editor} />);
+    typeSearch('bo');
+    pressEnter();
+    fireEvent.click(wholeWord());
+    rerender(<SearchReplace editor={other} />);
+    expect(await screen.findByText('1/1')).toBeTruthy();
+    other.destroy();
+  });
+
+  it('offers the toggle to viewers', async () => {
+    editor.commands.setContent('<p>bo box both</p>');
+    editor.setEditable(false);
+    render(<SearchReplace editor={editor} viewerMode="view-only" />);
+    typeSearch('bo');
+    pressEnter();
+    fireEvent.click(wholeWord());
+    expect(await screen.findByText('1/1')).toBeTruthy();
   });
 });
