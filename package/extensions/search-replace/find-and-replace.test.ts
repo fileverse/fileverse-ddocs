@@ -4,9 +4,10 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { getHeadlessExtensions } from '../../hooks/use-headless-editor';
 import { applySearchTerm } from './utils';
 
-const LIST =
+const ITEMS =
   '<ul><li><p>cat one</p></li><li><p>cat two</p></li><li><p>cat three</p></li>' +
-  '<li><p>cat four</p></li><li><p>cat five</p></li></ul><p>cat para</p>';
+  '<li><p>cat four</p></li><li><p>cat five</p></li></ul>';
+const LIST = `${ITEMS}<p>cat para</p>`;
 
 const paragraphs = (editor: Editor) => {
   const out: string[] = [];
@@ -26,6 +27,17 @@ const startOf = (editor: Editor, text: string) => {
 
 const typeAtEndOf = (editor: Editor, text: string, typed: string) =>
   editor.commands.insertContentAt(startOf(editor, text) + text.length, typed);
+
+// One step set: a match appears before "cat one", the one in "cat five" goes.
+const moveAMatch = (editor: Editor) => {
+  const five = startOf(editor, 'cat five');
+  const intro = startOf(editor, 'intro') + 'intro'.length;
+  editor.view.dispatch(
+    editor.state.tr
+      .delete(five, five + 'cat '.length)
+      .insertText(' cat', intro),
+  );
+};
 
 const next = (editor: Editor, times: number) => {
   for (let i = 0; i < times; i++) editor.commands.goToNextResult();
@@ -116,16 +128,60 @@ describe.each([
       ]);
     });
 
+    it('keeps the first match of a fresh search when a peer adds a match after it', () => {
+      a.commands.setContent(LIST);
+      a.commands.setTextSelection(a.state.doc.content.size - 1);
+      applySearchTerm(a, 'cat');
+      typeAtEndOf(b, 'cat four', ' cat');
+      replaceWith(a, 'dog');
+      expect(paragraphs(a)).toEqual([
+        'dog one',
+        'cat two',
+        'cat three',
+        'cat four cat',
+        'cat five',
+        'cat para',
+      ]);
+    });
+
+    it('keeps the first match when one peer update changes matches on both sides', () => {
+      a.commands.setContent(`<p>intro</p>${LIST}`);
+      a.commands.setTextSelection(a.state.doc.content.size - 1);
+      applySearchTerm(a, 'cat');
+      moveAMatch(b);
+      replaceWith(a, 'dog');
+      expect(paragraphs(a)).toEqual([
+        'intro cat',
+        'dog one',
+        'cat two',
+        'cat three',
+        'cat four',
+        'five',
+        'cat para',
+      ]);
+    });
+
+    it('moves on with Enter after a peer edits the list holding every match', () => {
+      a.commands.setContent(ITEMS);
+      applySearchTerm(a, 'cat');
+      typeAtEndOf(b, 'cat four', '!');
+      next(a, 1);
+      replaceWith(a, 'dog');
+      expect(paragraphs(a)).toEqual([
+        'cat one',
+        'dog two',
+        'cat three',
+        'cat four!',
+        'cat five',
+        '', // the editor keeps an empty paragraph after a list
+      ]);
+    });
+
     it('follows the engine for your own edit that moves a match', () => {
       a.commands.setContent(`<p>intro</p>${LIST}`);
       a.commands.setTextSelection(a.state.doc.content.size - 1);
       applySearchTerm(a, 'cat');
-      // one local step set: a match appears before the current one, another goes
-      const five = startOf(a, 'cat five');
-      const intro = startOf(a, 'intro') + 'intro'.length;
-      a.view.dispatch(
-        a.state.tr.delete(five, five + 'cat '.length).insertText(' cat', intro),
-      );
+      moveAMatch(a);
       replaceWith(a, 'dog');
       expect(paragraphs(a)).toEqual([
         'intro cat',
