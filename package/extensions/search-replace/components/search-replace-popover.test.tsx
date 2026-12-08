@@ -125,7 +125,8 @@ const wholeWord = () =>
 const pressEnter = () => fireEvent.keyDown(searchInput(), { code: 'Enter' });
 
 const openFind = () => {
-  // ProseMirror scrolls to the match; jsdom has no window.scrollTo.
+  // framer-motion calls window.scrollTo after measuring the replace row;
+  // jsdom does not implement it.
   vi.spyOn(window, 'scrollTo').mockImplementation(() => {});
   useSearchReplaceStore.setState({
     showSearchReplacePopover: true,
@@ -281,6 +282,19 @@ describe('find', () => {
     typeSearch('cat');
     fireEvent.keyDown(searchInput(), { code: 'Enter', shiftKey: true });
     expect(await screen.findByText('3/3')).toBeTruthy();
+  });
+
+  it('highlights the current match', () => {
+    editor.commands.setContent('<p>cat one</p><p>cat two</p>');
+    render(<SearchReplace editor={editor} />);
+    typeSearch('cat');
+    pressEnter();
+    expect(
+      editor.view.dom.querySelectorAll('.find-and-replace-result'),
+    ).toHaveLength(2);
+    expect(
+      editor.view.dom.querySelectorAll('.find-and-replace-result-current'),
+    ).toHaveLength(1);
   });
 
   it('matches whole words only when the toggle is on', async () => {

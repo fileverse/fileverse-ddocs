@@ -127,7 +127,7 @@ const CHECKS = [
       e.commands.setSearchTerm('needle');
       e.commands.setReplaceTerm('pin');
       await new Promise(r => setTimeout(r, 400));
-      const results = e.storage.searchAndReplace?.results?.length ?? null;
+      const results = e.storage.findAndReplace?.results?.length ?? null;
       e.commands.replaceAll();
       await new Promise(r => setTimeout(r, 600));
       return { results, textAfter: e.state.doc.textContent.trim() };
