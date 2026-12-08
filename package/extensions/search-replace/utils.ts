@@ -72,11 +72,21 @@ export function setShowReplacePopoverWithData(
       searchTerm: selectedText,
     });
   }
-  // Opening shows match 1, so the first Enter moves to match 2. Cmd+F while
-  // find is already open keeps your place.
+  // A selected match becomes the current one, where it is. Otherwise opening
+  // shows match 1, and Cmd+F while find is already open keeps your place.
   const opening = !getState().showSearchReplacePopover;
   syncFindState(editor, opening);
-  if (opening) scrollToCurrentMatch(editor);
+  const results = FindAndReplacePluginKey.getState(editor.state)?.results ?? [];
+  const selected = results.findIndex((r) => r.from === from && r.to === to);
+  if (selected !== -1) {
+    editor.view.dispatch(
+      editor.state.tr.setMeta(FindAndReplacePluginKey, {
+        currentIndex: selected,
+      }),
+    );
+  } else if (opening) {
+    scrollToCurrentMatch(editor);
+  }
   if (meta?.withReplaceOpen) {
     setState({
       showSearchReplacePopover: true,

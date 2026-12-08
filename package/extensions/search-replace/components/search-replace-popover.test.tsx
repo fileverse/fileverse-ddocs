@@ -123,6 +123,17 @@ const countSearches = (editor: Editor) => {
   return () => count;
 };
 
+// Selects the nth occurrence (from 1) of `term` in the editor.
+const selectOccurrence = (editor: Editor, term: string, nth: number) => {
+  const starts: number[] = [];
+  editor.state.doc.descendants((node, pos) => {
+    const at = node.isText ? (node.text ?? '').indexOf(term) : -1;
+    if (at !== -1) starts.push(pos + at);
+  });
+  const from = starts[nth - 1];
+  editor.commands.setTextSelection({ from, to: from + term.length });
+};
+
 const searchInput = () => screen.getByPlaceholderText('Search text...');
 const typeSearch = (value: string) =>
   fireEvent.change(searchInput(), { target: { value } });
@@ -416,6 +427,61 @@ describe('find', () => {
     fireEvent.keyDown(window, { code: 'KeyF', metaKey: true });
     await vi.waitFor(() => expect(scrollBy).toHaveBeenCalledTimes(1));
     scroller.remove();
+  });
+
+  it('starts from the selected match when find opens', () => {
+    setPlatform('MacIntel');
+    editor.commands.setContent('<p>cat one</p><p>cat two</p><p>cat three</p>');
+    useSearchReplaceStore.setState({ showSearchReplacePopover: false });
+    render(<SearchReplace editor={editor} />);
+    selectOccurrence(editor, 'cat', 2);
+    fireEvent.keyDown(window, { code: 'KeyH', metaKey: true, shiftKey: true });
+    typeReplace('dog');
+    fireEvent.click(screen.getByRole('button', { name: 'Replace' }));
+    expect(paragraphs(editor)).toEqual(['cat one', 'dog two', 'cat three']);
+  });
+
+  it('moves on from the selected match on the first Enter', () => {
+    setPlatform('MacIntel');
+    editor.commands.setContent('<p>cat one</p><p>cat two</p><p>cat three</p>');
+    useSearchReplaceStore.setState({ showSearchReplacePopover: false });
+    render(<SearchReplace editor={editor} />);
+    selectOccurrence(editor, 'cat', 2);
+    fireEvent.keyDown(window, { code: 'KeyH', metaKey: true, shiftKey: true });
+    typeReplace('dog');
+    pressEnter();
+    fireEvent.click(screen.getByRole('button', { name: 'Replace' }));
+    expect(paragraphs(editor)).toEqual(['cat one', 'cat two', 'dog three']);
+  });
+
+  it('does not scroll when find opens on a selected match', async () => {
+    const scroller = document.createElement('div');
+    scroller.setAttribute('data-editor-scroll-container', 'true');
+    Object.defineProperty(scroller, 'clientHeight', { value: 600 });
+    const scrollBy = vi.fn();
+    scroller.scrollBy = scrollBy;
+    document.body.appendChild(scroller);
+
+    editor.commands.setContent('<p>cat one</p><p>cat two</p>');
+    useSearchReplaceStore.setState({ showSearchReplacePopover: false });
+    render(<SearchReplace editor={editor} />);
+    selectOccurrence(editor, 'cat', 2);
+    fireEvent.keyDown(window, { code: 'KeyF', metaKey: true });
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(scrollBy).not.toHaveBeenCalled();
+    scroller.remove();
+  });
+
+  it('moves to a match selected while find is open on Cmd+F', () => {
+    editor.commands.setContent('<p>cat one</p><p>cat two</p><p>cat three</p>');
+    render(<SearchReplace editor={editor} />);
+    typeSearch('cat');
+    pressEnter();
+    typeReplace('dog');
+    selectOccurrence(editor, 'cat', 3);
+    fireEvent.keyDown(window, { code: 'KeyF', metaKey: true });
+    fireEvent.click(screen.getByRole('button', { name: 'Replace' }));
+    expect(paragraphs(editor)).toEqual(['cat one', 'cat two', 'dog three']);
   });
 
   it('keeps your place on Cmd+F while find is open', () => {
