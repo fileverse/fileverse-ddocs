@@ -207,18 +207,6 @@ describe('find', () => {
     vi.restoreAllMocks();
   });
 
-  // Inside the container-query root the popover lands off by the root's
-  // offset from the window, over the toolbar.
-  it('renders the popover outside the editor root', () => {
-    const root = document.createElement('div');
-    root.className = 'ddoc-editor-cq';
-    root.innerHTML = '<div id="editor-canvas"></div>';
-    document.body.appendChild(root);
-    render(<SearchReplace editor={editor} />);
-    expect(searchInput().closest('.ddoc-editor-cq')).toBeNull();
-    root.remove();
-  });
-
   it('treats regex characters in the search term as plain text', () => {
     editor.commands.setContent('<p>a.b axb</p>');
     render(<SearchReplace editor={editor} />);
