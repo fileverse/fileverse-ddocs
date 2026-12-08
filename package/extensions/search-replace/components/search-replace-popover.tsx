@@ -10,13 +10,17 @@ import {
 } from '@fileverse/ui';
 import { useShallow } from 'zustand/shallow';
 import { useSearchReplaceStore } from '../../../../package/stores/search-replace-store';
-import { useMemo, useCallback } from 'react';
+import { useMemo, useCallback, useEffect } from 'react';
 import { debounce } from '../../../utils/debounce';
 import { AnimatePresence, motion } from 'framer-motion';
 import type { Editor } from '@tiptap/core';
 import { useEditorState } from '@tiptap/react';
 import { scrollIntoView } from '../../../utils/get-editor-scroll-container';
-import { applySearchTerm, setShowReplacePopoverWithData } from '../utils';
+import {
+  applySearchTerm,
+  setShowReplacePopoverWithData,
+  syncFindState,
+} from '../utils';
 import { useEventListener } from 'usehooks-ts';
 
 const SearchReplace = ({
@@ -92,6 +96,17 @@ const SearchReplace = ({
       }, 350),
     [editor, gotoSelection],
   );
+
+  // Find state lives in each tab's editor: push it into the one now visible
+  // and take it off the one left behind.
+  useEffect(() => {
+    if (!editor || editor.isDestroyed || !showSearchReplacePopover) return;
+    syncFindState(editor);
+    return () => {
+      pushSearchToEditor.cancel();
+      if (!editor.isDestroyed) editor.commands.clearSearch();
+    };
+  }, [editor, showSearchReplacePopover, pushSearchToEditor]);
 
   function hidePopover() {
     pushSearchToEditor.cancel();

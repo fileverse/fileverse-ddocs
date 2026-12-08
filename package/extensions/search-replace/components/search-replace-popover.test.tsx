@@ -109,6 +109,9 @@ const paragraphs = (editor: Editor) => {
   return out;
 };
 
+const highlight = (editor: Editor) =>
+  editor.view.dom.querySelector('.find-and-replace-result');
+
 const searchInput = () => screen.getByPlaceholderText('Search text...');
 const typeSearch = (value: string) =>
   fireEvent.change(searchInput(), { target: { value } });
@@ -171,6 +174,7 @@ describe('find', () => {
 
   afterEach(() => {
     editor.destroy();
+    vi.useRealTimers();
     vi.restoreAllMocks();
   });
 
@@ -229,6 +233,43 @@ describe('find', () => {
     typeSearch('cat');
     pressEnter();
     expect(await screen.findByText('2/3')).toBeTruthy();
+  });
+
+  it('replaces with the typed term after switching tabs', () => {
+    editor.commands.setContent('<p>cat a1</p>');
+    const other = makeEditor('<p>cat b1</p><p>cat b2</p>');
+    const { rerender } = render(<SearchReplace editor={editor} />);
+    typeSearch('cat');
+    pressEnter();
+    typeReplace('dog');
+    rerender(<SearchReplace editor={other} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Replace All' }));
+    expect(paragraphs(other)).toEqual(['dog b1', 'dog b2']);
+    other.destroy();
+  });
+
+  it('clears the highlights on the tab you left', () => {
+    editor.commands.setContent('<p>cat a1</p>');
+    const other = makeEditor('<p>cat b1</p>');
+    const { rerender } = render(<SearchReplace editor={editor} />);
+    typeSearch('cat');
+    pressEnter();
+    rerender(<SearchReplace editor={other} />);
+    expect(highlight(editor)).toBeNull();
+    expect(highlight(other)).toBeTruthy();
+    other.destroy();
+  });
+
+  it('does not apply a pending search to the tab you left', () => {
+    vi.useFakeTimers();
+    editor.commands.setContent('<p>cat a1</p>');
+    const other = makeEditor('<p>cat b1</p>');
+    const { rerender } = render(<SearchReplace editor={editor} />);
+    typeSearch('cat');
+    rerender(<SearchReplace editor={other} />);
+    vi.advanceTimersByTime(400);
+    expect(highlight(editor)).toBeNull();
+    other.destroy();
   });
 
   it('goes to the last match on Shift+Enter after a new search', async () => {

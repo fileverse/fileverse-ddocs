@@ -17,6 +17,13 @@ export function applySearchTerm(editor: Editor, term: string) {
   );
 }
 
+// The one place the popover's state is pushed into an editor.
+export function syncFindState(editor: Editor) {
+  const { searchTerm, replaceTerm } = useSearchReplaceStore.getState();
+  editor.commands.setReplaceTerm(replaceTerm);
+  applySearchTerm(editor, searchTerm);
+}
+
 export function setShowReplacePopoverWithData(
   editor: Editor,
   meta?: {
@@ -26,17 +33,14 @@ export function setShowReplacePopoverWithData(
   const { from, to } = editor.state.selection;
 
   const selectedText = editor.state.doc.textBetween(from, to, ' ');
-  const { getState, setState } = useSearchReplaceStore;
-  const prevSearchTerm = getState().searchTerm;
+  const { setState } = useSearchReplaceStore;
 
-  if (selectedText === '') {
-    applySearchTerm(editor, prevSearchTerm);
-  } else {
+  if (selectedText !== '') {
     setState({
       searchTerm: selectedText,
     });
-    applySearchTerm(editor, selectedText);
   }
+  syncFindState(editor);
   if (meta?.withReplaceOpen) {
     setState({
       showSearchReplacePopover: true,
