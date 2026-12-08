@@ -15,9 +15,9 @@ import { debounce } from '../../../utils/debounce';
 import { AnimatePresence, motion } from 'framer-motion';
 import type { Editor } from '@tiptap/core';
 import { useEditorState } from '@tiptap/react';
-import { scrollIntoView } from '../../../utils/get-editor-scroll-container';
 import {
   applySearchTerm,
+  scrollToCurrentMatch,
   setShowReplacePopoverWithData,
   syncFindState,
 } from '../utils';
@@ -75,21 +75,7 @@ const SearchReplace = ({
 
   const gotoSelection = useCallback(
     function gotoSelection() {
-      if (!editor) return;
-      const search = editor.storage.findAndReplace;
-      if (!search || search.currentIndex === null) return;
-      const current = search.results[search.currentIndex];
-      if (!current) return;
-
-      const { node } = editor.view.domAtPos(current.from);
-
-      if (node instanceof HTMLElement) {
-        scrollIntoView({
-          el: node,
-          editorRoot: editor.view.dom as HTMLElement,
-          isNativeMobile: false,
-        });
-      }
+      if (editor) scrollToCurrentMatch(editor);
     },
     [editor],
   );

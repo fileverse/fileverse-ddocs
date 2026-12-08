@@ -386,7 +386,7 @@ describe('find', () => {
     other.destroy();
   });
 
-  it('goes to the first match on Enter after reopening with a stored term', () => {
+  it('goes to the second match on Enter after reopening with a stored term', () => {
     setPlatform('MacIntel');
     editor.commands.setContent('<p>cat one</p><p>cat two</p>');
     render(<SearchReplace editor={editor} />);
@@ -396,7 +396,37 @@ describe('find', () => {
     typeReplace('dog');
     pressEnter();
     fireEvent.click(screen.getByRole('button', { name: 'Replace' }));
-    expect(paragraphs(editor)).toEqual(['dog one', 'cat two']);
+    expect(paragraphs(editor)).toEqual(['cat one', 'dog two']);
+  });
+
+  it('scrolls to the first match when find opens with a stored term', async () => {
+    const scroller = document.createElement('div');
+    scroller.setAttribute('data-editor-scroll-container', 'true');
+    Object.defineProperty(scroller, 'clientHeight', { value: 600 });
+    const scrollBy = vi.fn();
+    scroller.scrollBy = scrollBy;
+    document.body.appendChild(scroller);
+
+    editor.commands.setContent('<p>cat one</p><p>cat two</p>');
+    useSearchReplaceStore.setState({
+      showSearchReplacePopover: false,
+      searchTerm: 'cat',
+    });
+    render(<SearchReplace editor={editor} />);
+    fireEvent.keyDown(window, { code: 'KeyF', metaKey: true });
+    await vi.waitFor(() => expect(scrollBy).toHaveBeenCalledTimes(1));
+    scroller.remove();
+  });
+
+  it('keeps your place on Cmd+F while find is open', () => {
+    editor.commands.setContent('<p>cat one</p><p>cat two</p><p>cat three</p>');
+    render(<SearchReplace editor={editor} />);
+    typeSearch('cat');
+    pressEnter();
+    typeReplace('dog');
+    fireEvent.keyDown(window, { code: 'KeyF', metaKey: true });
+    fireEvent.click(screen.getByRole('button', { name: 'Replace' }));
+    expect(paragraphs(editor)).toEqual(['cat one', 'dog two', 'cat three']);
   });
 
   it('goes to the second match on Enter after toggling whole word', () => {

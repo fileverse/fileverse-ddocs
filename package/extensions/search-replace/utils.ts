@@ -1,6 +1,7 @@
 import type { Editor } from '@tiptap/core';
 import { FindAndReplacePluginKey } from '@tiptap/extension-find-and-replace';
 import { useSearchReplaceStore } from '../../stores/search-replace-store';
+import { scrollIntoView } from '../../utils/get-editor-scroll-container';
 
 // Whitespace-only terms find nothing, as before the engine swap.
 const cleanTerm = (term: string) => (term.trim() === '' ? '' : term);
@@ -39,6 +40,22 @@ export function syncFindState(editor: Editor, shown = false) {
   );
 }
 
+export function scrollToCurrentMatch(editor: Editor) {
+  const search = editor.storage.findAndReplace;
+  if (!search || search.currentIndex === null) return;
+  const current = search.results[search.currentIndex];
+  if (!current) return;
+
+  const { node } = editor.view.domAtPos(current.from);
+  if (node instanceof HTMLElement) {
+    scrollIntoView({
+      el: node,
+      editorRoot: editor.view.dom as HTMLElement,
+      isNativeMobile: false,
+    });
+  }
+}
+
 export function setShowReplacePopoverWithData(
   editor: Editor,
   meta?: {
@@ -48,14 +65,18 @@ export function setShowReplacePopoverWithData(
   const { from, to } = editor.state.selection;
 
   const selectedText = editor.state.doc.textBetween(from, to, ' ');
-  const { setState } = useSearchReplaceStore;
+  const { getState, setState } = useSearchReplaceStore;
 
   if (selectedText !== '') {
     setState({
       searchTerm: selectedText,
     });
   }
-  syncFindState(editor);
+  // Opening shows match 1, so the first Enter moves to match 2. Cmd+F while
+  // find is already open keeps your place.
+  const opening = !getState().showSearchReplacePopover;
+  syncFindState(editor, opening);
+  if (opening) scrollToCurrentMatch(editor);
   if (meta?.withReplaceOpen) {
     setState({
       showSearchReplacePopover: true,
