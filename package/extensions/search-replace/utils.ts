@@ -3,27 +3,40 @@ import { FindAndReplacePluginKey } from '@tiptap/extension-find-and-replace';
 import { useSearchReplaceStore } from '../../stores/search-replace-store';
 
 // Whitespace-only terms find nothing, as before the engine swap.
+const cleanTerm = (term: string) => (term.trim() === '' ? '' : term);
+
+// For a term the popover then scrolls to: match 1 counts as visited, so the
+// first Enter moves to match 2.
 export function applySearchTerm(editor: Editor, term: string) {
-  if (term.trim() === '') {
-    editor.commands.clearSearch();
-    return;
-  }
-  editor.commands.setSearchTerm(term);
-  if (editor.storage.findAndReplace.results.length === 0) return;
-  // The popover already shows match 1, so mark it visited: the first Enter
-  // then moves to match 2 instead of staying put.
   editor.view.dispatch(
-    editor.state.tr.setMeta(FindAndReplacePluginKey, { currentIndex: 0 }),
+    editor.state.tr.setMeta(FindAndReplacePluginKey, {
+      searchTerm: cleanTerm(term),
+      currentIndex: 0,
+    }),
   );
 }
 
-// The one place the popover's state is pushed into an editor.
-export function syncFindState(editor: Editor) {
-  const { searchTerm, replaceTerm, wholeWord } =
-    useSearchReplaceStore.getState();
-  editor.commands.setWholeWord(wholeWord);
-  editor.commands.setReplaceTerm(replaceTerm);
-  applySearchTerm(editor, searchTerm);
+// Pushes the popover's whole state into an editor as one transaction, so one
+// search. Pass `shown` when the caller scrolls to match 1 (see above).
+export function syncFindState(editor: Editor, shown = false) {
+  const store = useSearchReplaceStore.getState();
+  const next = {
+    searchTerm: cleanTerm(store.searchTerm),
+    replaceTerm: store.replaceTerm,
+    wholeWord: store.wholeWord,
+  };
+  const now = FindAndReplacePluginKey.getState(editor.state);
+  const unchanged =
+    now?.searchTerm === next.searchTerm &&
+    now.replaceTerm === next.replaceTerm &&
+    now.wholeWord === next.wholeWord;
+  if (unchanged && !shown) return;
+  editor.view.dispatch(
+    editor.state.tr.setMeta(FindAndReplacePluginKey, {
+      ...next,
+      ...(shown && { currentIndex: 0 }),
+    }),
+  );
 }
 
 export function setShowReplacePopoverWithData(

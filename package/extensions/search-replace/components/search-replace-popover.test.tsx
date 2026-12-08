@@ -1,5 +1,6 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import type { Editor } from '@tiptap/core';
+import { FindAndReplacePluginKey } from '@tiptap/extension-find-and-replace';
 import { Editor as ReactEditor } from '@tiptap/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { getHeadlessExtensions } from '../../../hooks/use-headless-editor';
@@ -112,6 +113,16 @@ const paragraphs = (editor: Editor) => {
 const highlight = (editor: Editor) =>
   editor.view.dom.querySelector('.find-and-replace-result');
 
+// Counts the transactions that make the engine search the whole document.
+const countSearches = (editor: Editor) => {
+  let count = 0;
+  editor.on('transaction', ({ transaction }) => {
+    const meta = transaction.getMeta(FindAndReplacePluginKey);
+    if (meta && ('searchTerm' in meta || 'wholeWord' in meta)) count += 1;
+  });
+  return () => count;
+};
+
 const searchInput = () => screen.getByPlaceholderText('Search text...');
 const typeSearch = (value: string) =>
   fireEvent.change(searchInput(), { target: { value } });
@@ -123,6 +134,9 @@ const wholeWord = () =>
   screen.getByRole('button', { name: 'Match whole word' });
 // Enter flushes the search debounce and moves to the next match.
 const pressEnter = () => fireEvent.keyDown(searchInput(), { code: 'Enter' });
+
+const pressEscape = () =>
+  fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' });
 
 const openFind = () => {
   // framer-motion calls window.scrollTo after measuring the replace row;
@@ -317,9 +331,7 @@ describe('find', () => {
     typeSearch('bo');
     pressEnter();
     fireEvent.click(wholeWord());
-    fireEvent.keyDown(document.activeElement ?? document.body, {
-      key: 'Escape',
-    });
+    pressEscape();
     expect(screen.queryByPlaceholderText('Search text...')).toBeNull();
     fireEvent.keyDown(window, { code: 'KeyF', metaKey: true });
     expect(await screen.findByText('1/1')).toBeTruthy();
@@ -336,6 +348,67 @@ describe('find', () => {
     rerender(<SearchReplace editor={other} />);
     expect(await screen.findByText('1/1')).toBeTruthy();
     other.destroy();
+  });
+
+  it('searches the document once when find opens with a stored term', () => {
+    editor.commands.setContent('<p>cat one</p>');
+    useSearchReplaceStore.setState({
+      showSearchReplacePopover: false,
+      searchTerm: 'cat',
+    });
+    render(<SearchReplace editor={editor} />);
+    const searches = countSearches(editor);
+    fireEvent.keyDown(window, { code: 'KeyF', metaKey: true });
+    expect(searches()).toBe(1);
+  });
+
+  it('searches the document once when whole-word is toggled', () => {
+    editor.commands.setContent('<p>bo box both</p>');
+    render(<SearchReplace editor={editor} />);
+    typeSearch('bo');
+    pressEnter();
+    const searches = countSearches(editor);
+    fireEvent.click(wholeWord());
+    expect(searches()).toBe(1);
+  });
+
+  it('goes to the first match on Enter after switching tabs', () => {
+    editor.commands.setContent('<p>cat a1</p>');
+    const other = makeEditor('<p>cat b1</p><p>cat b2</p>');
+    const { rerender } = render(<SearchReplace editor={editor} />);
+    typeSearch('cat');
+    pressEnter();
+    typeReplace('dog');
+    rerender(<SearchReplace editor={other} />);
+    pressEnter();
+    fireEvent.click(screen.getByRole('button', { name: 'Replace' }));
+    expect(paragraphs(other)).toEqual(['dog b1', 'cat b2']);
+    other.destroy();
+  });
+
+  it('goes to the first match on Enter after reopening with a stored term', () => {
+    setPlatform('MacIntel');
+    editor.commands.setContent('<p>cat one</p><p>cat two</p>');
+    render(<SearchReplace editor={editor} />);
+    typeSearch('cat');
+    pressEscape();
+    fireEvent.keyDown(window, { code: 'KeyH', metaKey: true, shiftKey: true });
+    typeReplace('dog');
+    pressEnter();
+    fireEvent.click(screen.getByRole('button', { name: 'Replace' }));
+    expect(paragraphs(editor)).toEqual(['dog one', 'cat two']);
+  });
+
+  it('goes to the second match on Enter after toggling whole word', () => {
+    editor.commands.setContent('<p>bo box</p><p>bo both</p>');
+    render(<SearchReplace editor={editor} />);
+    typeSearch('bo');
+    pressEnter();
+    fireEvent.click(wholeWord());
+    typeReplace('al');
+    pressEnter();
+    fireEvent.click(screen.getByRole('button', { name: 'Replace' }));
+    expect(paragraphs(editor)).toEqual(['bo box', 'al both']);
   });
 
   it('offers the toggle to viewers', async () => {

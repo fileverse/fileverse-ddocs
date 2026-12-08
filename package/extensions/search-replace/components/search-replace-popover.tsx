@@ -161,7 +161,7 @@ const SearchReplace = ({
     if (!editor) return;
     pushSearchToEditor.cancel();
     setWholeWord(!wholeWord);
-    syncFindState(editor);
+    syncFindState(editor, true);
     gotoSelection();
   }
 
