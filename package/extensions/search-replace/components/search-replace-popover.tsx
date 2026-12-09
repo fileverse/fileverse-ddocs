@@ -10,13 +10,17 @@ import {
 } from '@fileverse/ui';
 import { useShallow } from 'zustand/shallow';
 import { useSearchReplaceStore } from '../../../../package/stores/search-replace-store';
-import { useMemo, useCallback } from 'react';
+import { useMemo, useCallback, useEffect } from 'react';
 import { debounce } from '../../../utils/debounce';
 import { AnimatePresence, motion } from 'framer-motion';
 import type { Editor } from '@tiptap/core';
 import { useEditorState } from '@tiptap/react';
-import { scrollIntoView } from '../../../utils/get-editor-scroll-container';
-import { setShowReplacePopoverWithData } from '../utils';
+import {
+  applySearchTerm,
+  scrollToCurrentMatch,
+  setShowReplacePopoverWithData,
+  syncFindState,
+} from '../utils';
 import { useEventListener } from 'usehooks-ts';
 
 const SearchReplace = ({
@@ -27,20 +31,27 @@ const SearchReplace = ({
   viewerMode?: 'suggest' | 'view-only';
 }) => {
   const isNonOwner = typeof viewerMode !== 'undefined';
-  const { searchTerm, replaceTerm, showSearchReplacePopover, showReplace } =
-    useSearchReplaceStore(
-      useShallow((s) => ({
-        searchTerm: s.searchTerm,
-        replaceTerm: s.replaceTerm,
-        showReplace: s.showReplace,
-        showSearchReplacePopover: s.showSearchReplacePopover,
-      })),
-    );
+  const {
+    searchTerm,
+    replaceTerm,
+    wholeWord,
+    showSearchReplacePopover,
+    showReplace,
+  } = useSearchReplaceStore(
+    useShallow((s) => ({
+      searchTerm: s.searchTerm,
+      replaceTerm: s.replaceTerm,
+      wholeWord: s.wholeWord,
+      showReplace: s.showReplace,
+      showSearchReplacePopover: s.showSearchReplacePopover,
+    })),
+  );
 
   const {
     setShowReplacePopover,
     setSearchTerm,
     setReplaceTerm,
+    setWholeWord,
     setShowReplace,
     toggleShowReplace,
   } = useSearchReplaceStore((s) => s.actions);
@@ -51,11 +62,11 @@ const SearchReplace = ({
     editor,
     selector: ({ editor: e }: { editor: Editor | null }) => {
       const search = showSearchReplacePopover
-        ? e?.storage.searchAndReplace
+        ? e?.storage.findAndReplace
         : undefined;
       return {
         resultCount: search?.results.length,
-        resultIndex: search?.resultIndex,
+        resultIndex: search?.currentIndex,
       };
     },
   });
@@ -64,20 +75,7 @@ const SearchReplace = ({
 
   const gotoSelection = useCallback(
     function gotoSelection() {
-      if (!editor) return;
-      const { results, resultIndex } = editor.storage.searchAndReplace;
-      const current = results[resultIndex];
-      if (!current) return;
-
-      const { node } = editor.view.domAtPos(current.from);
-
-      if (node instanceof HTMLElement) {
-        scrollIntoView({
-          el: node,
-          editorRoot: editor.view.dom as HTMLElement,
-          isNativeMobile: false,
-        });
-      }
+      if (editor) scrollToCurrentMatch(editor);
     },
     [editor],
   );
@@ -86,17 +84,27 @@ const SearchReplace = ({
     () =>
       debounce((value: string) => {
         if (!editor) return;
-        editor.commands.setSearchTerm(value);
-        editor.commands.resetIndex();
+        applySearchTerm(editor, value);
         gotoSelection();
       }, 350),
     [editor, gotoSelection],
   );
 
+  // Find state lives in each tab's editor: push it into the one now visible
+  // and take it off the one left behind.
+  useEffect(() => {
+    if (!editor || editor.isDestroyed || !showSearchReplacePopover) return;
+    syncFindState(editor);
+    return () => {
+      pushSearchToEditor.cancel();
+      if (!editor.isDestroyed) editor.commands.clearSearch();
+    };
+  }, [editor, showSearchReplacePopover, pushSearchToEditor]);
+
   function hidePopover() {
     pushSearchToEditor.cancel();
     if (editor) {
-      editor.commands.setSearchTerm('');
+      editor.commands.clearSearch();
       editor.commands.setReplaceTerm('');
     }
     setReplaceTerm('');
@@ -135,6 +143,14 @@ const SearchReplace = ({
     toggleShowReplace();
   }
 
+  function toggleWholeWord() {
+    if (!editor) return;
+    pushSearchToEditor.cancel();
+    setWholeWord(!wholeWord);
+    syncFindState(editor, true);
+    gotoSelection();
+  }
+
   function handleSearchTerm(e: React.ChangeEvent<HTMLInputElement>) {
     if (!editor) return;
     const { value } = e.target;
@@ -147,13 +163,13 @@ const SearchReplace = ({
     const { value } = e.target;
     setReplaceTerm(value);
     editor.commands.setReplaceTerm(value);
-    editor.commands.resetIndex();
   }
 
   function handleReplace() {
     if (!editor) return;
     pushSearchToEditor.flush();
     editor.commands.replace();
+    gotoSelection();
   }
 
   function handleReplaceAll() {
@@ -165,14 +181,14 @@ const SearchReplace = ({
   function handleNext() {
     if (!editor) return;
     pushSearchToEditor.flush();
-    editor.commands.nextSearchResult();
+    editor.commands.goToNextResult();
     gotoSelection();
   }
 
   function handlePrevious() {
     if (!editor) return;
     pushSearchToEditor.flush();
-    editor.commands.previousSearchResult();
+    editor.commands.goToPreviousResult();
     gotoSelection();
   }
 
@@ -196,7 +212,6 @@ const SearchReplace = ({
         align="start"
         side="left"
         arrowPadding={12}
-        container={document.querySelector<HTMLDivElement>('#editor-canvas')}
         className="pt-2 border-none bg-transparent"
       >
         <motion.div className="p-2 border color-border-default w-80 max-w-full rounded-lg space-y-2 color-bg-default">
@@ -244,8 +259,19 @@ const SearchReplace = ({
                     />
                   </Tooltip>
                 </div>
+                <Tooltip text="Match whole word" asTriggerChild>
+                  <IconButton
+                    icon={'WholeWord'}
+                    variant={'ghost'}
+                    size="sm"
+                    isActive={wholeWord}
+                    aria-label="Match whole word"
+                    aria-pressed={wholeWord}
+                    onClick={toggleWholeWord}
+                  />
+                </Tooltip>
                 {!isNonOwner && (
-                  <Tooltip text="Replace">
+                  <Tooltip text="Replace" asTriggerChild>
                     <IconButton
                       icon={'Replace'}
                       variant={'ghost'}
