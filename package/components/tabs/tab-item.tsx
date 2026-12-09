@@ -617,6 +617,7 @@ export const TabContextMenu = ({
   useDropdown,
 }: TabContextMenuProps) => {
   const [open, setOpen] = useState(false);
+  const pendingSelect = useRef<(() => void) | null>(null);
   const visibleSections = sections
     .map((section) =>
       section
@@ -658,6 +659,12 @@ export const TabContextMenu = ({
           sideOffset={4}
           className={cn('w-[160px] space-xsm', popoverClassName)}
           onClick={(event) => event.stopPropagation()}
+          onCloseAutoFocus={(e) => {
+            if (!pendingSelect.current) return;
+            e.preventDefault();
+            pendingSelect.current?.();
+            pendingSelect.current = null;
+          }}
         >
           {visibleSections.map((section, index) => (
             <div key={section[0].item.id}>
@@ -715,7 +722,15 @@ export const TabContextMenu = ({
                     title={item.tooltipText}
                     disabled={item.disabled}
                     className={menuItemClassName}
-                    onSelect={item.onSelect}
+                    onSelect={
+                      // The menu takes focus while it animates out, which
+                      // would blur the rename input; open it once closed.
+                      item.id === 'rename'
+                        ? () => {
+                            pendingSelect.current = item.onSelect ?? null;
+                          }
+                        : item.onSelect
+                    }
                   >
                     {label}
                   </DropdownMenuItem>
