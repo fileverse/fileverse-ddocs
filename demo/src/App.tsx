@@ -11,6 +11,11 @@ import { Editor, JSONContent } from '@tiptap/react';
 import { SecondLevelNav } from './components/second-level-nav/second-level-nav';
 import { demoMenuTree } from './components/second-level-nav/menu-tree';
 import { deriveCapabilities } from './components/second-level-nav/capabilities';
+import {
+  getActiveTabIdFromNodes,
+  getTabListFromNodes,
+  getTabsYdocNodes,
+} from '../../package/components/tabs/utils/tab-utils';
 import { createDemoAppActions } from './components/second-level-nav/demo-app-actions';
 import { WordCountModal } from './components/WordCountModal';
 import { DemoFooter } from './components/DemoFooter';
@@ -429,15 +434,17 @@ function App() {
       try {
         const ydoc = editorRef.current.getYdoc();
         if (!ydoc) return;
-        const root = ydoc.getMap('ddocTabs');
-        const order = root.get('order');
-        const activeTab = root.get('activeTabId');
-        if (order && activeTab) {
-          setActiveTabInfo({
-            activeTabId: activeTab.toString() || 'default',
-            tabCount: order.length,
-          });
-        }
+        const nodes = getTabsYdocNodes(ydoc);
+        const next = {
+          activeTabId: getActiveTabIdFromNodes(nodes) || 'default',
+          tabCount: getTabListFromNodes(nodes).length,
+        };
+        setActiveTabInfo((prev) =>
+          prev.activeTabId === next.activeTabId &&
+          prev.tabCount === next.tabCount
+            ? prev
+            : next,
+        );
       } catch {
         // Editor not ready yet
       }
