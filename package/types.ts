@@ -340,11 +340,14 @@ export interface DdocProps extends CommentAccountProps {
   renderNavbar?: ({
     editor,
     liveEditor,
+    tabCount,
   }: {
     /** JSON snapshot — legacy field, unchanged. */
     editor: JSONContent;
     /** Live Tiptap editor instance (D8) — null until the editor is ready. */
     liveEditor: Editor | null;
+    /** How many tabs the document has, subtabs included. */
+    tabCount: number;
   }) => JSX.Element;
   onChange?: (
     updatedDocContent: string | JSONContent,

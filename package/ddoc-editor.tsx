@@ -1818,6 +1818,7 @@ const DdocEditor = forwardRef(
               >
                 <EditorNavbar
                   editor={editor ?? null}
+                  tabCount={tabs.length}
                   renderNavbar={renderNavbar}
                   container={navbarContainer}
                   // A portalled navbar sits in the host's layout, so focus mode

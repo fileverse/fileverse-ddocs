@@ -635,16 +635,18 @@ function App() {
   const renderNavbar = ({
     editor,
     liveEditor,
+    tabCount,
   }: {
     editor: JSONContent;
     liveEditor: Editor | null;
+    tabCount: number;
   }): JSX.Element => {
     const publishDoc = () => console.log(editor, title);
     const appActions = createDemoAppActions({
       liveEditor,
       printCurrentTab: () => editorRef.current?.printCurrentTab(),
       printAllTabs: () => editorRef.current?.printAllTabs(),
-      tabCount: activeTabInfo.tabCount,
+      tabCount,
       exportModal: (format?: string) =>
         editorRef.current?.exportCurrentTabOrOpenExportModal(format),
       exportMarkdown: () =>
