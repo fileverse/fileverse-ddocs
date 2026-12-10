@@ -22,7 +22,6 @@ import { Tab } from './tabs/utils/tab-utils';
 import * as Y from 'yjs';
 import { useDdocExport } from '../hooks/use-ddoc-export';
 import { ExportErrorHandler } from '../utils/export-watchdog';
-import { printAllTabsThroughLayout } from '../export-stage/print-all-tabs';
 
 const PRINT_ITEM_CLASS =
   'appearance-none bg-transparent hover:color-bg-default-hover h-8 rounded gap-2 p-2 w-full text-left flex items-center justify-start transition text-body-sm';
@@ -58,14 +57,15 @@ const ImportExportButton = ({
     string | undefined
   >(undefined);
 
-  const { formatSelectOptions, handleExport, getOptionFormat } = useDdocExport({
-    editor,
-    tabs,
-    ydoc,
-    exportOptions,
-    copyAo3Html,
-    onExportError,
-  });
+  const { formatSelectOptions, handleExport, getOptionFormat, printAllTabs } =
+    useDdocExport({
+      editor,
+      tabs,
+      ydoc,
+      exportOptions,
+      copyAo3Html,
+      onExportError,
+    });
 
   const { printHandler } = useEditorToolbar({ editor, onExportError });
 
@@ -78,20 +78,8 @@ const ImportExportButton = ({
   );
   const hasMultipleTabs = tabs.length > 1;
 
-  const printAllTabs = () => {
-    if (!editor) return;
-    // Let the menu close first, as the current-tab print does.
-    setTimeout(
-      () =>
-        printAllTabsThroughLayout(editor, {
-          tabs,
-          ydoc,
-          format: 'print',
-          onExportError,
-        }),
-      200,
-    );
-  };
+  // Let the menu close first, as the current-tab print does.
+  const printAllTabsHandler = () => setTimeout(printAllTabs, 200);
 
   const triggerExport = useCallback(
     (format = 'pdf', name?: string) => {
@@ -226,7 +214,7 @@ const ImportExportButton = ({
                 </DropdownMenuItem>
                 <DropdownMenuItem
                   className={PRINT_ITEM_CLASS}
-                  onClick={printAllTabs}
+                  onClick={printAllTabsHandler}
                   data-testid="print-all-tabs"
                 >
                   Print all tabs

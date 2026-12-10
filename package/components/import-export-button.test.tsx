@@ -13,11 +13,7 @@ import { ImportExportButton } from './import-export-button';
 const mocks = vi.hoisted(() => ({
   handleExport: vi.fn(),
   printCurrentTab: vi.fn(),
-  printAllTabsThroughLayout: vi.fn(),
-}));
-
-vi.mock('../export-stage/print-all-tabs', () => ({
-  printAllTabsThroughLayout: mocks.printAllTabsThroughLayout,
+  printAllTabs: vi.fn(),
 }));
 
 vi.mock('@fileverse/ui', () => {
@@ -54,6 +50,7 @@ vi.mock('../hooks/use-ddoc-export', () => ({
       { id: 'ao3-html', label: 'Copy HTML' },
     ],
     handleExport: mocks.handleExport,
+    printAllTabs: mocks.printAllTabs,
     getOptionFormat: (title: string) =>
       title === 'Copy HTML' ? 'ao3-html' : 'html',
   }),
@@ -179,7 +176,7 @@ describe('ImportExportButton print', () => {
   beforeEach(() => {
     vi.useFakeTimers();
     mocks.printCurrentTab.mockReset();
-    mocks.printAllTabsThroughLayout.mockReset();
+    mocks.printAllTabs.mockReset();
   });
   afterEach(() => vi.useRealTimers());
 
@@ -189,16 +186,7 @@ describe('ImportExportButton print', () => {
     act(() => vi.runAllTimers());
 
     expect(mocks.printCurrentTab).not.toHaveBeenCalled();
-    expect(mocks.printAllTabsThroughLayout).toHaveBeenCalledTimes(1);
-    const [printedEditor, options] =
-      mocks.printAllTabsThroughLayout.mock.calls[0];
-    expect(printedEditor).toBe(editor);
-    expect(options.format).toBe('print');
-    expect(options.tabs.map((tab: { id: string }) => tab.id)).toEqual([
-      'tab-1',
-      'tab-2',
-      'tab-3',
-    ]);
+    expect(mocks.printAllTabs).toHaveBeenCalledTimes(1);
   });
 
   it('keeps "Print current tab" on the current tab', () => {
@@ -207,7 +195,7 @@ describe('ImportExportButton print', () => {
     act(() => vi.runAllTimers());
 
     expect(mocks.printCurrentTab).toHaveBeenCalledTimes(1);
-    expect(mocks.printAllTabsThroughLayout).not.toHaveBeenCalled();
+    expect(mocks.printAllTabs).not.toHaveBeenCalled();
   });
 
   it('offers a single Print for a one-tab document', () => {

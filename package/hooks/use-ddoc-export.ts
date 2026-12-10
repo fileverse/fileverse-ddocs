@@ -122,17 +122,30 @@ const useDdocExport = ({
     [editor, ydoc],
   );
 
-  const exportAllTabsAsPdf = useCallback(async () => {
-    if (!editor || !ydoc || tabs.length === 0) return;
-    await printAllTabsThroughLayout(editor, {
-      tabs,
-      ydoc,
-      format: 'pdf',
-      headlessPdf,
-      onExportError,
-      signal: jobSignal,
-    });
-  }, [editor, headlessPdf, jobSignal, onExportError, tabs, ydoc]);
+  const runAllTabsJob = useCallback(
+    async (format: 'pdf' | 'print') => {
+      if (!editor || !ydoc || tabs.length === 0) return;
+      await printAllTabsThroughLayout(editor, {
+        tabs,
+        ydoc,
+        format,
+        headlessPdf,
+        onExportError,
+        signal: jobSignal,
+      });
+    },
+    [editor, headlessPdf, jobSignal, onExportError, tabs, ydoc],
+  );
+
+  const exportAllTabsAsPdf = useCallback(
+    () => runAllTabsJob('pdf'),
+    [runAllTabsJob],
+  );
+
+  const printAllTabs = useCallback(
+    () => runAllTabsJob('print'),
+    [runAllTabsJob],
+  );
 
   const exportAllTabsAsMarkdown = useCallback(
     async (name?: string, includeStyles?: boolean) => {
@@ -459,6 +472,7 @@ const useDdocExport = ({
     formatSelectOptions,
     handleExport,
     handleExportAsync,
+    printAllTabs,
   };
 };
 
