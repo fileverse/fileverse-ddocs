@@ -22,6 +22,10 @@ import { Tab } from './tabs/utils/tab-utils';
 import * as Y from 'yjs';
 import { useDdocExport } from '../hooks/use-ddoc-export';
 import { ExportErrorHandler } from '../utils/export-watchdog';
+import { printAllTabsThroughLayout } from '../export-stage/print-all-tabs';
+
+const PRINT_ITEM_CLASS =
+  'appearance-none bg-transparent hover:color-bg-default-hover h-8 rounded gap-2 p-2 w-full text-left flex items-center justify-start transition text-body-sm';
 
 const ImportExportButton = ({
   fileExportsOpen,
@@ -73,6 +77,21 @@ const ImportExportButton = ({
     [],
   );
   const hasMultipleTabs = tabs.length > 1;
+
+  const printAllTabs = () => {
+    if (!editor) return;
+    // Let the menu close first, as the current-tab print does.
+    setTimeout(
+      () =>
+        printAllTabsThroughLayout(editor, {
+          tabs,
+          ydoc,
+          format: 'print',
+          onExportError,
+        }),
+      200,
+    );
+  };
 
   const triggerExport = useCallback(
     (format = 'pdf', name?: string) => {
@@ -189,13 +208,40 @@ const ImportExportButton = ({
                 ))}
             </DropdownMenuSubContent>
           </DropdownMenuSub>
-          <DropdownMenuItem
-            className="appearance-none bg-transparent hover:color-bg-default-hover h-8 rounded gap-2 p-2 w-full text-left flex items-center justify-start transition text-body-sm"
-            onClick={printHandler}
-          >
-            <LucideIcon name={'Printer'} />
-            Print
-          </DropdownMenuItem>
+          {hasMultipleTabs ? (
+            <DropdownMenuSub>
+              <DropdownMenuSubTrigger data-testid="print-submenu">
+                <div className="flex items-center space-x-2">
+                  <LucideIcon name="Printer" className="w-5 h-5" />
+                  <span className="text-body-sm">Print</span>
+                </div>
+              </DropdownMenuSubTrigger>
+              <DropdownMenuSubContent sideOffset={6}>
+                <DropdownMenuItem
+                  className={PRINT_ITEM_CLASS}
+                  onClick={printHandler}
+                  data-testid="print-current-tab"
+                >
+                  Print current tab
+                </DropdownMenuItem>
+                <DropdownMenuItem
+                  className={PRINT_ITEM_CLASS}
+                  onClick={printAllTabs}
+                  data-testid="print-all-tabs"
+                >
+                  Print all tabs
+                </DropdownMenuItem>
+              </DropdownMenuSubContent>
+            </DropdownMenuSub>
+          ) : (
+            <DropdownMenuItem
+              className={PRINT_ITEM_CLASS}
+              onClick={printHandler}
+            >
+              <LucideIcon name={'Printer'} />
+              Print
+            </DropdownMenuItem>
+          )}
         </DropdownMenuContent>
       </DropdownMenu>
       {hasMultipleTabs && (

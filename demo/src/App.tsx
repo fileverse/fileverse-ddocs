@@ -636,6 +636,8 @@ function App() {
     const appActions = createDemoAppActions({
       liveEditor,
       printCurrentTab: () => editorRef.current?.printCurrentTab(),
+      printAllTabs: () => editorRef.current?.printAllTabs(),
+      tabCount: activeTabInfo.tabCount,
       exportModal: (format?: string) =>
         editorRef.current?.exportCurrentTabOrOpenExportModal(format),
       exportMarkdown: () =>

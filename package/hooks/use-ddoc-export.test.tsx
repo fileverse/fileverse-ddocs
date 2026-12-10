@@ -7,6 +7,7 @@ import { getTemporaryEditor } from '../utils/helpers';
 import { getHeadlessExtensions } from './use-headless-editor';
 import { useDdocExport } from './use-ddoc-export';
 import { getPrintInputs } from '../extensions/pagination/print';
+import { printAllTabsThroughLayout } from '../export-stage/print-all-tabs';
 
 const mocks = vi.hoisted(() => ({
   runPrintJob: vi.fn(),
@@ -641,6 +642,14 @@ describe('useDdocExport all-tabs PDF', () => {
     expect(first.onExportError).toBe(inputsHandler);
     expect(first.stage).toBe('all-tabs:pages');
     expect(second.onExportError).toBe(propHandler);
+  });
+
+  it('runs as a print, not a PDF export, when asked to print all tabs', async () => {
+    await printAllTabsThroughLayout(editor, { tabs, ydoc, format: 'print' });
+    const [job] = mocks.runPrintJob.mock.calls[0];
+    expect(job.format).toBe('print');
+    expect(job.progressText).toBe('Preparing to print ...');
+    expect(kinds()).toEqual(['html', 'stage', 'html', 'live', 'html', 'stage']);
   });
 });
 

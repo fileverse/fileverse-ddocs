@@ -110,6 +110,7 @@ import {
 import { PageSheets } from './components/page-sheets';
 import { type PrintInputs } from './extensions/pagination/print';
 import { printTabThroughLayout } from './export-stage/print-tab';
+import { printAllTabsThroughLayout } from './export-stage/print-all-tabs';
 import {
   EditorWidthContext,
   useEditorMediaQuery,
@@ -601,6 +602,10 @@ const DdocEditor = forwardRef(
       [documentStyling?.customCSS],
     );
 
+    // The handle is rebuilt only with the editor, so it reads tabs from a ref.
+    const tabsRef = useRef(tabs);
+    tabsRef.current = tabs;
+
     useImperativeHandle(
       ref,
       () => ({
@@ -660,6 +665,16 @@ const DdocEditor = forwardRef(
         printCurrentTab: async () => {
           if (!editor) return;
           await printTabThroughLayout(editor, {
+            format: 'print',
+            rethrow: true,
+          });
+        },
+        printAllTabs: async () => {
+          const tabs = tabsRef.current;
+          if (!editor || tabs.length === 0) return;
+          await printAllTabsThroughLayout(editor, {
+            tabs,
+            ydoc,
             format: 'print',
             rethrow: true,
           });

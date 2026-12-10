@@ -8,23 +8,8 @@ import { getTabHeadingLevel, Tab } from '../components/tabs/utils/tab-utils';
 import { stripFrontmatter } from '../extensions/mardown-paste-handler';
 import { extractTitleFromContent } from '../utils/extract-title-from-content';
 import { getTemporaryEditor } from '../utils/helpers';
-import { getPrintInputs } from '../extensions/pagination/print';
-import {
-  buildPrintDocument,
-  type PrintPart,
-  type StagePrintSource,
-} from '../export-stage/print-document';
-import { runPrintJob } from '../export-stage/print-job';
-import {
-  abortOnDestroy,
-  layoutSourceFor,
-  stageSourceFor,
-} from '../export-stage/print-tab';
-import {
-  readMermaidViews,
-  type StageMermaidViews,
-} from '../export-stage/stage-mermaid-views';
-import { readTweetHeights } from '../export-stage/stage-tweet-heights';
+import type { StagePrintSource } from '../export-stage/print-document';
+import { printAllTabsThroughLayout } from '../export-stage/print-all-tabs';
 import { htmlToOdt } from 'odf-kit';
 import { preprocessHtml } from '../extensions/odt-export';
 import {
@@ -139,88 +124,15 @@ const useDdocExport = ({
 
   const exportAllTabsAsPdf = useCallback(async () => {
     if (!editor || !ydoc || tabs.length === 0) return;
-    const inputs = getPrintInputs(editor);
-    const activeField = editor.extensionManager.extensions.find(
-      (extension) => extension.name === 'collaboration',
-    )?.options?.field;
-    const activeTabId =
-      typeof activeField === 'string' && activeField ? activeField : 'default';
-    const openTabInputs =
-      inputs && layoutSourceFor(editor, inputs) === 'live' ? inputs : null;
-
-    // In the editor, the open tab's Mermaid blocks print as shown and the
-    // others as the editor opens them; the headless hook previews them all.
-    const mermaidViewsFor = (tabId: string): StageMermaidViews | undefined => {
-      if (headlessPdf) return undefined;
-      if (tabId === activeTabId) {
-        return { blocks: readMermaidViews(editor), fallback: 'preview' };
-      }
-      const isPreviewMode = inputs?.isPreviewMode ?? !editor.isEditable;
-      return { fallback: isPreviewMode ? 'preview' : 'source' };
-    };
-
-    const buildParts = (contentDoc: Y.Doc): PrintPart[] => {
-      const parts: PrintPart[] = [];
-      for (const tab of tabs) {
-        const level = getTabHeadingLevel(tab);
-        parts.push({
-          kind: 'html',
-          html: `<section class="tab-title-page"><h${level} class="tab-title-page__text">${escapeHtml(normalizeTabTitle(tab.name))}</h${level}></section>`,
-        });
-        parts.push(
-          openTabInputs && tab.id === activeTabId
-            ? { kind: 'live', editor, inputs: openTabInputs }
-            : {
-                kind: 'stage',
-                content: yXmlFragmentToProsemirrorJSON(
-                  contentDoc.getXmlFragment(tab.id),
-                ) as JSONContent,
-                mermaidViews: mermaidViewsFor(tab.id),
-                // Only the open tab has cards on screen to measure.
-                tweetHeights:
-                  !headlessPdf && tab.id === activeTabId
-                    ? readTweetHeights(editor)
-                    : undefined,
-              },
-        );
-      }
-      return parts;
-    };
-
-    // The hook passes its own signal; in the editor the job ends with it.
-    const job = jobSignal ? null : abortOnDestroy(editor);
-    await runPrintJob({
-      build: async (signal) => {
-        signal.throwIfAborted();
-        const headless = headlessPdf?.();
-        const parts = buildParts(headless?.contentDoc ?? ydoc);
-        const stage = parts.some((part) => part.kind === 'stage')
-          ? (headless?.stageSource ?? stageSourceFor(editor, inputs))
-          : undefined;
-        return buildPrintDocument({
-          parts,
-          stage,
-          debugMarkers: inputs?.debugMarkers,
-          signal,
-        });
-      },
-      showProgress: true,
-      progressText: 'Exporting PDF file ...',
+    await printAllTabsThroughLayout(editor, {
+      tabs,
+      ydoc,
       format: 'pdf',
-      stage: 'all-tabs:pages',
-      onExportError: onExportError ?? inputs?.onExportError,
-      signal: jobSignal ?? job?.signal,
-    }).finally(() => job?.release());
-  }, [
-    editor,
-    escapeHtml,
-    headlessPdf,
-    jobSignal,
-    normalizeTabTitle,
-    onExportError,
-    tabs,
-    ydoc,
-  ]);
+      headlessPdf,
+      onExportError,
+      signal: jobSignal,
+    });
+  }, [editor, headlessPdf, jobSignal, onExportError, tabs, ydoc]);
 
   const exportAllTabsAsMarkdown = useCallback(
     async (name?: string, includeStyles?: boolean) => {

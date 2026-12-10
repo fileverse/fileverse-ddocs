@@ -6,12 +6,18 @@ import {
   waitFor,
 } from '@testing-library/react';
 import type { Editor } from '@tiptap/react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as Y from 'yjs';
 import { ImportExportButton } from './import-export-button';
 
 const mocks = vi.hoisted(() => ({
   handleExport: vi.fn(),
+  printCurrentTab: vi.fn(),
+  printAllTabsThroughLayout: vi.fn(),
+}));
+
+vi.mock('../export-stage/print-all-tabs', () => ({
+  printAllTabsThroughLayout: mocks.printAllTabsThroughLayout,
 }));
 
 vi.mock('@fileverse/ui', () => {
@@ -38,7 +44,7 @@ vi.mock('@fileverse/ui', () => {
 });
 
 vi.mock('./editor-utils', () => ({
-  useEditorToolbar: () => ({ printHandler: vi.fn() }),
+  useEditorToolbar: () => ({ printHandler: mocks.printCurrentTab }),
 }));
 
 vi.mock('../hooks/use-ddoc-export', () => ({
@@ -144,5 +150,71 @@ describe('ImportExportButton AO3 modal routing', () => {
       tab: 'current',
       name: undefined,
     });
+  });
+});
+
+describe('ImportExportButton print', () => {
+  const tabsOf = (count: number) =>
+    Array.from({ length: count }, (_, index) => ({
+      id: `tab-${index + 1}`,
+      name: `Tab ${index + 1}`,
+      emoji: null,
+    }));
+  const editor = {} as Editor;
+
+  const renderButton = (tabCount: number) =>
+    render(
+      <ImportExportButton
+        fileExportsOpen={false}
+        setFileExportsOpen={vi.fn()}
+        exportOptions={[]}
+        importOptions={[]}
+        editor={editor}
+        tabs={tabsOf(tabCount)}
+        ydoc={new Y.Doc()}
+        copyAo3Html={vi.fn()}
+      />,
+    );
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    mocks.printCurrentTab.mockReset();
+    mocks.printAllTabsThroughLayout.mockReset();
+  });
+  afterEach(() => vi.useRealTimers());
+
+  it('prints every tab of a multi-tab document from "Print all tabs"', () => {
+    renderButton(3);
+    fireEvent.click(screen.getByText('Print all tabs'));
+    act(() => vi.runAllTimers());
+
+    expect(mocks.printCurrentTab).not.toHaveBeenCalled();
+    expect(mocks.printAllTabsThroughLayout).toHaveBeenCalledTimes(1);
+    const [printedEditor, options] =
+      mocks.printAllTabsThroughLayout.mock.calls[0];
+    expect(printedEditor).toBe(editor);
+    expect(options.format).toBe('print');
+    expect(options.tabs.map((tab: { id: string }) => tab.id)).toEqual([
+      'tab-1',
+      'tab-2',
+      'tab-3',
+    ]);
+  });
+
+  it('keeps "Print current tab" on the current tab', () => {
+    renderButton(2);
+    fireEvent.click(screen.getByText('Print current tab'));
+    act(() => vi.runAllTimers());
+
+    expect(mocks.printCurrentTab).toHaveBeenCalledTimes(1);
+    expect(mocks.printAllTabsThroughLayout).not.toHaveBeenCalled();
+  });
+
+  it('offers a single Print for a one-tab document', () => {
+    renderButton(1);
+    expect(screen.queryByText('Print all tabs')).toBeNull();
+    fireEvent.click(screen.getByText('Print'));
+
+    expect(mocks.printCurrentTab).toHaveBeenCalledTimes(1);
   });
 });
