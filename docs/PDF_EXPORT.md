@@ -87,7 +87,7 @@ For a Pages doc the stage's placement equals the live editor's: same page count,
 
 ### 5.3 Print
 
-`printTabThroughLayout(editor, options)` (`export-stage/print-tab.ts`) prints the open tab. Cmd/Ctrl+P (`printTab`, `use-tab-editor.tsx`), toolbar Print and Export ▸ PDF for the current tab (`printAsPdf`, `editor-utils.tsx`) and `printCurrentTab()` all call it. In-editor paths find the tab's print inputs in the per-editor registry in `extensions/pagination/print.ts` (`setPrintInputs`).
+`printTabThroughLayout(editor, options)` (`export-stage/print-tab.ts`) prints the open tab. Cmd/Ctrl+P (`printTab`, `use-tab-editor.tsx`), Export ▸ PDF for the current tab (`printAsPdf`, `editor-utils.tsx`), toolbar Print (`useDdocExport`'s `printCurrentTab`) and the handle's `printCurrentTab()` all call it. In-editor paths find the tab's print inputs in the per-editor registry in `extensions/pagination/print.ts` (`setPrintInputs`).
 
 `printAllTabsThroughLayout(editor, { tabs, ydoc, format })` (`export-stage/print-all-tabs.ts`) prints every tab as one job. `useDdocExport` calls it for Export ▸ PDF ▸ All tabs (format `pdf`) and for the toolbar's Print ▸ Print all tabs (its `printAllTabs`, format `print`, "Preparing to print ..."); the editor handle's `printAllTabs()` calls it with `print` too. The toolbar's Print is a submenu (Print current tab, Print all tabs) only when the doc has more than one tab; Cmd/Ctrl+P always prints the open tab.
 

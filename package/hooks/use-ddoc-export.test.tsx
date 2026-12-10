@@ -655,6 +655,19 @@ describe('useDdocExport all-tabs PDF', () => {
     expect(job.progressText).toBe('Preparing to print ...');
     expect(kinds()).toEqual(['html', 'stage', 'html', 'live', 'html', 'stage']);
   });
+
+  it('prints only the open tab, with no title page, from printCurrentTab', async () => {
+    const { result } = renderHook(() =>
+      useDdocExport({ editor, tabs, ydoc, exportOptions: [] }),
+    );
+    await act(async () => {
+      await result.current.printCurrentTab();
+    });
+    const [job] = mocks.runPrintJob.mock.calls[0];
+    expect(job.format).toBe('print');
+    expect(kinds()).toEqual(['live']);
+    expect(built().parts[0].editor).toBe(editor);
+  });
 });
 
 describe('useDdocExport PDF watchdog', () => {

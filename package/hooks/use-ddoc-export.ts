@@ -10,6 +10,7 @@ import { extractTitleFromContent } from '../utils/extract-title-from-content';
 import { getTemporaryEditor } from '../utils/helpers';
 import type { StagePrintSource } from '../export-stage/print-document';
 import { printAllTabsThroughLayout } from '../export-stage/print-all-tabs';
+import { printTabThroughLayout } from '../export-stage/print-tab';
 import { htmlToOdt } from 'odf-kit';
 import { preprocessHtml } from '../extensions/odt-export';
 import {
@@ -146,6 +147,11 @@ const useDdocExport = ({
     () => runAllTabsJob('print'),
     [runAllTabsJob],
   );
+
+  const printCurrentTab = useCallback(async () => {
+    if (!editor) return;
+    await printTabThroughLayout(editor, { format: 'print', onExportError });
+  }, [editor, onExportError]);
 
   const exportAllTabsAsMarkdown = useCallback(
     async (name?: string, includeStyles?: boolean) => {
@@ -472,6 +478,7 @@ const useDdocExport = ({
     formatSelectOptions,
     handleExport,
     handleExportAsync,
+    printCurrentTab,
     printAllTabs,
   };
 };

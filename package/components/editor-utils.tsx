@@ -871,14 +871,6 @@ export const useEditorToolbar = ({
     },
   ];
 
-  const printHandler = () => {
-    if (editor) {
-      setFileExportsOpen(false);
-      setTimeout(() => printAsPdf('print', false), 200);
-      onPdfExport?.();
-    }
-  };
-
   const bottomToolbar: Array<IEditorToolElement | null> = [
     {
       icon: 'Undo',
@@ -970,7 +962,6 @@ export const useEditorToolbar = ({
     toolbar,
     exportOptions,
     copyAo3Html,
-    printHandler,
     importOptions,
     bottomToolbar,
     toolRef,

@@ -11,11 +11,7 @@ import {
   DropdownMenuItem,
 } from '@fileverse/ui';
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import {
-  CopyAo3Html,
-  IEditorToolElement,
-  useEditorToolbar,
-} from './editor-utils';
+import { CopyAo3Html, IEditorToolElement } from './editor-utils';
 import { DdocExportModal } from './export-modal';
 import { Editor } from '@tiptap/react';
 import { Tab } from './tabs/utils/tab-utils';
@@ -57,17 +53,20 @@ const ImportExportButton = ({
     string | undefined
   >(undefined);
 
-  const { formatSelectOptions, handleExport, getOptionFormat, printAllTabs } =
-    useDdocExport({
-      editor,
-      tabs,
-      ydoc,
-      exportOptions,
-      copyAo3Html,
-      onExportError,
-    });
-
-  const { printHandler } = useEditorToolbar({ editor, onExportError });
+  const {
+    formatSelectOptions,
+    handleExport,
+    getOptionFormat,
+    printCurrentTab,
+    printAllTabs,
+  } = useDdocExport({
+    editor,
+    tabs,
+    ydoc,
+    exportOptions,
+    copyAo3Html,
+    onExportError,
+  });
 
   const tabSelectOptions = useMemo(
     () => [
@@ -78,7 +77,8 @@ const ImportExportButton = ({
   );
   const hasMultipleTabs = tabs.length > 1;
 
-  // Let the menu close first, as the current-tab print does.
+  // Both let the menu close first.
+  const printHandler = () => setTimeout(printCurrentTab, 200);
   const printAllTabsHandler = () => setTimeout(printAllTabs, 200);
 
   const triggerExport = useCallback(

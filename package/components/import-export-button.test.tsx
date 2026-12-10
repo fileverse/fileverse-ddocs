@@ -39,10 +39,6 @@ vi.mock('@fileverse/ui', () => {
   };
 });
 
-vi.mock('./editor-utils', () => ({
-  useEditorToolbar: () => ({ printHandler: mocks.printCurrentTab }),
-}));
-
 vi.mock('../hooks/use-ddoc-export', () => ({
   useDdocExport: () => ({
     formatSelectOptions: [
@@ -50,6 +46,7 @@ vi.mock('../hooks/use-ddoc-export', () => ({
       { id: 'ao3-html', label: 'Copy HTML' },
     ],
     handleExport: mocks.handleExport,
+    printCurrentTab: mocks.printCurrentTab,
     printAllTabs: mocks.printAllTabs,
     getOptionFormat: (title: string) =>
       title === 'Copy HTML' ? 'ao3-html' : 'html',
@@ -202,6 +199,7 @@ describe('ImportExportButton print', () => {
     renderButton(1);
     expect(screen.queryByText('Print all tabs')).toBeNull();
     fireEvent.click(screen.getByText('Print'));
+    act(() => vi.runAllTimers());
 
     expect(mocks.printCurrentTab).toHaveBeenCalledTimes(1);
   });
