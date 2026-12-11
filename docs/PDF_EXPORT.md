@@ -89,7 +89,7 @@ For a Pages doc the stage's placement equals the live editor's: same page count,
 
 `printTabThroughLayout(editor, options)` (`export-stage/print-tab.ts`) prints the open tab. Cmd/Ctrl+P (`printTab`, `use-tab-editor.tsx`), Export ▸ PDF for the current tab (`exportTabAsPdf`, `editor-utils.tsx`), toolbar Print (`useDdocExport`'s `printCurrentTab`) and the handle's `printCurrentTab()` all call it. In-editor paths find the tab's print inputs in the per-editor registry in `extensions/pagination/print.ts` (`setPrintInputs`).
 
-`printAllTabsThroughLayout(editor, { tabs, ydoc, format })` (`export-stage/print-all-tabs.ts`) prints every tab as one job. `useDdocExport` calls it for Export ▸ PDF ▸ All tabs (format `pdf`) and for the toolbar's Print ▸ Print all tabs (its `printAllTabs`, format `print`, "Preparing to print ..."); the editor handle's `printAllTabs()` calls it with `print` too. The toolbar's Print is a submenu (Print current tab, Print all tabs) only when the doc has more than one tab; Cmd/Ctrl+P always prints the open tab. A host menu makes the same choice from `tabCount`, which `renderNavbar` receives.
+`printAllTabsThroughLayout(editor, { tabs, ydoc, format })` (`export-stage/print-all-tabs.ts`) prints every tab as one job. `useDdocExport` calls it for Export ▸ PDF ▸ All tabs (format `pdf`) and for the toolbar's Print ▸ Print all tabs (its `printAllTabs`, format `print`, "Preparing to print ..."); the editor handle's `printAllTabs()` calls it with `print` too. The toolbar's Print is a submenu (Print current tab, Print all tabs) only when the doc has more than one tab; Cmd/Ctrl+P always prints the open tab. A host menu makes the same choice with `useTabCount(liveEditor)`, exported from the package index.
 
 **The layout-source rule.** `layoutSourceFor(editor, inputs)` returns `'live'` when the doc's `pageSetup.mode` is `pages`, Pages is active in the open editor and `hasPendingSuggestions(editor)` is false. Every other case returns `'stage'`.
 
@@ -160,7 +160,7 @@ Every path prints through the Pages print host, which carries the light colour t
 
 ### 5.6 Public surface
 
-All additive for a host that implements these. Code that calls a `renderNavbar` itself (a test) must now pass `tabCount`.
+All additive.
 
 - `HeadlessEditorExportOption` (the argument of `exportContent`) has five options beyond `pageSetup` and `orientation`. The folder view mounts no editor, so it carries everything the stage needs:
   - `fontFamily?: string`: the doc's base font.

@@ -12,7 +12,6 @@ describe('EditorNavbar', () => {
     const { container } = render(
       <EditorNavbar
         editor={editor}
-        tabCount={1}
         renderNavbar={renderNavbar}
         isHidden={false}
       />,
@@ -22,21 +21,9 @@ describe('EditorNavbar', () => {
     );
   });
 
-  it('tells the host navbar how many tabs the document has', () => {
-    render(
-      <EditorNavbar
-        editor={editor}
-        tabCount={3}
-        renderNavbar={({ tabCount }) => <span>{tabCount} tabs</span>}
-        isHidden={false}
-      />,
-    );
-    expect(screen.getByText('3 tabs')).toBeTruthy();
-  });
-
   it('renders nothing without a renderer', () => {
     const { container } = render(
-      <EditorNavbar editor={editor} tabCount={1} isHidden={false} />,
+      <EditorNavbar editor={editor} isHidden={false} />,
     );
     expect(container.innerHTML).toBe('');
   });
@@ -45,7 +32,6 @@ describe('EditorNavbar', () => {
     const { container } = render(
       <EditorNavbar
         editor={editor}
-        tabCount={1}
         renderNavbar={renderNavbar}
         container={null}
         isHidden={false}
@@ -61,7 +47,6 @@ describe('EditorNavbar', () => {
     const { container, rerender } = render(
       <EditorNavbar
         editor={editor}
-        tabCount={1}
         renderNavbar={renderNavbar}
         container={first}
         isHidden={false}
@@ -73,7 +58,6 @@ describe('EditorNavbar', () => {
     rerender(
       <EditorNavbar
         editor={editor}
-        tabCount={1}
         renderNavbar={renderNavbar}
         container={second}
         isHidden={false}
@@ -85,12 +69,7 @@ describe('EditorNavbar', () => {
 
   it('collapses the in-flow row when hidden, keeping the navbar mounted', () => {
     const { container } = render(
-      <EditorNavbar
-        editor={editor}
-        tabCount={1}
-        renderNavbar={renderNavbar}
-        isHidden
-      />,
+      <EditorNavbar editor={editor} renderNavbar={renderNavbar} isHidden />,
     );
     expect(container.firstElementChild?.className).toBe(
       'ddoc-navbar-row ddoc-navbar-row--hidden',
@@ -103,7 +82,6 @@ describe('EditorNavbar', () => {
     render(
       <EditorNavbar
         editor={editor}
-        tabCount={1}
         renderNavbar={renderNavbar}
         container={host}
         isHidden

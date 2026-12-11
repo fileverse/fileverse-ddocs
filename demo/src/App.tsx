@@ -17,6 +17,9 @@ import {
   getTabsYdocNodes,
 } from '../../package/components/tabs/utils/tab-utils';
 import { createDemoAppActions } from './components/second-level-nav/demo-app-actions';
+import type { ActionRegistry } from './components/second-level-nav/action-registry';
+import type { DocumentCapabilities } from './components/second-level-nav/capabilities';
+import { useTabCount } from '../../package/hooks/use-tab-count';
 import { WordCountModal } from './components/WordCountModal';
 import { DemoFooter } from './components/DemoFooter';
 import { demoFonts } from './demo-fonts';
@@ -64,6 +67,24 @@ import {
 } from './utils';
 import { DevBar } from './components/DevBar';
 import { DocSwitcher } from './components/DocSwitcher';
+
+// renderNavbar is not a component, so the tab count hook is read here.
+const DemoMenuBar = ({
+  liveEditor,
+  caps,
+  buildAppActions,
+}: {
+  liveEditor: Editor | null;
+  caps: DocumentCapabilities;
+  buildAppActions: (tabCount: number) => ActionRegistry;
+}) => (
+  <SecondLevelNav
+    tree={demoMenuTree}
+    liveEditor={liveEditor}
+    caps={caps}
+    appActions={buildAppActions(useTabCount(liveEditor))}
+  />
+);
 
 function App() {
   // --- Document identity ---
@@ -635,59 +656,57 @@ function App() {
   const renderNavbar = ({
     editor,
     liveEditor,
-    tabCount,
   }: {
     editor: JSONContent;
     liveEditor: Editor | null;
-    tabCount: number;
   }): JSX.Element => {
     const publishDoc = () => console.log(editor, title);
-    const appActions = createDemoAppActions({
-      liveEditor,
-      printCurrentTab: () => editorRef.current?.printCurrentTab(),
-      printAllTabs: () => editorRef.current?.printAllTabs(),
-      tabCount,
-      exportModal: (format?: string) =>
-        editorRef.current?.exportCurrentTabOrOpenExportModal(format),
-      exportMarkdown: () =>
-        editorRef.current?.exportContentAsMarkDown(title || 'Untitled'),
-      onError: (msg) =>
-        toast({
-          title: 'Error',
-          description: msg,
-          variant: 'error',
-          iconType: 'icon',
-        }),
-      isFocusMode,
-      setIsFocusMode,
-      showTOC,
-      setShowTOC,
-      openCommentsDrawer: () => setCommentDrawerOpen(true),
-      canvasCommentsHidden: disableInlineComment,
-      toggleCanvasComments: () => setDisableInlineComment((v) => !v),
-      isSplitView,
-      toggleSplitView: () => setIsSplitView((v: boolean) => !v),
-      createTab: () => editorRef.current?.createTab?.(),
-      toggleStyling: () => setShowStylingControls((v) => !v),
-      zoomLevel,
-      setZoomLevel,
-      documentStyling,
-      setDocumentStyling,
-      setPageMode,
-      startPresentation: () => setIsPresentationMode(true),
-      openWordCountModal: () => setWordCountModalOpen(true),
-    });
+    const buildAppActions = (tabCount: number) =>
+      createDemoAppActions({
+        liveEditor,
+        printCurrentTab: () => editorRef.current?.printCurrentTab(),
+        printAllTabs: () => editorRef.current?.printAllTabs(),
+        tabCount,
+        exportModal: (format?: string) =>
+          editorRef.current?.exportCurrentTabOrOpenExportModal(format),
+        exportMarkdown: () =>
+          editorRef.current?.exportContentAsMarkDown(title || 'Untitled'),
+        onError: (msg) =>
+          toast({
+            title: 'Error',
+            description: msg,
+            variant: 'error',
+            iconType: 'icon',
+          }),
+        isFocusMode,
+        setIsFocusMode,
+        showTOC,
+        setShowTOC,
+        openCommentsDrawer: () => setCommentDrawerOpen(true),
+        canvasCommentsHidden: disableInlineComment,
+        toggleCanvasComments: () => setDisableInlineComment((v) => !v),
+        isSplitView,
+        toggleSplitView: () => setIsSplitView((v: boolean) => !v),
+        createTab: () => editorRef.current?.createTab?.(),
+        toggleStyling: () => setShowStylingControls((v) => !v),
+        zoomLevel,
+        setZoomLevel,
+        documentStyling,
+        setDocumentStyling,
+        setPageMode,
+        startPresentation: () => setIsPresentationMode(true),
+        openWordCountModal: () => setWordCountModalOpen(true),
+      });
 
     return (
       <nav className="color-bg-default p-2 flex gap-10 items-center justify-between w-full shrink-0 border-b color-border-default z-[45]">
         {/* Split view's markdown pane is the sole input surface — the doc
             menus must not be reachable while it is active. */}
         {!isSplitView && (
-          <SecondLevelNav
-            tree={demoMenuTree}
+          <DemoMenuBar
             liveEditor={liveEditor}
             caps={caps}
-            appActions={appActions}
+            buildAppActions={buildAppActions}
           />
         )}
         <div className="flex gap-2 items-center">

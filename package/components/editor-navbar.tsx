@@ -5,7 +5,6 @@ import type { DdocProps } from '../types';
 
 type EditorNavbarProps = {
   editor: Editor | null;
-  tabCount: number;
   renderNavbar?: DdocProps['renderNavbar'];
   /** undefined: in flow. null: host element not attached yet, render nothing. */
   container?: HTMLElement | null;
@@ -16,7 +15,6 @@ type EditorNavbarProps = {
 // only animates the collapse; a portalled navbar gets no element at all.
 export const EditorNavbar = ({
   editor,
-  tabCount,
   renderNavbar,
   container,
   isHidden,
@@ -28,7 +26,6 @@ export const EditorNavbar = ({
       return editor.getJSON();
     },
     liveEditor: editor,
-    tabCount,
   });
 
   if (container) return isHidden ? null : createPortal(navbar, container);

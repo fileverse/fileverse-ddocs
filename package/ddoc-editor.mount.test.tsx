@@ -1,9 +1,11 @@
 import { createRef } from 'react';
+import type { Editor } from '@tiptap/core';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, render, screen } from '@testing-library/react';
 import DdocEditor from './ddoc-editor';
 import { canUseEditorContainerQueries } from './utils/container-query-support';
 import { printAllTabsThroughLayout } from './export-stage/print-all-tabs';
+import { useTabCount } from './hooks/use-tab-count';
 
 vi.mock('./utils/container-query-support', () => ({
   canUseEditorContainerQueries: vi.fn(() => true),
@@ -124,8 +126,12 @@ describe('DdocEditor mounted structure', () => {
     expect((await mount()).classList.contains('ddoc-editor-cq')).toBe(false);
   });
 
-  it('tells the host navbar the tab count and prints the tabs open at call time', async () => {
+  it('reports the live tab count to a host hook and prints the tabs open at call time', async () => {
     const counts: number[] = [];
+    const HostNavbar = ({ liveEditor }: { liveEditor: Editor | null }) => {
+      counts.push(useTabCount(liveEditor));
+      return <span>nav</span>;
+    };
     const ref = createRef<{
       createTab: () => void;
       printAllTabs: () => Promise<void>;
@@ -134,10 +140,9 @@ describe('DdocEditor mounted structure', () => {
       <DdocEditor
         ref={ref}
         isDDocOwner
-        renderNavbar={({ tabCount }) => {
-          counts.push(tabCount);
-          return <span>nav</span>;
-        }}
+        renderNavbar={({ liveEditor }) => (
+          <HostNavbar liveEditor={liveEditor} />
+        )}
       />,
     );
     await act(async () => {});

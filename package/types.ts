@@ -193,7 +193,7 @@ export type PageSetup = {
 export type DdocEditorPrintHandle = {
   printCurrentTab: () => Promise<void>;
   /** Prints every tab as one job, each behind its title page, a one-tab doc
-   *  included: offer it when `renderNavbar`'s `tabCount` is above 1. */
+   *  included: offer it when `useTabCount` is above 1. */
   printAllTabs: () => Promise<void>;
 };
 
@@ -341,14 +341,11 @@ export interface DdocProps extends CommentAccountProps {
   renderNavbar?: ({
     editor,
     liveEditor,
-    tabCount,
   }: {
     /** JSON snapshot — legacy field, unchanged. */
     editor: JSONContent;
     /** Live Tiptap editor instance (D8) — null until the editor is ready. */
     liveEditor: Editor | null;
-    /** How many tabs the document has, subtabs included; 0 until they load. */
-    tabCount: number;
   }) => JSX.Element;
   onChange?: (
     updatedDocContent: string | JSONContent,
