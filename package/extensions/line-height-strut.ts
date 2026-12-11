@@ -70,7 +70,14 @@ const decorationsIn = (doc: ProseMirrorNode, from: number, to: number) => {
   const decorations: Decoration[] = [];
   doc.nodesBetween(from, to, (node, pos) => {
     if (!node.isTextblock) return true;
-    const size = strutSize(node);
+    // A legacy paragraph keeps a decoration at its own size when it has no
+    // strut: dropping the decoration would strip that size from the element.
+    const legacy = node.attrs.fontSize;
+    const size =
+      strutSize(node) ??
+      (typeof legacy === 'string' && legacy.trim() && !/[;{}]/.test(legacy)
+        ? legacy
+        : null);
     if (size) {
       decorations.push(
         Decoration.node(

@@ -130,6 +130,28 @@ describe.each([
     expect(blockSize(editor)).toBe('10px');
   });
 
+  // ProseMirror removes a dropped decoration's properties from the element, so
+  // losing the strut must not strip a legacy paragraph's own font size.
+  it("keeps a legacy paragraph's size when its strut goes away", () => {
+    const editor = track(makeEditor(v, '<p style="font-size: 12px">hello</p>'));
+    expect(blockSize(editor)).toBe('12px');
+    editor.commands.insertContentAt(
+      endOf(editor, 'hello'),
+      '<span data-type="inlineMath" data-latex="x"></span>',
+    );
+    expect(blockSize(editor)).toBe('12px');
+  });
+
+  it("leaves an empty legacy paragraph at its stamp's size", () => {
+    const editor = track(makeEditor(v, '<p style="font-size: 12px"></p>'));
+    stampBlock(
+      editor,
+      textblocks(editor)[0].pos,
+      JSON.stringify([{ type: 'textStyle', attrs: { fontSize: '24px' } }]),
+    );
+    expect(blockSize(editor)).toBe('24px');
+  });
+
   it('opening an existing doc draws the strut and writes nothing', () => {
     const source = new Y.Doc();
     const author = track(makeEditor(v, '<p>hello</p>', { ydoc: source }));
