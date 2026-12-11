@@ -8,23 +8,13 @@ import { getTabHeadingLevel, Tab } from '../components/tabs/utils/tab-utils';
 import { stripFrontmatter } from '../extensions/mardown-paste-handler';
 import { extractTitleFromContent } from '../utils/extract-title-from-content';
 import { getTemporaryEditor } from '../utils/helpers';
-import { getPrintInputs } from '../extensions/pagination/print';
+import type { StagePrintSource } from '../export-stage/print-document';
 import {
-  buildPrintDocument,
-  type PrintPart,
-  type StagePrintSource,
-} from '../export-stage/print-document';
-import { runPrintJob } from '../export-stage/print-job';
-import {
-  abortOnDestroy,
-  layoutSourceFor,
-  stageSourceFor,
-} from '../export-stage/print-tab';
-import {
-  readMermaidViews,
-  type StageMermaidViews,
-} from '../export-stage/stage-mermaid-views';
-import { readTweetHeights } from '../export-stage/stage-tweet-heights';
+  escapeHtml,
+  normalizeTabTitle,
+  printAllTabsThroughLayout,
+} from '../export-stage/print-all-tabs';
+import { printTabThroughLayout } from '../export-stage/print-tab';
 import { htmlToOdt } from 'odf-kit';
 import { preprocessHtml } from '../extensions/odt-export';
 import {
@@ -54,22 +44,6 @@ const useDdocExport = ({
   onExportError,
   signal: jobSignal,
 }: UseDdocExportArgs) => {
-  const normalizeTabTitle = useCallback(
-    (title?: string) => (title || 'Untitled').replace(/\s+/g, ' ').trim(),
-    [],
-  );
-
-  const escapeHtml = useCallback(
-    (value: string) =>
-      value
-        .replace(/&/g, '&amp;')
-        .replace(/</g, '&lt;')
-        .replace(/>/g, '&gt;')
-        .replace(/"/g, '&quot;')
-        .replace(/'/g, '&#39;'),
-    [],
-  );
-
   const getOptionFormat = useCallback((title: string) => {
     if (title === 'Copy HTML') return 'ao3-html';
     if (title.includes('(.pdf)')) return 'pdf';
@@ -137,90 +111,37 @@ const useDdocExport = ({
     [editor, ydoc],
   );
 
-  const exportAllTabsAsPdf = useCallback(async () => {
-    if (!editor || !ydoc || tabs.length === 0) return;
-    const inputs = getPrintInputs(editor);
-    const activeField = editor.extensionManager.extensions.find(
-      (extension) => extension.name === 'collaboration',
-    )?.options?.field;
-    const activeTabId =
-      typeof activeField === 'string' && activeField ? activeField : 'default';
-    const openTabInputs =
-      inputs && layoutSourceFor(editor, inputs) === 'live' ? inputs : null;
+  const runAllTabsJob = useCallback(
+    async (format: 'pdf' | 'print') => {
+      if (!editor || !ydoc || tabs.length === 0) return;
+      await printAllTabsThroughLayout(editor, {
+        tabs,
+        ydoc,
+        format,
+        headlessPdf,
+        onExportError,
+        signal: jobSignal,
+      });
+    },
+    [editor, headlessPdf, jobSignal, onExportError, tabs, ydoc],
+  );
 
-    // In the editor, the open tab's Mermaid blocks print as shown and the
-    // others as the editor opens them; the headless hook previews them all.
-    const mermaidViewsFor = (tabId: string): StageMermaidViews | undefined => {
-      if (headlessPdf) return undefined;
-      if (tabId === activeTabId) {
-        return { blocks: readMermaidViews(editor), fallback: 'preview' };
-      }
-      const isPreviewMode = inputs?.isPreviewMode ?? !editor.isEditable;
-      return { fallback: isPreviewMode ? 'preview' : 'source' };
-    };
+  const exportAllTabsAsPdf = useCallback(
+    () => runAllTabsJob('pdf'),
+    [runAllTabsJob],
+  );
 
-    const buildParts = (contentDoc: Y.Doc): PrintPart[] => {
-      const parts: PrintPart[] = [];
-      for (const tab of tabs) {
-        const level = getTabHeadingLevel(tab);
-        parts.push({
-          kind: 'html',
-          html: `<section class="tab-title-page"><h${level} class="tab-title-page__text">${escapeHtml(normalizeTabTitle(tab.name))}</h${level}></section>`,
-        });
-        parts.push(
-          openTabInputs && tab.id === activeTabId
-            ? { kind: 'live', editor, inputs: openTabInputs }
-            : {
-                kind: 'stage',
-                content: yXmlFragmentToProsemirrorJSON(
-                  contentDoc.getXmlFragment(tab.id),
-                ) as JSONContent,
-                mermaidViews: mermaidViewsFor(tab.id),
-                // Only the open tab has cards on screen to measure.
-                tweetHeights:
-                  !headlessPdf && tab.id === activeTabId
-                    ? readTweetHeights(editor)
-                    : undefined,
-              },
-        );
-      }
-      return parts;
-    };
+  const printAllTabs = useCallback(
+    () => runAllTabsJob('print'),
+    [runAllTabsJob],
+  );
 
-    // The hook passes its own signal; in the editor the job ends with it.
-    const job = jobSignal ? null : abortOnDestroy(editor);
-    await runPrintJob({
-      build: async (signal) => {
-        signal.throwIfAborted();
-        const headless = headlessPdf?.();
-        const parts = buildParts(headless?.contentDoc ?? ydoc);
-        const stage = parts.some((part) => part.kind === 'stage')
-          ? (headless?.stageSource ?? stageSourceFor(editor, inputs))
-          : undefined;
-        return buildPrintDocument({
-          parts,
-          stage,
-          debugMarkers: inputs?.debugMarkers,
-          signal,
-        });
-      },
-      showProgress: true,
-      progressText: 'Exporting PDF file ...',
-      format: 'pdf',
-      stage: 'all-tabs:pages',
-      onExportError: onExportError ?? inputs?.onExportError,
-      signal: jobSignal ?? job?.signal,
-    }).finally(() => job?.release());
-  }, [
-    editor,
-    escapeHtml,
-    headlessPdf,
-    jobSignal,
-    normalizeTabTitle,
-    onExportError,
-    tabs,
-    ydoc,
-  ]);
+  // For the editor's toolbar only: it prints the live editor, not the
+  // headless hook's stored doc.
+  const printCurrentTab = useCallback(async () => {
+    if (!editor) return;
+    await printTabThroughLayout(editor, { format: 'print', onExportError });
+  }, [editor, onExportError]);
 
   const exportAllTabsAsMarkdown = useCallback(
     async (name?: string, includeStyles?: boolean) => {
@@ -261,7 +182,7 @@ const useDdocExport = ({
         tempEditors.forEach((tempEditor) => tempEditor.destroy());
       }
     },
-    [createTempEditorForTab, editor, getTitle, normalizeTabTitle, tabs, ydoc],
+    [createTempEditorForTab, editor, getTitle, tabs, ydoc],
   );
 
   const downloadAllTabsAsHtmlFile = useCallback(
@@ -300,15 +221,7 @@ const useDdocExport = ({
         tempEditors.forEach((tempEditor) => tempEditor.destroy());
       }
     },
-    [
-      createTempEditorForTab,
-      editor,
-      escapeHtml,
-      getTitle,
-      normalizeTabTitle,
-      tabs,
-      ydoc,
-    ],
+    [createTempEditorForTab, editor, getTitle, tabs, ydoc],
   );
 
   const copyAllTabsAsAo3Html = useCallback(async () => {
@@ -345,15 +258,7 @@ const useDdocExport = ({
         tempEditors.forEach((tempEditor) => tempEditor.destroy());
       }
     });
-  }, [
-    copyAo3Html,
-    createTempEditorForTab,
-    editor,
-    escapeHtml,
-    normalizeTabTitle,
-    tabs,
-    ydoc,
-  ]);
+  }, [copyAo3Html, createTempEditorForTab, editor, tabs, ydoc]);
 
   const exportAllTabsAsText = useCallback(
     async (name?: string) => {
@@ -433,15 +338,7 @@ const useDdocExport = ({
         tempEditors.forEach((tempEditor) => tempEditor.destroy());
       }
     },
-    [
-      createTempEditorForTab,
-      editor,
-      escapeHtml,
-      getTitle,
-      normalizeTabTitle,
-      tabs,
-      ydoc,
-    ],
+    [createTempEditorForTab, editor, getTitle, tabs, ydoc],
   );
 
   const runExport = useCallback(
@@ -547,6 +444,8 @@ const useDdocExport = ({
     formatSelectOptions,
     handleExport,
     handleExportAsync,
+    printCurrentTab,
+    printAllTabs,
   };
 };
 

@@ -426,11 +426,11 @@ One function prints the active tab: `printTabThroughLayout(editor, options)` (`e
 | -- | -- | -- |
 | `printCurrentTab()` (handle) | `printTabThroughLayout`; rejects when the print fails | Live, or the stage as above |
 | Cmd/Ctrl+P in the editor (`printTab` in `use-tab-editor.tsx`) | `printTabThroughLayout` | Live, or the stage |
-| Toolbar Print (`printAsPdf('print')`, `components/editor-utils.tsx`) | `printTabThroughLayout` | Live, or the stage |
-| Export ▸ PDF, current tab (`printAsPdf('pdf')`, same file) | `printTabThroughLayout` with the progress element always shown | Live, or the stage |
-| Export ▸ PDF, all tabs (`exportAllTabsAsPdf`, `hooks/use-ddoc-export.ts`) | `runPrintJob` and `buildPrintDocument`: a title page and the tab for each tab, joined by forced page breaks | The open tab: live, or the stage. Every other tab: the stage |
+| Toolbar Print, or Print ▸ Print current tab (`printCurrentTab`, `hooks/use-ddoc-export.ts`) | `printTabThroughLayout` | Live, or the stage |
+| Export ▸ PDF, current tab (`exportTabAsPdf`, `components/editor-utils.tsx`) | `printTabThroughLayout` with the progress element always shown | Live, or the stage |
+| Export ▸ PDF, all tabs (`exportAllTabsAsPdf`), toolbar Print ▸ Print all tabs (`printAllTabs`, both in `hooks/use-ddoc-export.ts`) and `printAllTabs()` (handle; rejects when the print fails) | `printAllTabsThroughLayout`, which runs `runPrintJob` and `buildPrintDocument`: a title page and the tab for each tab, joined by forced page breaks | The open tab: live, or the stage. Every other tab: the stage |
 | Headless export (`useExportHeadlessEditorContent`, the folder view), current tab and all tabs | `runPrintJob` and `buildPrintDocument` | The stage. The export option takes `pageSetup`, `orientation`, `fontFamily`, `fonts`, `customCSS` and the image fetchers |
-| Demo File ▸ Print (`demo-app-actions.ts`) | `editorRef.printCurrentTab()` in both modes | As `printCurrentTab()` |
+| Demo File ▸ Print (`demo-app-actions.ts`) | `editorRef.printCurrentTab()` in both modes, or `editorRef.printAllTabs()` from Print all tabs | As the handle method |
 | The demo styling panel's Print button | `buildPrintHtml` directly, with the live placement (a debug path) | Live |
 | Presentation mode print (`handlePrint(slides)`) | unchanged | none |
 
@@ -575,7 +575,7 @@ Run on 2026-11-03 at the M2 head (`b4b7191f`), demo on 5174, headless Chrome 156
 
 - While typing (the table's emit rows are the forced passes after an Enter), dispatching passes emitted in 10.2–14.3 ms (v2) and 16.1–16.4 ms (v1); passes that changed nothing, in 0.3–0.8 ms. Style recalc per pass, median 0.02–0.03 ms (§12.9 unchanged).
 
-**Print paths, shortcuts, unit rules** (§13.10 items 4–6): unit tests per path in `editor-utils.test.tsx` (toolbar Print, Export ▸ PDF), `use-tab-editor.test.ts` (Cmd/Ctrl+P), `use-ddoc-export.test.tsx` (all tabs), `demo-app-actions.test.ts` (demo File ▸ Print) and `print.test.ts` (`printPagesTab`, replaced by `printTabThroughLayout` in TEC-3160 M1, tested in `export-stage/print-tab.test.ts`); shortcuts in `editor-utils.test.tsx` (keys) and `page-break.test.ts` (where the break goes, v1 and v2); row placement, header repeat and in-cell split in `place.test.ts` and `collect-leaves.test.ts`; max wait and the tall-block quiet rule in `scheduler.test.ts`; the wiring and `onPagesError` in `use-pagination-sync.test.tsx` and `index.test.ts`; listeners in `index.test.ts`. All green.
+**Print paths, shortcuts, unit rules** (§13.10 items 4–6): unit tests per path in `editor-utils.test.tsx` (Export ▸ PDF), `use-tab-editor.test.ts` (Cmd/Ctrl+P), `use-ddoc-export.test.tsx` (toolbar Print, all tabs), `demo-app-actions.test.ts` (demo File ▸ Print) and `print.test.ts` (`printPagesTab`, replaced by `printTabThroughLayout` in TEC-3160 M1, tested in `export-stage/print-tab.test.ts`); shortcuts in `editor-utils.test.tsx` (keys) and `page-break.test.ts` (where the break goes, v1 and v2); row placement, header repeat and in-cell split in `place.test.ts` and `collect-leaves.test.ts`; max wait and the tall-block quiet rule in `scheduler.test.ts`; the wiring and `onPagesError` in `use-pagination-sync.test.tsx` and `index.test.ts`; listeners in `index.test.ts`. All green.
 
 **Probes** (§13.5, §13.6): Chrome honours a forced break inside a table cell, per cell, and inside a grid item, per column; both built. WebKit not probed.
 

@@ -65,6 +65,25 @@ describe('demoMenuTree', () => {
     ).toEqual(['file.new', 'file.importexport', 'file.print']);
   });
 
+  it('Print becomes a submenu with both choices once the doc has several tabs', () => {
+    const file = projectMenu(demoMenuTree, {
+      ...ctxFor('viewer'),
+      state: { 'file.print.allTabs': { isEnabled: true } },
+    }).find((m) => m.id === 'file')!;
+    const print = file.children.filter(
+      (c) => c.kind !== 'separator' && c.label === 'Print',
+    );
+    expect(print.map((c) => c.kind)).toEqual(['submenu']);
+    expect(
+      (print[0] as Extract<ProjectedNode, { kind: 'submenu' }>).children.map(
+        (c) => ('action' in c ? [c.label, c.action] : []),
+      ),
+    ).toEqual([
+      ['Print current tab', 'file.print'],
+      ['Print all tabs', 'file.print.allTabs'],
+    ]);
+  });
+
   it('viewer File ▸ Import/Export projects as "Export" with only "Export as .md"', () => {
     const file = projectMenu(demoMenuTree, ctxFor('viewer')).find(
       (m) => m.id === 'file',

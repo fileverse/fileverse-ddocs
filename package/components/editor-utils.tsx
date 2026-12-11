@@ -699,11 +699,11 @@ export const useEditorToolbar = ({
     [onError],
   );
 
-  const printAsPdf = async (format: 'pdf' | 'print', withLoader: boolean) => {
+  const exportTabAsPdf = async () => {
     if (!editor) return;
     await printTabThroughLayout(editor, {
-      format,
-      showProgress: withLoader,
+      format: 'pdf',
+      showProgress: true,
       onExportError,
       fetchers: { ipfsImageFetchFn, fetchV1ImageFn },
     });
@@ -716,7 +716,7 @@ export const useEditorToolbar = ({
       onClick: () => {
         if (editor) {
           setFileExportsOpen(false);
-          setTimeout(() => printAsPdf('pdf', true), 200);
+          setTimeout(exportTabAsPdf, 200);
           onPdfExport?.();
         }
       },
@@ -871,14 +871,6 @@ export const useEditorToolbar = ({
     },
   ];
 
-  const printHandler = () => {
-    if (editor) {
-      setFileExportsOpen(false);
-      setTimeout(() => printAsPdf('print', false), 200);
-      onPdfExport?.();
-    }
-  };
-
   const bottomToolbar: Array<IEditorToolElement | null> = [
     {
       icon: 'Undo',
@@ -970,7 +962,6 @@ export const useEditorToolbar = ({
     toolbar,
     exportOptions,
     copyAo3Html,
-    printHandler,
     importOptions,
     bottomToolbar,
     toolRef,
