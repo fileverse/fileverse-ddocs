@@ -31,6 +31,7 @@ import { createStore, useStore } from 'zustand';
 import { fromUint8Array } from 'js-base64';
 import * as Y from 'yjs';
 import { EditorState, TextSelection } from '@tiptap/pm/state';
+import { yUndoPluginKey } from '@tiptap/y-tiptap';
 import {
   CommentFloatingCard,
   CommentFloatingDraftCard,
@@ -55,6 +56,8 @@ import {
   resolveCommentSelectionRange,
   scrollCommentSelectionRangeIntoView,
 } from '../utils/comment-scroll-into-view';
+
+export const ACCEPTED_SUGGESTION_HISTORY = Symbol('acceptedSuggestion');
 
 export interface CommentExternalDeps {
   editor: Editor | null;
@@ -1071,8 +1074,7 @@ export const createCommentStore = () =>
       // the local suggestion metadata back in for comments we already know are
       // suggestions in the current store.
       //
-      // `deleted` / `resolved` are also merged monotonically (once locally true,
-      // stay true): if the viewer withdraws a suggestion whose create-comment
+      // Keep `deleted` true if the viewer withdraws a suggestion whose create-comment
       // cache write hadn't completed yet, the consumer's async delete write
       // silently no-ops, and the subsequent `addCommentToCacheV2` writes the
       // comment back as `deleted: false`. Without this guard, the next
@@ -1097,7 +1099,7 @@ export const createCommentStore = () =>
           followsSuggestionId:
             comment.followsSuggestionId ?? previous.followsSuggestionId,
           deleted: comment.deleted || previous.deleted || false,
-          resolved: comment.resolved || previous.resolved || false,
+          resolved: comment.resolved ?? previous.resolved ?? false,
         };
       });
 
@@ -2544,6 +2546,10 @@ export const createCommentStore = () =>
       if (!anchor || anchor.resolved || anchor.deleted || !commentAnchorsRef)
         return;
 
+      // Accept must be a separate undo step from the typing before and after it.
+      const undoManager = yUndoPluginKey.getState(editor.state)?.undoManager;
+      const undoDepth = undoManager?.undoStack.length ?? 0;
+      undoManager?.stopCapturing();
       const applied = applyAcceptedSuggestion(
         editor,
         anchor,
@@ -2555,6 +2561,13 @@ export const createCommentStore = () =>
           toastType: 'mini',
         });
         return;
+      }
+
+      if (undoManager && undoManager.undoStack.length > undoDepth) {
+        undoManager.undoStack
+          .at(-1)
+          ?.meta.set(ACCEPTED_SUGGESTION_HISTORY, commentId);
+        undoManager.stopCapturing();
       }
 
       commentAnchorsRef.current = commentAnchorsRef.current.map((entry) =>
