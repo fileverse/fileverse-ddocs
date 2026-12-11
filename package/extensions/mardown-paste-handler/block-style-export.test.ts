@@ -1,4 +1,8 @@
 import { describe, it, expect, afterEach } from 'vitest';
+import { Editor } from '@tiptap/react';
+import type { AnyExtension } from '@tiptap/core';
+import StarterKit from '@tiptap/starter-kit';
+import { LineHeight } from '../line-height';
 import { turndownService, setMarkdownInlineStyles } from './index';
 
 const withStyles = (html: string) => {
@@ -115,5 +119,29 @@ describe('block style export edge cases', () => {
     const md = withStyles('<p style="margin-top: 0pt">one</p>');
 
     expect(md).toContain('margin-top: 0pt');
+  });
+
+  // The editor renders line height as a ratio, so the default reaches turndown
+  // as 1.38; comparing it with '138%' would route every block through raw HTML.
+  it('does not emit the default line height when rendered unitless', () => {
+    const md = withStyles('<p style="line-height: 1.38">one</p>');
+
+    expect(md).not.toContain('line-height');
+    expect(md.trim()).toBe('one');
+  });
+
+  it('emits a non-default unitless line height that imports back', () => {
+    const md = withStyles('<p style="line-height: 1.8">one</p>');
+    expect(md).toContain('line-height: 1.8');
+
+    const editor = new Editor({
+      extensions: [
+        StarterKit.configure({ trailingNode: false }),
+        LineHeight,
+      ] as AnyExtension[],
+      content: md,
+    });
+    expect(editor.state.doc.firstChild?.attrs.lineHeight).toBe('180%');
+    editor.destroy();
   });
 });

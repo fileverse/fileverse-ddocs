@@ -1,5 +1,5 @@
 import { Extension } from '@tiptap/core';
-import { normalizeLineHeight } from '../utils/typography';
+import { lineHeightToCss, normalizeLineHeight } from '../utils/typography';
 
 declare module '@tiptap/core' {
   interface Commands<ReturnType> {
@@ -53,7 +53,7 @@ export const LineHeight = Extension.create({
               const lineHeight =
                 attributes.lineHeight || this.options.defaultLineHeight;
               return {
-                style: `line-height: ${lineHeight}`,
+                style: `line-height: ${lineHeightToCss(lineHeight)}`,
               };
             },
           },

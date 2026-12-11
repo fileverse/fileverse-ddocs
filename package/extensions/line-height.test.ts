@@ -93,3 +93,31 @@ describe('lineHeight parsing', () => {
     expect(parse('line-height: 20px')).toBe('20px');
   });
 });
+
+describe('lineHeight rendering', () => {
+  const editors: Editor[] = [];
+  afterEach(() => {
+    editors.splice(0).forEach((editor) => editor.destroy());
+  });
+  const make = (content: string) => {
+    const editor = makeEditor(content);
+    editors.push(editor);
+    return editor;
+  };
+
+  it('renders the default as a unitless ratio', () => {
+    const html = make('<p>x</p>').getHTML();
+
+    expect(html).toContain('line-height: 1.38');
+    expect(html).not.toContain('138%');
+  });
+
+  it('renders a preset as a unitless ratio and stores the percentage', () => {
+    const editor = make('<p>x</p>');
+    editor.commands.selectAll();
+    editor.commands.setLineHeight('240%');
+
+    expect(editor.getHTML()).toContain('line-height: 2.4');
+    expect(editor.state.doc.firstChild?.attrs.lineHeight).toBe('240%');
+  });
+});

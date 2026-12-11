@@ -5,6 +5,7 @@ import StarterKit from '@tiptap/starter-kit';
 import { LineHeight } from '../extensions/line-height';
 import { ParagraphSpacing } from '../extensions/paragraph-spacing';
 import {
+  lineHeightToCss,
   normalizeLineHeight,
   percentageToUiValue,
   readEffectiveSpacing,
@@ -292,5 +293,28 @@ describe('percentageToUiValue edge cases', () => {
   it('does not round a clean value into noise', () => {
     expect(percentageToUiValue('120%')).toBe('1');
     expect(percentageToUiValue('360%')).toBe('3');
+  });
+});
+
+// The block's line height must reach CSS as a ratio: a percentage is resolved
+// once against the block's own size and inherited as a fixed length, so text
+// set smaller or larger keeps the 16px line (TEC-2946).
+describe('lineHeightToCss', () => {
+  it('writes a stored percentage as a unitless ratio', () => {
+    expect(lineHeightToCss('138%')).toBe('1.38');
+    expect(lineHeightToCss('180%')).toBe('1.8');
+    expect(lineHeightToCss('240%')).toBe('2.4');
+  });
+
+  it('rounds away floating-point noise', () => {
+    expect(lineHeightToCss('115.2%')).toBe('1.152');
+  });
+
+  it('keeps a legacy bare ratio as a ratio', () => {
+    expect(lineHeightToCss('1.38')).toBe('1.38');
+  });
+
+  it('passes an absolute length through', () => {
+    expect(lineHeightToCss('24px')).toBe('24px');
   });
 });
