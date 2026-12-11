@@ -22,6 +22,7 @@ import type { EditorView } from '@tiptap/pm/view';
 import * as Y from 'yjs';
 import { SuggestionType } from '../../types';
 import type { CommentAnchor } from '../comment/comment-decoration-plugin';
+import { draftCaretFromClick, type SuggestionDraftCaret } from './draft-caret';
 
 // ---------------------------------------------------------------------------
 // Public types — kept for downstream import compatibility. SuggestionReadyData
@@ -74,8 +75,10 @@ export interface SuggestionTrackingOptions {
    */
   onDeleteRangeWithoutSelection: (from: number, to: number) => void;
 
-  /** Viewer presses Cmd+Z (or Ctrl+Z). Shrinks the active draft by one keystroke. */
+  /** Viewer presses Cmd+Z (or Ctrl+Z). Undo the last draft edit. */
   onUndo: () => void;
+  onDraftArrow?: (direction: 'backward' | 'forward') => boolean;
+  onDraftClick?: (caret: SuggestionDraftCaret | null) => boolean;
 
   // Legacy — unused by the new model, retained as optional for backwards
   // compatibility with any consumer that still passes them.
@@ -390,6 +393,18 @@ export const SuggestionTrackingExtension =
 
               const { from, to } = view.state.selection;
 
+              if (
+                !event.shiftKey &&
+                !event.altKey &&
+                !event.ctrlKey &&
+                !event.metaKey &&
+                (event.key === 'ArrowLeft' || event.key === 'ArrowRight') &&
+                opts.onDraftArrow?.(
+                  event.key === 'ArrowLeft' ? 'backward' : 'forward',
+                )
+              )
+                return true;
+
               // Backspace / Delete:
               //   - with selection → Delete draft
               //   - without selection → consumer decides between shrinking
@@ -476,6 +491,16 @@ export const SuggestionTrackingExtension =
             // handleKeyDown (browser-native selection + Backspace on some
             // browsers fires only beforeinput, not keydown).
             handleDOMEvents: {
+              mousedown: (view, event) => {
+                const opts = getOptions();
+                if (!opts.getIsSuggestionMode() || event.button !== 0)
+                  return false;
+                const handled = opts.onDraftClick?.(
+                  draftCaretFromClick(view.dom, event),
+                );
+                if (handled) event.preventDefault();
+                return Boolean(handled);
+              },
               beforeinput: (view, event) => {
                 const opts = getOptions();
                 if (!opts.getIsSuggestionMode()) return false;
