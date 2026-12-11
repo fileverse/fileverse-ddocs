@@ -20,7 +20,7 @@ import {
 } from './stage-mermaid-views';
 import { readTweetHeights } from './stage-tweet-heights';
 
-const escapeHtml = (value: string) =>
+export const escapeHtml = (value: string) =>
   value
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
@@ -28,7 +28,7 @@ const escapeHtml = (value: string) =>
     .replace(/"/g, '&quot;')
     .replace(/'/g, '&#39;');
 
-const tabTitle = (title?: string) =>
+export const normalizeTabTitle = (title?: string) =>
   (title || 'Untitled').replace(/\s+/g, ' ').trim();
 
 // Prints every tab as one job: a title page, then the tab, each on a new page.
@@ -72,7 +72,7 @@ export async function printAllTabsThroughLayout(
       const level = getTabHeadingLevel(tab);
       parts.push({
         kind: 'html',
-        html: `<section class="tab-title-page"><h${level} class="tab-title-page__text">${escapeHtml(tabTitle(tab.name))}</h${level}></section>`,
+        html: `<section class="tab-title-page"><h${level} class="tab-title-page__text">${escapeHtml(normalizeTabTitle(tab.name))}</h${level}></section>`,
       });
       parts.push(
         openTabInputs && tab.id === activeTabId

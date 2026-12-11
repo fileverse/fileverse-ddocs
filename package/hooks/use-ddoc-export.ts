@@ -9,7 +9,11 @@ import { stripFrontmatter } from '../extensions/mardown-paste-handler';
 import { extractTitleFromContent } from '../utils/extract-title-from-content';
 import { getTemporaryEditor } from '../utils/helpers';
 import type { StagePrintSource } from '../export-stage/print-document';
-import { printAllTabsThroughLayout } from '../export-stage/print-all-tabs';
+import {
+  escapeHtml,
+  normalizeTabTitle,
+  printAllTabsThroughLayout,
+} from '../export-stage/print-all-tabs';
 import { printTabThroughLayout } from '../export-stage/print-tab';
 import { htmlToOdt } from 'odf-kit';
 import { preprocessHtml } from '../extensions/odt-export';
@@ -40,22 +44,6 @@ const useDdocExport = ({
   onExportError,
   signal: jobSignal,
 }: UseDdocExportArgs) => {
-  const normalizeTabTitle = useCallback(
-    (title?: string) => (title || 'Untitled').replace(/\s+/g, ' ').trim(),
-    [],
-  );
-
-  const escapeHtml = useCallback(
-    (value: string) =>
-      value
-        .replace(/&/g, '&amp;')
-        .replace(/</g, '&lt;')
-        .replace(/>/g, '&gt;')
-        .replace(/"/g, '&quot;')
-        .replace(/'/g, '&#39;'),
-    [],
-  );
-
   const getOptionFormat = useCallback((title: string) => {
     if (title === 'Copy HTML') return 'ao3-html';
     if (title.includes('(.pdf)')) return 'pdf';
@@ -148,6 +136,8 @@ const useDdocExport = ({
     [runAllTabsJob],
   );
 
+  // For the editor's toolbar only: it prints the live editor, not the
+  // headless hook's stored doc.
   const printCurrentTab = useCallback(async () => {
     if (!editor) return;
     await printTabThroughLayout(editor, { format: 'print', onExportError });
@@ -192,7 +182,7 @@ const useDdocExport = ({
         tempEditors.forEach((tempEditor) => tempEditor.destroy());
       }
     },
-    [createTempEditorForTab, editor, getTitle, normalizeTabTitle, tabs, ydoc],
+    [createTempEditorForTab, editor, getTitle, tabs, ydoc],
   );
 
   const downloadAllTabsAsHtmlFile = useCallback(
@@ -231,15 +221,7 @@ const useDdocExport = ({
         tempEditors.forEach((tempEditor) => tempEditor.destroy());
       }
     },
-    [
-      createTempEditorForTab,
-      editor,
-      escapeHtml,
-      getTitle,
-      normalizeTabTitle,
-      tabs,
-      ydoc,
-    ],
+    [createTempEditorForTab, editor, getTitle, tabs, ydoc],
   );
 
   const copyAllTabsAsAo3Html = useCallback(async () => {
@@ -276,15 +258,7 @@ const useDdocExport = ({
         tempEditors.forEach((tempEditor) => tempEditor.destroy());
       }
     });
-  }, [
-    copyAo3Html,
-    createTempEditorForTab,
-    editor,
-    escapeHtml,
-    normalizeTabTitle,
-    tabs,
-    ydoc,
-  ]);
+  }, [copyAo3Html, createTempEditorForTab, editor, tabs, ydoc]);
 
   const exportAllTabsAsText = useCallback(
     async (name?: string) => {
@@ -364,15 +338,7 @@ const useDdocExport = ({
         tempEditors.forEach((tempEditor) => tempEditor.destroy());
       }
     },
-    [
-      createTempEditorForTab,
-      editor,
-      escapeHtml,
-      getTitle,
-      normalizeTabTitle,
-      tabs,
-      ydoc,
-    ],
+    [createTempEditorForTab, editor, getTitle, tabs, ydoc],
   );
 
   const runExport = useCallback(

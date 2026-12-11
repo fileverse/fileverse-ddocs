@@ -426,11 +426,11 @@ One function prints the active tab: `printTabThroughLayout(editor, options)` (`e
 | -- | -- | -- |
 | `printCurrentTab()` (handle) | `printTabThroughLayout`; rejects when the print fails | Live, or the stage as above |
 | Cmd/Ctrl+P in the editor (`printTab` in `use-tab-editor.tsx`) | `printTabThroughLayout` | Live, or the stage |
-| Toolbar Print (`printAsPdf('print')`, `components/editor-utils.tsx`) | `printTabThroughLayout` | Live, or the stage |
-| Export ▸ PDF, current tab (`printAsPdf('pdf')`, same file) | `printTabThroughLayout` with the progress element always shown | Live, or the stage |
-| Export ▸ PDF, all tabs (`exportAllTabsAsPdf`, `hooks/use-ddoc-export.ts`) | `runPrintJob` and `buildPrintDocument`: a title page and the tab for each tab, joined by forced page breaks | The open tab: live, or the stage. Every other tab: the stage |
+| Toolbar Print, or Print ▸ Print current tab (`printCurrentTab`, `hooks/use-ddoc-export.ts`) | `printTabThroughLayout` | Live, or the stage |
+| Export ▸ PDF, current tab (`exportTabAsPdf`, `components/editor-utils.tsx`) | `printTabThroughLayout` with the progress element always shown | Live, or the stage |
+| Export ▸ PDF, all tabs (`exportAllTabsAsPdf`), toolbar Print ▸ Print all tabs (`printAllTabs`, both in `hooks/use-ddoc-export.ts`) and `printAllTabs()` (handle; rejects when the print fails) | `printAllTabsThroughLayout`, which runs `runPrintJob` and `buildPrintDocument`: a title page and the tab for each tab, joined by forced page breaks | The open tab: live, or the stage. Every other tab: the stage |
 | Headless export (`useExportHeadlessEditorContent`, the folder view), current tab and all tabs | `runPrintJob` and `buildPrintDocument` | The stage. The export option takes `pageSetup`, `orientation`, `fontFamily`, `fonts`, `customCSS` and the image fetchers |
-| Demo File ▸ Print (`demo-app-actions.ts`) | `editorRef.printCurrentTab()` in both modes | As `printCurrentTab()` |
+| Demo File ▸ Print (`demo-app-actions.ts`) | `editorRef.printCurrentTab()` in both modes, or `editorRef.printAllTabs()` from Print all tabs | As the handle method |
 | The demo styling panel's Print button | `buildPrintHtml` directly, with the live placement (a debug path) | Live |
 | Presentation mode print (`handlePrint(slides)`) | unchanged | none |
 
