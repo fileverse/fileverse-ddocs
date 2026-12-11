@@ -1,6 +1,6 @@
 # Line height follows font size (TEC-2946)
 
-Status: design, not built.
+Status: built (TEC-2946).
 
 ## 1. Problem
 
