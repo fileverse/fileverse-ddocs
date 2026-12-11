@@ -8,6 +8,7 @@ import React, {
 } from 'react';
 import { combineTransactionSteps, Editor } from '@tiptap/core';
 import { EditorState, Transaction } from '@tiptap/pm/state';
+import { yUndoPluginKey } from '@tiptap/y-tiptap';
 import { fromUint8Array } from 'js-base64';
 import { useOnClickOutside } from 'usehooks-ts';
 import * as Y from 'yjs';
@@ -36,6 +37,7 @@ import {
   scrollCommentSelectionRangeIntoView,
 } from '../utils/comment-scroll-into-view';
 import {
+  ACCEPTED_SUGGESTION_HISTORY,
   CommentExternalDeps,
   CommentStoreContext,
   createCommentStore,
@@ -308,6 +310,42 @@ export const CommentStoreProvider = ({
   useEffect(() => {
     store.getState().setExternalDepsRef(externalDepsRef);
   }, [store]);
+
+  useEffect(() => {
+    if (!editor) return;
+    const undoManager = yUndoPluginKey.getState(editor.state)?.undoManager;
+    if (!undoManager) return;
+
+    const onStackItemPopped = ({
+      type,
+      stackItem,
+    }: {
+      type: 'undo' | 'redo';
+      stackItem: { meta: Map<unknown, unknown> };
+    }) => {
+      const commentId = stackItem.meta.get(ACCEPTED_SUGGESTION_HISTORY);
+      if (typeof commentId !== 'string') return;
+
+      const anchor = commentAnchorsRef?.current.find(
+        (entry) => entry.id === commentId && entry.isSuggestion,
+      );
+      if (!anchor || anchor.deleted) return;
+
+      // Yjs has already changed the text and created the opposite history item.
+      const oppositeStack =
+        type === 'undo' ? undoManager.redoStack : undoManager.undoStack;
+      oppositeStack.at(-1)?.meta.set(ACCEPTED_SUGGESTION_HISTORY, commentId);
+
+      if (type === 'undo') {
+        store.getState().unresolveComment(commentId);
+      } else {
+        store.getState().resolveComment(commentId);
+      }
+    };
+
+    undoManager.on('stack-item-popped', onStackItemPopped);
+    return () => undoManager.off('stack-item-popped', onStackItemPopped);
+  }, [commentAnchorsRef, editor, store]);
 
   // Publish the store instance to the SuggestionTrackingExtension via the
   // caller-provided ref. The extension reads this ref lazily on every
