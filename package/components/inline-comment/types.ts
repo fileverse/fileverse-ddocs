@@ -69,6 +69,7 @@ export interface CommentReplyProps {
   replyId: string;
   reply: string;
   username: string;
+  displayName?: string;
   createdAt: Date;
   isLast: boolean;
   isThreadResolved?: boolean;
@@ -98,5 +99,6 @@ export interface CommentSectionProps {
 
 export interface UserDisplayProps {
   username: string;
+  displayName?: string;
   createdAt: Date | undefined;
 }

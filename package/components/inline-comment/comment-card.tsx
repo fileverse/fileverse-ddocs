@@ -29,8 +29,13 @@ import { useCommentCard } from './use-comment-card';
 import { useEnsStatus } from './use-ens-status';
 import { SuggestionDiffSummary } from './suggestion-diff-summary';
 
-const UserDisplay = ({ username, createdAt }: UserDisplayProps) => {
+const UserDisplay = ({
+  username,
+  displayName,
+  createdAt,
+}: UserDisplayProps) => {
   const ensStatus = useEnsStatus(username);
+  const label = displayName || ensStatus.name;
 
   return (
     <div className="flex justify-start items-center gap-2">
@@ -46,12 +51,10 @@ const UserDisplay = ({ username, createdAt }: UserDisplayProps) => {
         className="min-w-6"
       />
       <div className="flex items-center gap-[8px] flex-wrap">
-        <Tooltip text={ensStatus.name}>
+        <Tooltip text={label}>
           <span className="text-body-sm-bold flex items-center gap-1 whitespace-nowrap">
-            <p className="truncate max-w-[100px]">
-              {nameFormatter(ensStatus.name)}
-            </p>
-            {ensStatus.isEns && (
+            <p className="truncate max-w-[100px]">{nameFormatter(label)}</p>
+            {!displayName && ensStatus.isEns && (
               <img src={verifiedMark} alt="verified" className="w-3.5 h-3.5" />
             )}
           </span>
@@ -70,6 +73,7 @@ export const CommentReply = ({
   replyId,
   reply,
   username,
+  displayName,
   createdAt,
   isThreadResolved,
   // isCommentDrawerContext,
@@ -138,7 +142,11 @@ export const CommentReply = ({
       )}
     >
       <div className="flex justify-between">
-        <UserDisplay username={username} createdAt={createdAt} />
+        <UserDisplay
+          username={username}
+          displayName={displayName}
+          createdAt={createdAt}
+        />
         {(canEditReply || canDeleteReply) && (
           <div
             className="opacity-0 group-hover:opacity-100"
@@ -302,6 +310,7 @@ export const CommentRepliesThread = ({
             replyId={reply.id || ''}
             reply={reply.content || ''}
             username={reply.username || ''}
+            displayName={reply.displayName}
             createdAt={reply.createdAt || new Date()}
             isLast={index === displayedReplies.length - 1}
             isThreadResolved={isResolved}
@@ -315,6 +324,7 @@ export const CommentRepliesThread = ({
 export const CommentCard = (props: CommentCardProps) => {
   const {
     username,
+    displayName,
     // selectedContent,
     comment,
     createdAt,
@@ -399,7 +409,11 @@ export const CommentCard = (props: CommentCardProps) => {
     >
       <div className="flex flex-col gap-[8px]">
         <div className="flex justify-between items-center">
-          <UserDisplay username={username as string} createdAt={createdAt} />
+          <UserDisplay
+            username={username as string}
+            displayName={displayName}
+            createdAt={createdAt}
+          />
           {version === '2' ? (
             <Tooltip
               text={isDisabled ? 'Available in a moment' : ''}
