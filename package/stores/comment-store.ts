@@ -20,12 +20,16 @@ import {
 import { SuggestionMultilineStructure, SuggestionType } from '../types';
 import {
   appendSuggestionStructureType,
-  appendSuggestionText,
   crossesStandaloneParagraphAndListItem,
   resolveSuggestionStructureType,
   undoSuggestionInput,
   validMultilineStructure,
 } from '../extensions/suggestion/multiline-structure';
+import {
+  adjacentDraftOffset,
+  paintDraftCaret,
+  type SuggestionDraftCaret,
+} from '../extensions/suggestion/draft-caret';
 import uuid from 'react-uuid';
 import { createStore, useStore } from 'zustand';
 import { fromUint8Array } from 'js-base64';
@@ -92,6 +96,13 @@ export interface CommentExternalDeps {
   draftAnchorsRef?: React.MutableRefObject<CommentAnchor[]>;
 }
 
+type DraftTextEdit = {
+  from: number;
+  removed: string;
+  inserted: string;
+  caretBefore?: number;
+};
+
 /**
  * A suggestion draft is the viewer's in-progress proposed edit — kept local
  * until Submit. Drafts live in memory only (lost on refresh). Derived into
@@ -111,8 +122,8 @@ export interface DraftSuggestion {
   followsSuggestionId?: string;
   /** A selected-range Enter owns its break; the next text starts an Add. */
   followUpAddAfterBreak?: boolean;
-  /** Per-keystroke history for undo — each entry is one typed character. */
-  keystrokes: string[];
+  /** Appended input (including breaks), or a text edit inside the draft. */
+  keystrokes: (string | DraftTextEdit)[];
   /** True when the draft was created via select+delete or select+type. */
   hadDeletion: boolean;
   /** Pasted link href for a link suggestion. */
@@ -120,6 +131,43 @@ export interface DraftSuggestion {
 }
 
 type SuggestionDeleteDirection = 'backward' | 'forward';
+
+function withDraftText(
+  draft: DraftSuggestion,
+  insertedText: string,
+): DraftSuggestion {
+  return {
+    ...draft,
+    insertedText,
+    multilineStructure: draft.multilineStructure && {
+      ...draft.multilineStructure,
+      insertedTexts: insertedText.split('\n'),
+    },
+  };
+}
+
+function editDraftText(
+  draft: DraftSuggestion,
+  from: number,
+  to: number,
+  inserted: string,
+  caretBefore?: number,
+): DraftSuggestion {
+  const value = draft.insertedText;
+  return {
+    ...withDraftText(draft, value.slice(0, from) + inserted + value.slice(to)),
+    keystrokes: [
+      ...draft.keystrokes,
+      { from, removed: value.slice(from, to), inserted, caretBefore },
+    ],
+  };
+}
+
+function draftCaretPosition(draft: DraftSuggestion, state: EditorState) {
+  return isRangeDraft(draft)
+    ? (resolveCommentAnchorRangeInState(draft, state)?.to ?? null)
+    : resolveCommentAnchorPointInState(draft, state);
+}
 
 export function isRangeDraft(draft: DraftSuggestion): boolean {
   return draft.hadDeletion || Boolean(draft.linkHref);
@@ -155,8 +203,13 @@ function deriveDraftAnchor(draft: DraftSuggestion): CommentAnchor {
 function findDraftAtEditorCursor(
   drafts: Record<string, DraftSuggestion>,
   state: EditorState,
+  caret?: SuggestionDraftCaret | null,
 ): DraftSuggestion | null {
   const { from, to } = state.selection;
+  const focused = caret && drafts[caret.id];
+  if (focused && from === to && draftCaretPosition(focused, state) === from) {
+    return focused;
+  }
   // A new Add at the end of a Replace takes the next keystrokes.
   for (const draft of Object.values(drafts)) {
     if (isRangeDraft(draft)) continue;
@@ -230,6 +283,7 @@ type SuggestionDraftStateSetter = (state: {
   drafts: Record<string, DraftSuggestion>;
   floatingCards: CommentFloatingCard[];
   activeSuggestionDraftIdAtCursor?: string | null;
+  suggestionCaret?: SuggestionDraftCaret | null;
 }) => void;
 
 function syncSuggestionDraftState(
@@ -238,6 +292,7 @@ function syncSuggestionDraftState(
   nextCards: CommentFloatingCard[],
   draftAnchorsRef?: React.MutableRefObject<CommentAnchor[]>,
   activeSuggestionDraftIdAtCursor?: string | null,
+  suggestionCaret?: SuggestionDraftCaret | null,
 ) {
   setState({
     drafts: nextDrafts,
@@ -245,6 +300,7 @@ function syncSuggestionDraftState(
     ...(activeSuggestionDraftIdAtCursor !== undefined
       ? { activeSuggestionDraftIdAtCursor }
       : {}),
+    ...(suggestionCaret !== undefined ? { suggestionCaret } : {}),
   });
   if (draftAnchorsRef) {
     draftAnchorsRef.current = Object.values(nextDrafts).map(deriveDraftAnchor);
@@ -761,6 +817,10 @@ export interface CommentStoreState {
   drafts: Record<string, DraftSuggestion>;
   /** Suggestion draft currently under the focused editor cursor, if any. */
   activeSuggestionDraftIdAtCursor: string | null;
+  suggestionCaret: SuggestionDraftCaret | null;
+  focusSuggestionCaret: (caret: SuggestionDraftCaret | null) => boolean;
+  moveSuggestionCaret: (direction: SuggestionDeleteDirection) => boolean;
+  updateSuggestionDraft: (draft: DraftSuggestion, offset?: number) => void;
   inlineDrafts: InlineDraftRecordMap;
   activeDraftId: string | null;
   isDesktopFloatingEnabled: boolean;
@@ -1015,6 +1075,7 @@ export const createCommentStore = () =>
     pendingPrehydrationFloatingThreadIds: [],
     drafts: {},
     activeSuggestionDraftIdAtCursor: null,
+    suggestionCaret: null,
     inlineDrafts: {},
     activeDraftId: null,
     isDesktopFloatingEnabled: false,
@@ -2588,6 +2649,101 @@ export const createCommentStore = () =>
 
     // --- Suggestion draft operations ---------------------------------------
 
+    focusSuggestionCaret: (caret) => {
+      const { editor } = getExtDeps(get);
+      if (!caret) {
+        if (get().suggestionCaret) {
+          set({ suggestionCaret: null });
+          if (editor && !editor.isDestroyed)
+            paintDraftCaret(editor.view.dom, null);
+        }
+        return false;
+      }
+
+      if (!editor || editor.isDestroyed) return false;
+      const draft = get().drafts[caret.id];
+      if (!draft?.insertedText || draft.linkHref) return false;
+      const position = draftCaretPosition(draft, editor.state);
+      if (position === null) return false;
+      const { selection } = editor.state;
+      if (!selection.empty || selection.from !== position) {
+        editor.view.dispatch(
+          editor.state.tr.setSelection(
+            TextSelection.near(editor.state.doc.resolve(position)),
+          ),
+        );
+      }
+      if (!editor.view.hasFocus()) editor.view.focus();
+      if (!paintDraftCaret(editor.view.dom, caret)) return false;
+      set({
+        suggestionCaret: caret,
+        activeSuggestionDraftIdAtCursor: caret.id,
+      });
+      return true;
+    },
+
+    moveSuggestionCaret: (direction) => {
+      const { editor } = getExtDeps(get);
+      if (!editor?.state.selection.empty) return false;
+
+      const { drafts, suggestionCaret, focusSuggestionCaret } = get();
+      const draft = findDraftAtEditorCursor(
+        drafts,
+        editor.state,
+        suggestionCaret,
+      );
+      if (!draft?.insertedText || draft.linkHref) return false;
+      const offset =
+        suggestionCaret?.id === draft.id
+          ? suggestionCaret.offset
+          : draft.insertedText.length;
+      const next = adjacentDraftOffset(draft.insertedText, offset, direction);
+      if (
+        next !== offset &&
+        focusSuggestionCaret({ id: draft.id, offset: next })
+      )
+        return true;
+
+      focusSuggestionCaret(null);
+      if (direction === 'backward' && draft.hadDeletion) {
+        const range = resolveCommentAnchorRangeInState(draft, editor.state);
+        if (range) {
+          editor.view.dispatch(
+            editor.state.tr.setSelection(
+              TextSelection.near(editor.state.doc.resolve(range.from)),
+            ),
+          );
+        }
+      }
+      // At either edge the normal editor handles the next document position.
+      return false;
+    },
+
+    updateSuggestionDraft: (draft, offset) => {
+      const { editor, draftAnchorsRef } = getExtDeps(get);
+      if (!editor) return;
+      const { insertedText } = draft;
+      if (!insertedText && !draft.hadDeletion) {
+        get().discardDraft(draft.id);
+        return;
+      }
+      const drafts = { ...get().drafts, [draft.id]: draft };
+      const cards = get().floatingCards.map((card) =>
+        card.type === 'suggestion-draft' && card.suggestionId === draft.id
+          ? { ...card, insertedText }
+          : card,
+      );
+      syncSuggestionDraftState(
+        set,
+        drafts,
+        cards,
+        draftAnchorsRef,
+        draft.id,
+        insertedText && offset !== undefined ? { id: draft.id, offset } : null,
+      );
+      triggerDecorationRebuild(editor);
+    },
+
     appendToDraftAtCursor: (text) => {
       const deps = getExtDeps(get);
       const { editor, draftAnchorsRef } = deps;
@@ -2599,90 +2755,81 @@ export const createCommentStore = () =>
       // first keystroke so the user keeps what they typed once they join.
 
       const currentDrafts = get().drafts;
-      const activeDraft = findDraftAtEditorCursor(currentDrafts, editor.state);
-
-      let nextDrafts: Record<string, DraftSuggestion>;
-      let nextCards = get().floatingCards;
-      let activeSuggestionDraftIdAtCursor: string;
-
+      const caret = get().suggestionCaret;
+      const activeDraft = findDraftAtEditorCursor(
+        currentDrafts,
+        editor.state,
+        caret,
+      );
       if (activeDraft) {
-        const appended = appendSuggestionText(
-          activeDraft.insertedText,
-          activeDraft.multilineStructure,
-          text,
+        if (!text) return;
+        const activeOffset =
+          caret?.id === activeDraft.id ? caret.offset : undefined;
+        const offset = activeOffset ?? activeDraft.insertedText.length;
+        get().updateSuggestionDraft(
+          editDraftText(activeDraft, offset, offset, text, activeOffset),
+          activeOffset === undefined ? undefined : offset + text.length,
         );
-        const extended: DraftSuggestion = {
-          ...activeDraft,
-          insertedText: appended.content,
-          multilineStructure: appended.multilineStructure,
-          keystrokes: [...activeDraft.keystrokes, text],
-        };
-        nextDrafts = { ...currentDrafts, [activeDraft.id]: extended };
-        // Mirror the updated insertedText on the floating card for the diff preview.
-        nextCards = nextCards.map((c) =>
-          c.type === 'suggestion-draft' && c.suggestionId === activeDraft.id
-            ? { ...c, insertedText: extended.insertedText }
-            : c,
-        );
-        activeSuggestionDraftIdAtCursor = activeDraft.id;
-      } else {
-        const { from } = editor.state.selection;
-        const parentReplace = Object.values(currentDrafts).find((draft) => {
-          if (!draft.hadDeletion || !draft.followUpAddAfterBreak) return false;
-          return (
-            resolveCommentAnchorRangeInState(draft, editor.state)?.to === from
-          );
-        });
-        const anchorPoint = createCommentAnchorPointFromEditor(
-          editor,
-          from,
-          parentReplace && !parentReplace.multilineStructure ? 1 : -1,
-        );
-        if (!anchorPoint) return;
-
-        const id = `suggestion-${uuid()}`;
-        const newDraft: DraftSuggestion = {
-          id,
-          anchorFrom: anchorPoint.anchorFrom,
-          anchorTo: anchorPoint.anchorTo,
-          originalContent: '',
-          insertedText: text,
-          keystrokes: [text],
-          hadDeletion: false,
-          followsSuggestionId: parentReplace?.id,
-        };
-        nextDrafts = { ...currentDrafts, [id]: newDraft };
-
-        const newCard: SuggestionFloatingDraftCard = {
-          type: 'suggestion-draft',
-          floatingCardId: `suggestion-draft:${id}`,
-          suggestionId: id,
-          selectedText: '',
-          insertedText: text,
-          isFocused: true,
-        };
-        nextCards = [
-          ...nextCards.map((c) => ({ ...c, isFocused: false })),
-          newCard,
-        ];
-        activeSuggestionDraftIdAtCursor = id;
+        return;
       }
 
-      set({
-        drafts: nextDrafts,
-        floatingCards: nextCards,
-        activeSuggestionDraftIdAtCursor,
+      const { from } = editor.state.selection;
+      const parentReplace = Object.values(currentDrafts).find((draft) => {
+        if (!draft.hadDeletion || !draft.followUpAddAfterBreak) return false;
+        return (
+          resolveCommentAnchorRangeInState(draft, editor.state)?.to === from
+        );
       });
-      if (draftAnchorsRef) {
-        draftAnchorsRef.current =
-          Object.values(nextDrafts).map(deriveDraftAnchor);
-      }
+      const anchorPoint = createCommentAnchorPointFromEditor(
+        editor,
+        from,
+        parentReplace && !parentReplace.multilineStructure ? 1 : -1,
+      );
+      if (!anchorPoint) return;
+
+      const id = `suggestion-${uuid()}`;
+      const newDraft: DraftSuggestion = {
+        id,
+        anchorFrom: anchorPoint.anchorFrom,
+        anchorTo: anchorPoint.anchorTo,
+        originalContent: '',
+        insertedText: text,
+        keystrokes: [text],
+        hadDeletion: false,
+        followsSuggestionId: parentReplace?.id,
+      };
+
+      const newCard: SuggestionFloatingDraftCard = {
+        type: 'suggestion-draft',
+        floatingCardId: `suggestion-draft:${id}`,
+        suggestionId: id,
+        selectedText: '',
+        insertedText: text,
+        isFocused: true,
+      };
+      syncSuggestionDraftState(
+        set,
+        { ...currentDrafts, [id]: newDraft },
+        [
+          ...get().floatingCards.map((card) => ({ ...card, isFocused: false })),
+          newCard,
+        ],
+        draftAnchorsRef,
+        id,
+      );
       triggerDecorationRebuild(editor);
     },
 
     appendBreakToDraftAtCursor: (shift) => {
       const { editor, draftAnchorsRef } = getExtDeps(get);
       if (!editor) return;
+      const caret = get().suggestionCaret;
+      if (caret) {
+        if (caret.offset < (get().drafts[caret.id]?.insertedText.length ?? 0))
+          return;
+        get().focusSuggestionCaret(null);
+      }
+
       const selection = editor.state.selection;
       const hadSelection = selection.from < selection.to;
 
@@ -2796,20 +2943,7 @@ export const createCommentStore = () =>
         followUpAddAfterBreak: activeDraft.hadDeletion || undefined,
         keystrokes: [...activeDraft.keystrokes, '\n'],
       };
-      const nextDrafts = { ...get().drafts, [updated.id]: updated };
-      const nextCards = get().floatingCards.map((card) =>
-        card.type === 'suggestion-draft' && card.suggestionId === updated.id
-          ? { ...card, insertedText: updated.insertedText }
-          : card,
-      );
-      syncSuggestionDraftState(
-        set,
-        nextDrafts,
-        nextCards,
-        draftAnchorsRef,
-        updated.id,
-      );
-      triggerDecorationRebuild(editor);
+      get().updateSuggestionDraft(updated);
     },
 
     startDeleteDraft: (from, to, collapseTo) => {
@@ -2914,7 +3048,12 @@ export const createCommentStore = () =>
       const { editor, draftAnchorsRef } = deps;
       if (!editor) return;
 
-      const activeDraft = findDraftAtEditorCursor(get().drafts, editor.state);
+      const { drafts, suggestionCaret } = get();
+      const activeDraft = findDraftAtEditorCursor(
+        drafts,
+        editor.state,
+        suggestionCaret,
+      );
       if (activeDraft) {
         if (isPureDeleteDraft(activeDraft)) {
           const activeRange = resolveCommentAnchorRangeInState(
@@ -2945,7 +3084,37 @@ export const createCommentStore = () =>
           return;
         }
 
-        get().undoLastKeystrokeInActiveDraft();
+        if (activeDraft.linkHref) {
+          get().undoLastKeystrokeInActiveDraft();
+          return;
+        }
+
+        const value = activeDraft.insertedText;
+        const activeOffset =
+          suggestionCaret?.id === activeDraft.id
+            ? suggestionCaret.offset
+            : undefined;
+        const offset = activeOffset ?? value.length;
+        const next = adjacentDraftOffset(value, offset, direction);
+        if (offset === next) return;
+        const from = Math.min(next, offset);
+        const to = Math.max(next, offset);
+        if (value.slice(from, to).includes('\n')) {
+          // Preserve the old Backspace immediately after Enter. Moving into a
+          // draft to edit its text never changes the existing break structure.
+          if (
+            activeOffset === undefined &&
+            direction === 'backward' &&
+            activeDraft.keystrokes.at(-1) === '\n'
+          ) {
+            get().undoLastKeystrokeInActiveDraft();
+          }
+          return;
+        }
+        get().updateSuggestionDraft(
+          editDraftText(activeDraft, from, to, '', activeOffset),
+          activeOffset === undefined ? undefined : from,
+        );
         return;
       }
 
@@ -2964,7 +3133,11 @@ export const createCommentStore = () =>
       if (!editor) return;
       if (from >= to) return;
 
-      const activeDraft = findDraftAtEditorCursor(get().drafts, editor.state);
+      const activeDraft = findDraftAtEditorCursor(
+        get().drafts,
+        editor.state,
+        get().suggestionCaret,
+      );
       if (activeDraft) {
         if (isPureDeleteDraft(activeDraft)) {
           const activeRange = resolveCommentAnchorRangeInState(
@@ -2991,7 +3164,9 @@ export const createCommentStore = () =>
           return;
         }
 
-        get().undoLastKeystrokeInActiveDraft();
+        get().deleteAtCursorOrUndoActiveDraft(
+          from === editor.state.selection.from ? 'forward' : 'backward',
+        );
         return;
       }
 
@@ -3005,17 +3180,36 @@ export const createCommentStore = () =>
 
     undoLastKeystrokeInActiveDraft: () => {
       const deps = getExtDeps(get);
-      const { editor, draftAnchorsRef } = deps;
+      const { editor } = deps;
       if (!editor) return;
 
-      const activeDraft = findDraftAtEditorCursor(get().drafts, editor.state);
+      const activeDraft = findDraftAtEditorCursor(
+        get().drafts,
+        editor.state,
+        get().suggestionCaret,
+      );
       if (!activeDraft) return;
 
       const nextKeystrokes = activeDraft.keystrokes.slice(0, -1);
+      const lastEdit = activeDraft.keystrokes.at(-1) ?? '';
+      if (typeof lastEdit !== 'string') {
+        const value = activeDraft.insertedText;
+        const restored = withDraftText(
+          activeDraft,
+          value.slice(0, lastEdit.from) +
+            lastEdit.removed +
+            value.slice(lastEdit.from + lastEdit.inserted.length),
+        );
+        get().updateSuggestionDraft(
+          { ...restored, keystrokes: nextKeystrokes },
+          lastEdit.caretBefore,
+        );
+        return;
+      }
       const undone = undoSuggestionInput(
         activeDraft.insertedText,
         activeDraft.multilineStructure,
-        activeDraft.keystrokes[activeDraft.keystrokes.length - 1] ?? '',
+        lastEdit,
       );
 
       // When no keystrokes remain (pure Add / Replace undone to empty, or
@@ -3033,23 +3227,7 @@ export const createCommentStore = () =>
         followUpAddAfterBreak:
           activeDraft.hadDeletion && Boolean(undone.multilineStructure),
       };
-      const nextDrafts = { ...get().drafts, [activeDraft.id]: updated };
-      const nextCards = get().floatingCards.map((c) =>
-        c.type === 'suggestion-draft' && c.suggestionId === activeDraft.id
-          ? { ...c, insertedText: undone.content }
-          : c,
-      );
-
-      set({
-        drafts: nextDrafts,
-        floatingCards: nextCards,
-        activeSuggestionDraftIdAtCursor: activeDraft.id,
-      });
-      if (draftAnchorsRef) {
-        draftAnchorsRef.current =
-          Object.values(nextDrafts).map(deriveDraftAnchor);
-      }
-      triggerDecorationRebuild(editor);
+      get().updateSuggestionDraft(updated);
     },
 
     discardDraft: (suggestionId) => {
@@ -3058,6 +3236,8 @@ export const createCommentStore = () =>
 
       const currentDrafts = get().drafts;
       if (!currentDrafts[suggestionId]) return;
+      if (get().suggestionCaret?.id === suggestionId)
+        get().focusSuggestionCaret(null);
 
       const nextDrafts = { ...currentDrafts };
       const parentId = nextDrafts[suggestionId].followsSuggestionId;
@@ -3121,6 +3301,19 @@ export const createCommentStore = () =>
 
     syncActiveSuggestionDraftAtCursor: () => {
       const { editor } = getExtDeps(get);
+      const caret = get().suggestionCaret;
+      if (caret && editor) {
+        const draft = get().drafts[caret.id];
+        if (
+          draft &&
+          editor.view.hasFocus() &&
+          editor.state.selection.empty &&
+          draftCaretPosition(draft, editor.state) ===
+            editor.state.selection.from
+        )
+          return;
+        get().focusSuggestionCaret(null);
+      }
       const nextSuggestionDraftIdAtCursor =
         getSuggestionDraftIdAtFocusedEditorCursor(editor, get().drafts);
       const currentState = get();
@@ -3189,6 +3382,9 @@ export const createCommentStore = () =>
         ...commentAnchorsRef.current,
         submittedAnchor,
       ];
+
+      if (get().suggestionCaret?.id === suggestionId)
+        get().focusSuggestionCaret(null);
 
       // Remove from drafts and swap the floating card — same floatingCardId so
       // the card stays in place and the contents transition without remounting.

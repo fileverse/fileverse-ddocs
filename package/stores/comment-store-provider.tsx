@@ -1,4 +1,5 @@
 /* eslint-disable react-refresh/only-export-components */
+import { paintDraftCaret } from '../extensions/suggestion/draft-caret';
 import React, {
   useCallback,
   useEffect,
@@ -1116,6 +1117,7 @@ export const CommentStoreProvider = ({
       store.getState().syncActiveSuggestionDraftAtCursor();
     };
     const clearActiveSuggestionDraftAtCursor = () => {
+      store.getState().focusSuggestionCaret(null);
       if (store.getState().activeSuggestionDraftIdAtCursor === null) {
         return;
       }
@@ -1141,6 +1143,9 @@ export const CommentStoreProvider = ({
     editor.on('transaction', handleTransaction);
 
     return () => {
+      clearActiveSuggestionDraftAtCursor();
+      // A tab editor may be cached while the store already points at its replacement.
+      if (!editor.isDestroyed) paintDraftCaret(editor.view.dom, null);
       preTransactionStateRef.current = null;
       editor.off('beforeTransaction', handleBeforeTransaction);
       editor.off('focus', syncActiveSuggestionDraftAtCursor);
