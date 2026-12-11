@@ -84,8 +84,9 @@ block's font size).
 ### 4.1 The ratio is rendered unitless
 
 `LineHeight.renderHTML` keeps reading the stored attr (`138%`) and writes the
-ratio: a percentage `N%` becomes `N / 100` (`138%` → `1.38`, `180%` → `1.8`,
-`240%` → `2.4`), shortest number form. A stored value that is not a
+ratio: a percentage `N%` becomes `N / 100`, rounded to 4 decimal places and
+written in shortest form (`138%` → `1.38`, `180%` → `1.8`, `240%` → `2.4`,
+`115.2%` → `1.152`, not JavaScript's `1.1520000000000001`). A stored value that is not a
 percentage (an absolute length pasted from elsewhere, kept by
 `normalizeLineHeight`) is written unchanged: a fixed line height has nothing
 to scale.
@@ -117,10 +118,12 @@ computed from its inline content:
   compared through their fixed CSS ratios to px. Anything else (`em`, `%`,
   `rem`, keywords, `calc()`, `var()`, a value containing `;`, `{` or `}`) is
   unset.
-- **Result:** when every voting item has a size, the strut size is the
+- **Result:** when there is at least one voting item and every voting item
+  has a size, the strut size is the
   smallest, written as that run's own value in canonical form (`12.0px` →
   `12px`; `9pt` stays `9pt`). When any voting item is unset, there is no strut
-  size and the block renders exactly as it does today. Ties keep the first.
+  size and the block renders exactly as it does today; so does a block with no
+  voting item (only whitespace or `hardBreak`s). Ties keep the first.
 
 Why the smallest: with a unitless ratio every inline box already contributes
 its own size × ratio to its line. A strut no taller than the smallest text
@@ -146,10 +149,26 @@ Examples (the rule's unit tests):
 | legacy block `fontSize: 12px`, runs `10px` | `10px` |
 | run `0.8em` | none |
 | heading, all runs `14px` | `14px` |
+| a single space, sized `10px` or not | none |
+| `hardBreak` only | none |
 
 Empty blocks are not handled here: the caret-marks decoration already draws an
 empty stamped block at its stamp's font size (`caret-marks.ts`,
 `emptyLineStyle`), which with the unitless ratio gives it the right height.
+Typing into a stamped empty line, or deleting a line back to empty, hands the
+block from one plugin to the other inside one transaction, so the view applies
+both changes in one DOM update and the line never draws at the default size
+in between.
+
+**Nothing else on the block is sized from its font.** Checked in
+`styles/editor.css` and `styles/index.css`: the editor's `p` and `h1`–`h6` gaps
+are `rem` (`.ProseMirror > p`, `.ProseMirror h1`… outrank the `1.5em` on
+`.ProseMirror > *`); quote, callout and list offsets sit on their own
+elements, not on the block; the only `em` rule on a `p` is the
+suggestion-list preview caret (`> p::after`), editor UI that should track the
+text. The `em` heading margins in `.ai-preview-editor` belong to an editor
+built from `aiWriterEditorExtensions`, which has no `LineHeight`, so the
+plugin never runs there.
 
 ### 4.3 Editor: a display-only decoration
 
@@ -182,7 +201,11 @@ inline `font-size` of its live DOM element (`view.nodeDOM(pos).style.fontSize`)
 and, when set, pass `{ style: 'font-size: <value>' }`. `withAttrs` appends it
 after the serialized style, so it wins over the legacy attr as on screen.
 Reading the screen, not re-running the rule, makes print match the editor by
-construction.
+construction. Two facts it relies on, both checked: `paragraph` and `heading`
+have no node view in either schema (v1's `dBlock` node view wraps them, but
+`nodeDOM` of the paragraph is the `<p>` that carries the decoration, probed in
+jsdom), and the editor renders every block, with no virtualization or
+`content-visibility`, so `nodeDOM` is never null for a mounted doc.
 
 The same provider also carries the caret-marks size of empty stamped lines,
 which today print at the default size (pre-existing gap, closed as a side
@@ -229,11 +252,14 @@ values.
   back the inherited fixed height.
 - **Rule** (pure function): every row of the 4.2 table. Catches a block
   drawn smaller than unsized text, or a mixed block not using the smallest.
+- **renderHTML precision:** `115.2%` renders `1.152`. Catches float noise in
+  the inline style.
 - **Editor DOM**, v1 and v2 (`makeEditor`-style with a mounted element): set
   10px over a paragraph → its `<p>` style carries `font-size: 10px`; type
   unsized text in it → the decoration is gone; undo → back; a heading; a
   paragraph in a table cell and in a list item; no doc change and no Yjs
-  update from the plugin. Catches stale decorations and schema-specific
+  update from the plugin; on a line stamped 10px, type a character, then
+  Backspace it: the `<p>` carries `font-size: 10px` after each transaction. Catches stale decorations and schema-specific
   misses.
 - **Pages print:** with a mounted editor holding a 10px paragraph, a mixed
   paragraph with unsized text, and an empty line stamped 10px, the
@@ -241,7 +267,8 @@ values.
   `font-size: 10px` and the second none. Catches print drawing lines at a
   different height than the layout measured, which misplaces page breaks.
 - **Markdown:** a block with the default line height is not emitted as raw
-  HTML; a block with `180%` is. Catches 4.5.
+  HTML; a block with `180%` is, and importing that output stores `180%` again.
+  Catches 4.5 and a unitless value that does not round-trip.
 
 ## 7. Manual QA
 
@@ -264,14 +291,14 @@ In the demo, v1 (`?v1=1`) and v2:
 - **Empty lines after a range size change.** Select All → 10px does not stamp
   empty paragraphs (range font commands do not write `caretMarks`, probed;
   `FORMATTING_INHERITANCE.md` §6 keeps them unchanged), so blank lines between
-  shrunk paragraphs stay 22px tall. See open question 1.
+  shrunk paragraphs stay 22px tall. Follow-up ticket (9).
 - Pageless print, HTML export and presentation mode get the ratio but not
   the strut: large text is fixed, small text keeps today's line floor (4.4).
   Print is due for a rework; this stays out of it.
 
-## 9. Open questions
+## 9. Decided
 
-1. Should range font-size commands also stamp the empty blocks in the range,
-   so blank lines shrink with the text around them? That is a document write
-   and a change to `FORMATTING_INHERITANCE.md`. Proposed: a follow-up ticket,
-   keeping this change display-only.
+- **Empty lines after a range size change** stay out of this change (8,
+  first bullet). Stamping them is a document write and a change to the
+  `FORMATTING_INHERITANCE.md` contract; it gets its own ticket, once this
+  ships, if users hit it. Agreed in spec review.
