@@ -56,7 +56,8 @@ describe.each([1, 2])('caretMarks attribute (schema v%i)', (version) => {
     expect(editor.getHTML()).not.toContain('24px');
 
     type(editor, 'x');
-    expect(p().style.fontSize).toBe('');
+    // The typed 24px text now sets the line's size.
+    expect(p().style.fontSize).toBe('24px');
     editor.view.dispatch(
       editor.state.tr.delete(
         editor.state.selection.from - 1,

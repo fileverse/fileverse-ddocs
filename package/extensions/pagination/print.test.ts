@@ -185,6 +185,41 @@ describe('buildPrintHtml', () => {
     ]);
   });
 
+  // Page breaks come from the screen's layout, so print must draw each line
+  // at the height the screen did: a block at its text's size (TEC-2946) and
+  // an empty line at its stamped size.
+  it('prints each block at the font size the editor draws it', async () => {
+    editor.commands.setContent(
+      '<p><span style="font-size: 10px">small</span></p>' +
+        '<p><span style="font-size: 10px">a</span>b</p><p></p>',
+    );
+    const blocks: { pos: number; attrs: Record<string, unknown> }[] = [];
+    editor.state.doc.descendants((node, pos) => {
+      if (node.type.name === 'paragraph')
+        blocks.push({ pos, attrs: node.attrs });
+    });
+    const empty = blocks[2];
+    editor.view.dispatch(
+      editor.state.tr.setNodeMarkup(empty.pos, undefined, {
+        ...empty.attrs,
+        caretMarks: JSON.stringify([
+          { type: 'textStyle', attrs: { fontSize: '10px' } },
+        ]),
+      }),
+    );
+    const { html } = await buildPrintHtml({
+      editor,
+      pageSetup: pages,
+      isPagesActive: true,
+      placement: { breaks: [], pageStarts: [], pageCount: 1, spacers: [] },
+    });
+    const div = document.createElement('div');
+    div.innerHTML = html;
+    expect(
+      [...div.querySelectorAll<HTMLElement>('p')].map((p) => p.style.fontSize),
+    ).toEqual(['10px', '', '10px']);
+  });
+
   // A split table keeps the live column widths, which automatic table
   // layout would otherwise recompute for each piece's rows.
   it('pins the live column widths on a table split at a row break', async () => {
