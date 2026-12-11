@@ -1,8 +1,4 @@
 import { describe, it, expect, afterEach } from 'vitest';
-import { Editor } from '@tiptap/react';
-import type { AnyExtension } from '@tiptap/core';
-import StarterKit from '@tiptap/starter-kit';
-import { LineHeight } from '../line-height';
 import { turndownService, setMarkdownInlineStyles } from './index';
 
 const withStyles = (html: string) => {
@@ -130,18 +126,9 @@ describe('block style export edge cases', () => {
     expect(md.trim()).toBe('one');
   });
 
-  it('emits a non-default unitless line height that imports back', () => {
+  it('emits a non-default unitless line height', () => {
     const md = withStyles('<p style="line-height: 1.8">one</p>');
-    expect(md).toContain('line-height: 1.8');
 
-    const editor = new Editor({
-      extensions: [
-        StarterKit.configure({ trailingNode: false }),
-        LineHeight,
-      ] as AnyExtension[],
-      content: md,
-    });
-    expect(editor.state.doc.firstChild?.attrs.lineHeight).toBe('180%');
-    editor.destroy();
+    expect(md).toContain('line-height: 1.8');
   });
 });

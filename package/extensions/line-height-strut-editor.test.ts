@@ -12,7 +12,13 @@ import {
   track,
   type,
 } from './caret-marks/test-helpers';
-import { lineHeightStrutPluginKey } from './line-height-strut';
+import { Editor as TiptapEditor } from '@tiptap/react';
+import type { AnyExtension } from '@tiptap/core';
+import StarterKit from '@tiptap/starter-kit';
+import { TableKit } from '@tiptap/extension-table';
+import { TextStyle } from '@tiptap/extension-text-style';
+import { FontSize } from './font-size/font-size';
+import { LineHeight } from './line-height';
 
 afterEach(destroyTracked);
 
@@ -40,6 +46,7 @@ describe.each([
     const editor = track(makeEditor(v, '<p>hello</p>'));
     selectText(editor, 'hello');
     editor.commands.setFontSize('10px');
+    expect(blockSize(editor)).toBe('10px');
     editor.commands.setTextSelection(endOf(editor, 'hello'));
     editor.commands.unsetMark('textStyle');
     type(editor, 'z');
@@ -50,6 +57,7 @@ describe.each([
     const editor = track(makeEditor(v, '<p>hello</p>'));
     selectText(editor, 'hello');
     editor.commands.setFontSize('10px');
+    expect(blockSize(editor)).toBe('10px');
     selectText(editor, 'hello');
     editor.commands.unsetFontSize();
     expect(blockSize(editor)).toBe('');
@@ -67,28 +75,6 @@ describe.each([
     selectText(editor, 'alpha');
     editor.commands.setFontSize('10px');
     expect(blockSize(editor)).toBe('10px');
-  });
-
-  // Table cells are React node views, which jsdom never renders, so this reads
-  // the decoration the cell's paragraph receives rather than its DOM.
-  it('decorates a paragraph in a table cell', () => {
-    const editor = track(
-      makeEditor(
-        v,
-        '<table><tbody><tr><td><p>bravo</p></td></tr></tbody></table>',
-      ),
-    );
-    selectText(editor, 'bravo');
-    editor.commands.setFontSize('10px');
-    const { node, pos } = textblocks(editor).find(
-      (block) => block.node.textContent === 'bravo',
-    )!;
-    const styles = lineHeightStrutPluginKey
-      .getState(editor.state)!
-      .find(pos, pos + node.nodeSize)
-      .filter((d) => d.from === pos && d.to === pos + node.nodeSize)
-      .map((d) => d.spec.style);
-    expect(styles).toEqual(['10px']);
   });
 
   it('keeps the size across type and Backspace on a stamped line', () => {
@@ -120,7 +106,7 @@ describe.each([
     expect(blockSize(remote)).toBe('10px');
   });
 
-  it('uses the smaller of pasted pt and px sizes', () => {
+  it('takes the smaller of mixed pt and px sizes', () => {
     const editor = track(
       makeEditor(
         v,
@@ -168,4 +154,28 @@ describe.each([
     expect(blockSize(reader)).toBe('10px');
     expect(updates).toBe(0);
   });
+});
+
+// The ddoc table cell is a React node view, which jsdom never renders; nested
+// paragraphs are schema-agnostic, so stock Tiptap tables show the same thing.
+it('draws a paragraph in a table cell at its text size', () => {
+  const element = document.createElement('div');
+  document.body.appendChild(element);
+  const editor = new TiptapEditor({
+    element,
+    extensions: [
+      StarterKit,
+      TableKit,
+      TextStyle,
+      FontSize,
+      LineHeight,
+    ] as AnyExtension[],
+    content: '<table><tbody><tr><td><p>bravo</p></td></tr></tbody></table>',
+  });
+  selectText(editor, 'bravo');
+  editor.commands.setFontSize('10px');
+  const cell = editor.view.dom.querySelector('td p') as HTMLElement;
+  expect(cell.style.fontSize).toBe('10px');
+  editor.destroy();
+  element.remove();
 });

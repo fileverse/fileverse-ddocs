@@ -120,4 +120,27 @@ describe('lineHeight rendering', () => {
     expect(editor.getHTML()).toContain('line-height: 2.4');
     expect(editor.state.doc.firstChild?.attrs.lineHeight).toBe('240%');
   });
+
+  it('rounds away floating-point noise', () => {
+    const editor = make('<p>x</p>');
+    editor.commands.selectAll();
+    editor.commands.setLineHeight('115.2%');
+
+    expect(editor.getHTML()).toContain('line-height: 1.152;');
+  });
+
+  // Docs saved before normalisation can hold a bare ratio.
+  it('renders a stored bare ratio as that ratio', () => {
+    const editor = make('<p>x</p>');
+    editor.commands.selectAll();
+    editor.commands.setLineHeight('1.38');
+
+    expect(editor.getHTML()).toContain('line-height: 1.38;');
+  });
+
+  it('renders an absolute line height unchanged', () => {
+    const html = make('<p style="line-height: 24px">x</p>').getHTML();
+
+    expect(html).toContain('line-height: 24px');
+  });
 });
