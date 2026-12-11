@@ -1,5 +1,7 @@
 import type { Node as ProseMirrorNode } from '@tiptap/pm/model';
-import { declaredValue } from './list-toggle/marker-font';
+import { Plugin, PluginKey } from '@tiptap/pm/state';
+import { Decoration, DecorationSet } from '@tiptap/pm/view';
+import { changedBlockRanges, declaredValue } from './list-toggle/marker-font';
 
 // A block's own font size and line height set a minimum height for each of its
 // lines (the CSS strut). Drawing the block at its text's smallest size lets the
@@ -63,3 +65,63 @@ export const strutSize = (block: ProseMirrorNode): string | null => {
   });
   return resolveStrutSize(sizes);
 };
+
+const decorationsIn = (doc: ProseMirrorNode, from: number, to: number) => {
+  const decorations: Decoration[] = [];
+  doc.nodesBetween(from, to, (node, pos) => {
+    if (!node.isTextblock) return true;
+    const size = strutSize(node);
+    if (size) {
+      decorations.push(
+        Decoration.node(
+          pos,
+          pos + node.nodeSize,
+          { style: `font-size: ${size}` },
+          { style: size },
+        ),
+      );
+    }
+    return false;
+  });
+  return decorations;
+};
+
+export const lineHeightStrutPluginKey = new PluginKey<DecorationSet>(
+  'lineHeightStrut',
+);
+
+/** Display only: draws each block at its strut size; the doc is never written. */
+export const lineHeightStrutPlugin = () =>
+  new Plugin<DecorationSet>({
+    key: lineHeightStrutPluginKey,
+    state: {
+      init: (_, state) =>
+        DecorationSet.create(
+          state.doc,
+          decorationsIn(state.doc, 0, state.doc.content.size),
+        ),
+      apply: (tr, set) => {
+        if (!tr.docChanged) return set;
+        let next = set.map(tr.mapping, tr.doc);
+        // Diff, as markerFontPlugin does: re-adding every decoration of a long
+        // block range on each keystroke is quadratic in ProseMirror.
+        const key = (d: Decoration) => `${d.from}:${d.to}:${d.spec.style}`;
+        changedBlockRanges(tr).forEach(([from, to]) => {
+          const current = next
+            .find(from, to)
+            .filter((d) => d.from >= from && d.to <= to);
+          const fresh = decorationsIn(tr.doc, from, to);
+          const kept = new Set(current.map(key));
+          const wanted = new Set(fresh.map(key));
+          const stale = current.filter((d) => !wanted.has(key(d)));
+          const added = fresh.filter((d) => !kept.has(key(d)));
+          if (stale.length) next = next.remove(stale);
+          if (added.length) next = next.add(tr.doc, added);
+        });
+        return next;
+      },
+    },
+    props: {
+      decorations: (state) => lineHeightStrutPluginKey.getState(state),
+    },
+  });

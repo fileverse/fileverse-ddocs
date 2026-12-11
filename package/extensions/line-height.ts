@@ -1,5 +1,6 @@
 import { Extension } from '@tiptap/core';
 import { lineHeightToCss, normalizeLineHeight } from '../utils/typography';
+import { lineHeightStrutPlugin } from './line-height-strut';
 
 declare module '@tiptap/core' {
   interface Commands<ReturnType> {
@@ -60,6 +61,10 @@ export const LineHeight = Extension.create({
         },
       },
     ];
+  },
+
+  addProseMirrorPlugins() {
+    return [lineHeightStrutPlugin()];
   },
 
   addCommands() {

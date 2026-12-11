@@ -1,0 +1,149 @@
+import { afterEach, describe, expect, it } from 'vitest';
+import * as Y from 'yjs';
+import type { Editor } from '@tiptap/react';
+import {
+  backspace,
+  destroyTracked,
+  endOf,
+  makeEditor,
+  selectText,
+  stampBlock,
+  textblocks,
+  track,
+  type,
+} from './caret-marks/test-helpers';
+import { lineHeightStrutPluginKey } from './line-height-strut';
+
+afterEach(destroyTracked);
+
+/** The font size the editor draws block `index` at: what sets its line floor. */
+const blockSize = (editor: Editor, index = 0) =>
+  (editor.view.nodeDOM(textblocks(editor)[index].pos) as HTMLElement).style
+    .fontSize;
+
+const TEN_PX_STAMP = JSON.stringify([
+  { type: 'textStyle', attrs: { fontSize: '10px' } },
+]);
+
+describe.each([
+  ['v1 (dBlock)', 1],
+  ['v2 (flat)', 2],
+])('line height strut in the editor — %s', (_label, v) => {
+  it('draws a paragraph at its text size', () => {
+    const editor = track(makeEditor(v, '<p>hello</p>'));
+    selectText(editor, 'hello');
+    editor.commands.setFontSize('10px');
+    expect(blockSize(editor)).toBe('10px');
+  });
+
+  it('drops the strut when unsized text joins', () => {
+    const editor = track(makeEditor(v, '<p>hello</p>'));
+    selectText(editor, 'hello');
+    editor.commands.setFontSize('10px');
+    editor.commands.setTextSelection(endOf(editor, 'hello'));
+    editor.commands.unsetMark('textStyle');
+    type(editor, 'z');
+    expect(blockSize(editor)).toBe('');
+  });
+
+  it('drops the strut when the text goes back to the default size', () => {
+    const editor = track(makeEditor(v, '<p>hello</p>'));
+    selectText(editor, 'hello');
+    editor.commands.setFontSize('10px');
+    selectText(editor, 'hello');
+    editor.commands.unsetFontSize();
+    expect(blockSize(editor)).toBe('');
+  });
+
+  it('draws a heading at its text size', () => {
+    const editor = track(makeEditor(v, '<h2>title</h2>'));
+    selectText(editor, 'title');
+    editor.commands.setFontSize('14px');
+    expect(blockSize(editor)).toBe('14px');
+  });
+
+  it('reaches a paragraph in a list item', () => {
+    const editor = track(makeEditor(v, '<ul><li><p>alpha</p></li></ul>'));
+    selectText(editor, 'alpha');
+    editor.commands.setFontSize('10px');
+    expect(blockSize(editor)).toBe('10px');
+  });
+
+  // Table cells are React node views, which jsdom never renders, so this reads
+  // the decoration the cell's paragraph receives rather than its DOM.
+  it('decorates a paragraph in a table cell', () => {
+    const editor = track(
+      makeEditor(
+        v,
+        '<table><tbody><tr><td><p>bravo</p></td></tr></tbody></table>',
+      ),
+    );
+    selectText(editor, 'bravo');
+    editor.commands.setFontSize('10px');
+    const { node, pos } = textblocks(editor).find(
+      (block) => block.node.textContent === 'bravo',
+    )!;
+    const styles = lineHeightStrutPluginKey
+      .getState(editor.state)!
+      .find(pos, pos + node.nodeSize)
+      .filter((d) => d.from === pos && d.to === pos + node.nodeSize)
+      .map((d) => d.spec.style);
+    expect(styles).toEqual(['10px']);
+  });
+
+  it('keeps the size across type and Backspace on a stamped line', () => {
+    const editor = track(makeEditor(v, '<p>aa</p><p></p>'));
+    stampBlock(editor, textblocks(editor)[1].pos, TEN_PX_STAMP);
+    editor.commands.setTextSelection(textblocks(editor)[1].pos + 1);
+    type(editor, 'x');
+    expect(blockSize(editor, 1)).toBe('10px');
+    backspace(editor);
+    expect(blockSize(editor, 1)).toBe('10px');
+  });
+
+  it('follows undo and redo', () => {
+    const editor = track(makeEditor(v, '<p>hello</p>'));
+    selectText(editor, 'hello');
+    editor.commands.setFontSize('10px');
+    editor.commands.undo();
+    expect(blockSize(editor)).toBe('');
+    editor.commands.redo();
+    expect(blockSize(editor)).toBe('10px');
+  });
+
+  it("follows a collaborator's size change", () => {
+    const ydoc = new Y.Doc();
+    const local = track(makeEditor(v, '<p>hello</p>', { ydoc }));
+    const remote = track(makeEditor(v, null, { ydoc }));
+    selectText(local, 'hello');
+    local.commands.setFontSize('10px');
+    expect(blockSize(remote)).toBe('10px');
+  });
+
+  it('uses the smaller of pasted pt and px sizes', () => {
+    const editor = track(
+      makeEditor(
+        v,
+        '<p><span style="font-size: 9pt">a</span><span style="font-size: 10px">b</span></p>',
+      ),
+    );
+    expect(blockSize(editor)).toBe('10px');
+  });
+
+  it('opening an existing doc draws the strut and writes nothing', () => {
+    const source = new Y.Doc();
+    const author = track(makeEditor(v, '<p>hello</p>', { ydoc: source }));
+    selectText(author, 'hello');
+    author.commands.setFontSize('10px');
+
+    const ydoc = new Y.Doc();
+    Y.applyUpdate(ydoc, Y.encodeStateAsUpdate(source));
+    let updates = 0;
+    ydoc.on('update', () => {
+      updates += 1;
+    });
+    const reader = track(makeEditor(v, null, { ydoc }));
+    expect(blockSize(reader)).toBe('10px');
+    expect(updates).toBe(0);
+  });
+});
