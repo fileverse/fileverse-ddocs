@@ -673,6 +673,13 @@
   border: 1px solid hsla(var(--color-border-default));
 }
 
+/* Pageless canvas edge, matching the sheet's border. An inset outline, so the
+   wrapper's width and the zoom layer's layout stay as they are. */
+#editor-wrapper.ddoc-canvas-border {
+  outline: 1px solid hsla(var(--color-border-default));
+  outline-offset: -1px;
+}
+
 /* Beside the sheet, level with its bottom edge (left set inline). */
 .ddoc-page-number {
   position: absolute;

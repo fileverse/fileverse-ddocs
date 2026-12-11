@@ -1329,6 +1329,11 @@ const DdocEditor = forwardRef(
                             !isFocusMode &&
                             !isPagesMode &&
                             'color-bg-default',
+                          !isPagesMode &&
+                            !isFocusMode &&
+                            !isSplitViewActive &&
+                            !isMobile &&
+                            'ddoc-canvas-border',
                         )}
                         style={{
                           ...(isMobile
