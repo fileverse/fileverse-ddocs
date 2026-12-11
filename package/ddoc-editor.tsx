@@ -1333,7 +1333,7 @@ const DdocEditor = forwardRef(
                             !isFocusMode &&
                             !isSplitViewActive &&
                             !isMobile &&
-                            'ddoc-canvas-border',
+                            'border color-border-default',
                         )}
                         style={{
                           ...(isMobile
