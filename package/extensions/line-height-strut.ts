@@ -5,7 +5,7 @@ import { changedBlockRanges, declaredValue } from './list-toggle/marker-font';
 
 // A block's own font size and line height set a minimum height for each of its
 // lines (the CSS strut). Drawing the block at its text's smallest size lets the
-// lines follow the text (docs/LINE_HEIGHT.md §4.2).
+// lines follow the text.
 
 const PX_PER_UNIT: Record<string, number> = {
   px: 1,

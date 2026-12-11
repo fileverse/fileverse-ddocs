@@ -7,9 +7,8 @@ import {
   track,
 } from './caret-marks/test-helpers';
 
-// docs/LINE_HEIGHT.md §4.2. A wrong answer either leaves small text on 16px
-// lines (null where a size belongs) or shrinks unsized text (a size where
-// null belongs).
+// A wrong answer either leaves small text on 16px lines (null where a size
+// belongs) or shrinks unsized text (a size where null belongs).
 describe('resolveStrutSize', () => {
   it('takes the size every run shares', () => {
     expect(resolveStrutSize(['10px', '10px'])).toBe('10px');

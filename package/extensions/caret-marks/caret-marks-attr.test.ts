@@ -56,7 +56,7 @@ describe.each([1, 2])('caretMarks attribute (schema v%i)', (version) => {
     expect(editor.getHTML()).not.toContain('24px');
 
     type(editor, 'x');
-    // The typed 24px text now sets the line's size (docs/LINE_HEIGHT.md §4.2).
+    // The typed 24px text now sets the line's size.
     expect(p().style.fontSize).toBe('24px');
     editor.view.dispatch(
       editor.state.tr.delete(
