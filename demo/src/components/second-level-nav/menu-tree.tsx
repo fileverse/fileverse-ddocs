@@ -11,6 +11,8 @@ const canCreate = (c: MenuContext) => c.caps.canCreate;
 const canTools = (c: MenuContext) => c.caps.canUseTools;
 const hasSelection = (c: MenuContext) => c.caps.hasSelection;
 const isOnline = (c: MenuContext) => c.caps.isOnline;
+const hasMultipleTabs = (c: MenuContext) =>
+  Boolean(c.state['file.print.allTabs']?.isEnabled);
 // ticket scopes these to owner, not all editors
 const ownerOnly = (c: MenuContext) => c.caps.canManageDoc;
 
@@ -106,12 +108,36 @@ export const demoMenuTree: MenuBarTree = [
         ],
       },
       { id: 'file.sep2', kind: 'separator' },
+      // A submenu only when there is a choice to make: one tab keeps the flat
+      // item. `file.print.allTabs` is enabled when the doc has several tabs.
       {
         id: 'file.print',
         kind: 'action',
         label: 'Print',
         icon: 'Printer',
         action: 'file.print',
+        visibleWhen: (c) => !hasMultipleTabs(c),
+      },
+      {
+        id: 'file.printMenu',
+        kind: 'submenu',
+        label: 'Print',
+        icon: 'Printer',
+        visibleWhen: hasMultipleTabs,
+        children: [
+          {
+            id: 'file.print.current',
+            kind: 'action',
+            label: 'Print current tab',
+            action: 'file.print',
+          },
+          {
+            id: 'file.print.allTabs',
+            kind: 'action',
+            label: 'Print all tabs',
+            action: 'file.print.allTabs',
+          },
+        ],
       },
       {
         id: 'file.pageSetup',

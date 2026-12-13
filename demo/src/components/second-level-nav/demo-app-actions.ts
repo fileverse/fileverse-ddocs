@@ -10,6 +10,8 @@ import type {
 export type DemoAppActionDeps = {
   liveEditor: Editor | null;
   printCurrentTab: () => void; // editorRef.printCurrentTab
+  printAllTabs: () => void; // editorRef.printAllTabs
+  tabCount: number;
   exportModal: (format?: string) => void; // editorRef.exportCurrentTabOrOpenExportModal
   exportMarkdown: () => void; // editorRef.exportContentAsMarkDown(title)
   onError: (msg: string) => void;
@@ -56,6 +58,11 @@ export const createDemoAppActions = (d: DemoAppActionDeps): ActionRegistry => ({
   'file.export.viewerModal': { run: () => d.exportModal() },
   'file.print': {
     run: () => d.printCurrentTab(),
+  },
+  // Enabled only with several tabs; the tree shows the Print submenu on it.
+  'file.print.allTabs': {
+    run: () => d.printAllTabs(),
+    isEnabled: d.tabCount > 1,
   },
   // Canvas visibility toggle (Hide comments / Show comments).
   'view.comments.toggleCanvas': {

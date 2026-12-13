@@ -277,35 +277,27 @@ describe('Print and PDF export through the layout', () => {
     });
   };
 
-  it.each([
-    ['Export PDF', 'pdf', true],
-    ['toolbar Print', 'print', false],
-  ] as const)(
-    '%s prints through the layout with the hook’s fetchers',
-    async (_name, format, showProgress) => {
-      const onExportError = vi.fn();
-      const ipfsImageFetchFn = vi.fn();
-      const fetchV1ImageFn = vi.fn();
-      const result = render({
-        onExportError,
-        ipfsImageFetchFn,
-        fetchV1ImageFn,
-      });
-      const pdf = result.current.exportOptions.find(
-        (item) => item?.title === 'PDF document (.pdf)',
-      );
-      await run(() =>
-        format === 'pdf' ? pdf!.onClick() : result.current.printHandler(),
-      );
-      expect(printTabThroughLayout).toHaveBeenCalledTimes(1);
-      expect(printTabThroughLayout).toHaveBeenCalledWith(editor, {
-        format,
-        showProgress,
-        onExportError,
-        fetchers: { ipfsImageFetchFn, fetchV1ImageFn },
-      });
-    },
-  );
+  it('Export PDF prints through the layout with the hook’s fetchers', async () => {
+    const onExportError = vi.fn();
+    const ipfsImageFetchFn = vi.fn();
+    const fetchV1ImageFn = vi.fn();
+    const result = render({
+      onExportError,
+      ipfsImageFetchFn,
+      fetchV1ImageFn,
+    });
+    const pdf = result.current.exportOptions.find(
+      (item) => item?.title === 'PDF document (.pdf)',
+    );
+    await run(() => pdf!.onClick());
+    expect(printTabThroughLayout).toHaveBeenCalledTimes(1);
+    expect(printTabThroughLayout).toHaveBeenCalledWith(editor, {
+      format: 'pdf',
+      showProgress: true,
+      onExportError,
+      fetchers: { ipfsImageFetchFn, fetchV1ImageFn },
+    });
+  });
 });
 
 describe('shortcutAction', () => {

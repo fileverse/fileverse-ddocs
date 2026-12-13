@@ -190,7 +190,12 @@ export type PageSetup = {
   paper: 'a4' | 'letter';
 };
 
-export type DdocEditorPrintHandle = { printCurrentTab: () => Promise<void> };
+export type DdocEditorPrintHandle = {
+  printCurrentTab: () => Promise<void>;
+  /** Prints every tab as one job, each behind its title page, a one-tab doc
+   *  included: offer it when `useTabCount` is above 1. */
+  printAllTabs: () => Promise<void>;
+};
 
 export type ExportErrorContext = {
   format: string;

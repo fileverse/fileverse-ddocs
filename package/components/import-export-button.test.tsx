@@ -6,12 +6,14 @@ import {
   waitFor,
 } from '@testing-library/react';
 import type { Editor } from '@tiptap/react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as Y from 'yjs';
 import { ImportExportButton } from './import-export-button';
 
 const mocks = vi.hoisted(() => ({
   handleExport: vi.fn(),
+  printCurrentTab: vi.fn(),
+  printAllTabs: vi.fn(),
 }));
 
 vi.mock('@fileverse/ui', () => {
@@ -37,10 +39,6 @@ vi.mock('@fileverse/ui', () => {
   };
 });
 
-vi.mock('./editor-utils', () => ({
-  useEditorToolbar: () => ({ printHandler: vi.fn() }),
-}));
-
 vi.mock('../hooks/use-ddoc-export', () => ({
   useDdocExport: () => ({
     formatSelectOptions: [
@@ -48,6 +46,8 @@ vi.mock('../hooks/use-ddoc-export', () => ({
       { id: 'ao3-html', label: 'Copy HTML' },
     ],
     handleExport: mocks.handleExport,
+    printCurrentTab: mocks.printCurrentTab,
+    printAllTabs: mocks.printAllTabs,
     getOptionFormat: (title: string) =>
       title === 'Copy HTML' ? 'ao3-html' : 'html',
   }),
@@ -144,5 +144,63 @@ describe('ImportExportButton AO3 modal routing', () => {
       tab: 'current',
       name: undefined,
     });
+  });
+});
+
+describe('ImportExportButton print', () => {
+  const tabsOf = (count: number) =>
+    Array.from({ length: count }, (_, index) => ({
+      id: `tab-${index + 1}`,
+      name: `Tab ${index + 1}`,
+      emoji: null,
+    }));
+  const editor = {} as Editor;
+
+  const renderButton = (tabCount: number) =>
+    render(
+      <ImportExportButton
+        fileExportsOpen={false}
+        setFileExportsOpen={vi.fn()}
+        exportOptions={[]}
+        importOptions={[]}
+        editor={editor}
+        tabs={tabsOf(tabCount)}
+        ydoc={new Y.Doc()}
+        copyAo3Html={vi.fn()}
+      />,
+    );
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    mocks.printCurrentTab.mockReset();
+    mocks.printAllTabs.mockReset();
+  });
+  afterEach(() => vi.useRealTimers());
+
+  it('prints every tab of a multi-tab document from "Print all tabs"', () => {
+    renderButton(3);
+    fireEvent.click(screen.getByText('Print all tabs'));
+    act(() => vi.runAllTimers());
+
+    expect(mocks.printCurrentTab).not.toHaveBeenCalled();
+    expect(mocks.printAllTabs).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps "Print current tab" on the current tab', () => {
+    renderButton(2);
+    fireEvent.click(screen.getByText('Print current tab'));
+    act(() => vi.runAllTimers());
+
+    expect(mocks.printCurrentTab).toHaveBeenCalledTimes(1);
+    expect(mocks.printAllTabs).not.toHaveBeenCalled();
+  });
+
+  it('offers a single Print for a one-tab document', () => {
+    renderButton(1);
+    expect(screen.queryByText('Print all tabs')).toBeNull();
+    fireEvent.click(screen.getByText('Print'));
+    act(() => vi.runAllTimers());
+
+    expect(mocks.printCurrentTab).toHaveBeenCalledTimes(1);
   });
 });

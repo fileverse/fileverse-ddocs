@@ -11,17 +11,16 @@ import {
   DropdownMenuItem,
 } from '@fileverse/ui';
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import {
-  CopyAo3Html,
-  IEditorToolElement,
-  useEditorToolbar,
-} from './editor-utils';
+import { CopyAo3Html, IEditorToolElement } from './editor-utils';
 import { DdocExportModal } from './export-modal';
 import { Editor } from '@tiptap/react';
 import { Tab } from './tabs/utils/tab-utils';
 import * as Y from 'yjs';
 import { useDdocExport } from '../hooks/use-ddoc-export';
 import { ExportErrorHandler } from '../utils/export-watchdog';
+
+const PRINT_ITEM_CLASS =
+  'appearance-none bg-transparent hover:color-bg-default-hover h-8 rounded gap-2 p-2 w-full text-left flex items-center justify-start transition text-body-sm';
 
 const ImportExportButton = ({
   fileExportsOpen,
@@ -54,7 +53,13 @@ const ImportExportButton = ({
     string | undefined
   >(undefined);
 
-  const { formatSelectOptions, handleExport, getOptionFormat } = useDdocExport({
+  const {
+    formatSelectOptions,
+    handleExport,
+    getOptionFormat,
+    printCurrentTab,
+    printAllTabs,
+  } = useDdocExport({
     editor,
     tabs,
     ydoc,
@@ -62,8 +67,6 @@ const ImportExportButton = ({
     copyAo3Html,
     onExportError,
   });
-
-  const { printHandler } = useEditorToolbar({ editor, onExportError });
 
   const tabSelectOptions = useMemo(
     () => [
@@ -73,6 +76,10 @@ const ImportExportButton = ({
     [],
   );
   const hasMultipleTabs = tabs.length > 1;
+
+  // Both let the menu close first.
+  const printHandler = () => setTimeout(printCurrentTab, 200);
+  const printAllTabsHandler = () => setTimeout(printAllTabs, 200);
 
   const triggerExport = useCallback(
     (format = 'pdf', name?: string) => {
@@ -189,13 +196,40 @@ const ImportExportButton = ({
                 ))}
             </DropdownMenuSubContent>
           </DropdownMenuSub>
-          <DropdownMenuItem
-            className="appearance-none bg-transparent hover:color-bg-default-hover h-8 rounded gap-2 p-2 w-full text-left flex items-center justify-start transition text-body-sm"
-            onClick={printHandler}
-          >
-            <LucideIcon name={'Printer'} />
-            Print
-          </DropdownMenuItem>
+          {hasMultipleTabs ? (
+            <DropdownMenuSub>
+              <DropdownMenuSubTrigger data-testid="print-submenu">
+                <div className="flex items-center space-x-2">
+                  <LucideIcon name="Printer" className="w-5 h-5" />
+                  <span className="text-body-sm">Print</span>
+                </div>
+              </DropdownMenuSubTrigger>
+              <DropdownMenuSubContent sideOffset={6}>
+                <DropdownMenuItem
+                  className={PRINT_ITEM_CLASS}
+                  onClick={printHandler}
+                  data-testid="print-current-tab"
+                >
+                  Print current tab
+                </DropdownMenuItem>
+                <DropdownMenuItem
+                  className={PRINT_ITEM_CLASS}
+                  onClick={printAllTabsHandler}
+                  data-testid="print-all-tabs"
+                >
+                  Print all tabs
+                </DropdownMenuItem>
+              </DropdownMenuSubContent>
+            </DropdownMenuSub>
+          ) : (
+            <DropdownMenuItem
+              className={PRINT_ITEM_CLASS}
+              onClick={printHandler}
+            >
+              <LucideIcon name={'Printer'} />
+              Print
+            </DropdownMenuItem>
+          )}
         </DropdownMenuContent>
       </DropdownMenu>
       {hasMultipleTabs && (

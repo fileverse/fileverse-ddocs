@@ -87,7 +87,9 @@ For a Pages doc the stage's placement equals the live editor's: same page count,
 
 ### 5.3 Print
 
-`printTabThroughLayout(editor, options)` (`export-stage/print-tab.ts`) prints the open tab. Cmd/Ctrl+P (`printTab`, `use-tab-editor.tsx`), toolbar Print and Export ▸ PDF for the current tab (`printAsPdf`, `editor-utils.tsx`) and `printCurrentTab()` all call it. In-editor paths find the tab's print inputs in the per-editor registry in `extensions/pagination/print.ts` (`setPrintInputs`).
+`printTabThroughLayout(editor, options)` (`export-stage/print-tab.ts`) prints the open tab. Cmd/Ctrl+P (`printTab`, `use-tab-editor.tsx`), Export ▸ PDF for the current tab (`exportTabAsPdf`, `editor-utils.tsx`), toolbar Print (`useDdocExport`'s `printCurrentTab`) and the handle's `printCurrentTab()` all call it. In-editor paths find the tab's print inputs in the per-editor registry in `extensions/pagination/print.ts` (`setPrintInputs`).
+
+`printAllTabsThroughLayout(editor, { tabs, ydoc, format })` (`export-stage/print-all-tabs.ts`) prints every tab as one job. `useDdocExport` calls it for Export ▸ PDF ▸ All tabs (format `pdf`) and for the toolbar's Print ▸ Print all tabs (its `printAllTabs`, format `print`, "Preparing to print ..."); the editor handle's `printAllTabs()` calls it with `print` too. The toolbar's Print is a submenu (Print current tab, Print all tabs) only when the doc has more than one tab; Cmd/Ctrl+P always prints the open tab. A host menu makes the same choice with `useTabCount(liveEditor)`, exported from the package index.
 
 **The layout-source rule.** `layoutSourceFor(editor, inputs)` returns `'live'` when the doc's `pageSetup.mode` is `pages`, Pages is active in the open editor and `hasPendingSuggestions(editor)` is false. Every other case returns `'stage'`.
 
@@ -152,8 +154,8 @@ Every path prints through the Pages print host, which carries the light colour t
 
 ### 5.5 Failure
 
-- A failed print or PDF export does three things (decision): it logs the error, shows a toast, "Couldn’t prepare the document for printing. Please try again." (`PRINT_FAILED_TOAST`), and calls `onExportError(error, { format, stage })`. `printCurrentTab()` also rejects with the error; every other entry point resolves.
-- `stage` is the `ExportStageError`'s own: `stage-mount`, `fonts`, `images`, `layout` or `timeout`. For any other error it is the job's fallback: `pages-build` (a single tab), `all-tabs:pages` (the editor's all-tabs PDF) or `headless:pdf`. A failure of `handleContentPrint` after the build is reported as `print`. The 60 s watchdog reports `timeout:<stage>`, so a job that passes 60 s and then fails is reported twice.
+- A failed print or PDF export does three things (decision): it logs the error, shows a toast, "Couldn’t prepare the document for printing. Please try again." (`PRINT_FAILED_TOAST`), and calls `onExportError(error, { format, stage })`. `printCurrentTab()` and `printAllTabs()` also reject with the error; every other entry point resolves.
+- `stage` is the `ExportStageError`'s own: `stage-mount`, `fonts`, `images`, `layout` or `timeout`. For any other error it is the job's fallback: `pages-build` (a single tab), `all-tabs:pages` (the editor's all-tabs PDF and print) or `headless:pdf`. A failure of `handleContentPrint` after the build is reported as `print`. The 60 s watchdog reports `timeout:<stage>`, so a job that passes 60 s and then fails is reported twice.
 - A cancelled job reports nothing.
 
 ### 5.6 Public surface
@@ -169,7 +171,7 @@ All additive.
 - The headless hook's `onExportError` takes the editor's `(error, context)` shape. Non-PDF failures and the watchdog reach it too (decision), with `{ format, stage: 'current-tab' | 'all-tabs' }`. Without a handler a non-PDF failure propagates.
 - Closing the export modal does not cancel an export (decision): closing and starting an export are the same event in `DdocExportModal`. Unmounting the hook does: it aborts the session's signal and destroys the session's `Y.Doc`.
 - `PreviewDdocEditor` (version history, the blog preview) registers print inputs like `DdocEditor`, with `isPagesActive: false`.
-- `DdocEditorPrintHandle = { printCurrentTab: () => Promise<void> }` is exported from `@fileverse-dev/ddoc/types`. `DdocEditor`'s ref is not declared with it yet.
+- `DdocEditorPrintHandle = { printCurrentTab: () => Promise<void>; printAllTabs: () => Promise<void> }` is exported from `@fileverse-dev/ddoc/types`. `DdocEditor`'s ref is not declared with it yet.
 - `ContentPrintOptions` (`utils/handle-print.ts`) has `customCSS` and `baseCSS`.
 - ddocs.new: the folder view passes the doc's font, the catalog, its custom CSS and both image fetchers; every viewer that can print passes `onExportError`; the menu's print action does not report a rejected `printCurrentTab()` itself, because `onExportError` already does.
 

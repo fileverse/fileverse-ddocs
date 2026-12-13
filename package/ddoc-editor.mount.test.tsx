@@ -1,10 +1,17 @@
+import { createRef } from 'react';
+import type { Editor } from '@tiptap/core';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, render, screen } from '@testing-library/react';
 import DdocEditor from './ddoc-editor';
 import { canUseEditorContainerQueries } from './utils/container-query-support';
+import { printAllTabsThroughLayout } from './export-stage/print-all-tabs';
+import { useTabCount } from './hooks/use-tab-count';
 
 vi.mock('./utils/container-query-support', () => ({
   canUseEditorContainerQueries: vi.fn(() => true),
+}));
+vi.mock('./export-stage/print-all-tabs', () => ({
+  printAllTabsThroughLayout: vi.fn().mockResolvedValue('printed'),
 }));
 
 beforeAll(() => {
@@ -117,5 +124,37 @@ describe('DdocEditor mounted structure', () => {
     cleanup();
     vi.mocked(canUseEditorContainerQueries).mockReturnValue(false);
     expect((await mount()).classList.contains('ddoc-editor-cq')).toBe(false);
+  });
+
+  it('reports the live tab count to a host hook and prints the tabs open at call time', async () => {
+    const counts: number[] = [];
+    const HostNavbar = ({ liveEditor }: { liveEditor: Editor | null }) => {
+      counts.push(useTabCount(liveEditor));
+      return <span>nav</span>;
+    };
+    const ref = createRef<{
+      createTab: () => void;
+      printAllTabs: () => Promise<void>;
+    }>();
+    render(
+      <DdocEditor
+        ref={ref}
+        isDDocOwner
+        renderNavbar={({ liveEditor }) => (
+          <HostNavbar liveEditor={liveEditor} />
+        )}
+      />,
+    );
+    await act(async () => {});
+    expect(counts.at(-1)).toBe(1);
+
+    await act(async () => ref.current!.createTab());
+    expect(counts.at(-1)).toBe(2);
+
+    await act(async () => ref.current!.printAllTabs());
+    const [, options] = vi.mocked(printAllTabsThroughLayout).mock.calls[0];
+    expect(options.tabs).toHaveLength(2);
+    expect(options.format).toBe('print');
+    cleanup();
   });
 });
