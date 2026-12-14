@@ -1,4 +1,5 @@
 /* eslint-disable react-refresh/only-export-components */
+import { paintDraftCaret } from '../extensions/suggestion/draft-caret';
 import React, {
   useCallback,
   useEffect,
@@ -8,6 +9,7 @@ import React, {
 } from 'react';
 import { combineTransactionSteps, Editor } from '@tiptap/core';
 import { EditorState, Transaction } from '@tiptap/pm/state';
+import { yUndoPluginKey } from '@tiptap/y-tiptap';
 import { fromUint8Array } from 'js-base64';
 import { useOnClickOutside } from 'usehooks-ts';
 import * as Y from 'yjs';
@@ -36,6 +38,7 @@ import {
   scrollCommentSelectionRangeIntoView,
 } from '../utils/comment-scroll-into-view';
 import {
+  ACCEPTED_SUGGESTION_HISTORY,
   CommentExternalDeps,
   CommentStoreContext,
   createCommentStore,
@@ -310,6 +313,42 @@ export const CommentStoreProvider = ({
   useEffect(() => {
     store.getState().setExternalDepsRef(externalDepsRef);
   }, [store]);
+
+  useEffect(() => {
+    if (!editor) return;
+    const undoManager = yUndoPluginKey.getState(editor.state)?.undoManager;
+    if (!undoManager) return;
+
+    const onStackItemPopped = ({
+      type,
+      stackItem,
+    }: {
+      type: 'undo' | 'redo';
+      stackItem: { meta: Map<unknown, unknown> };
+    }) => {
+      const commentId = stackItem.meta.get(ACCEPTED_SUGGESTION_HISTORY);
+      if (typeof commentId !== 'string') return;
+
+      const anchor = commentAnchorsRef?.current.find(
+        (entry) => entry.id === commentId && entry.isSuggestion,
+      );
+      if (!anchor || anchor.deleted) return;
+
+      // Yjs has already changed the text and created the opposite history item.
+      const oppositeStack =
+        type === 'undo' ? undoManager.redoStack : undoManager.undoStack;
+      oppositeStack.at(-1)?.meta.set(ACCEPTED_SUGGESTION_HISTORY, commentId);
+
+      if (type === 'undo') {
+        store.getState().unresolveComment(commentId);
+      } else {
+        store.getState().resolveComment(commentId);
+      }
+    };
+
+    undoManager.on('stack-item-popped', onStackItemPopped);
+    return () => undoManager.off('stack-item-popped', onStackItemPopped);
+  }, [commentAnchorsRef, editor, store]);
 
   // Publish the store instance to the SuggestionTrackingExtension via the
   // caller-provided ref. The extension reads this ref lazily on every
@@ -1122,6 +1161,7 @@ export const CommentStoreProvider = ({
       store.getState().syncActiveSuggestionDraftAtCursor();
     };
     const clearActiveSuggestionDraftAtCursor = () => {
+      store.getState().focusSuggestionCaret(null);
       if (store.getState().activeSuggestionDraftIdAtCursor === null) {
         return;
       }
@@ -1147,6 +1187,9 @@ export const CommentStoreProvider = ({
     editor.on('transaction', handleTransaction);
 
     return () => {
+      clearActiveSuggestionDraftAtCursor();
+      // A tab editor may be cached while the store already points at its replacement.
+      if (!editor.isDestroyed) paintDraftCaret(editor.view.dom, null);
       preTransactionStateRef.current = null;
       editor.off('beforeTransaction', handleBeforeTransaction);
       editor.off('focus', syncActiveSuggestionDraftAtCursor);

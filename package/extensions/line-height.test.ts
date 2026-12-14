@@ -93,3 +93,54 @@ describe('lineHeight parsing', () => {
     expect(parse('line-height: 20px')).toBe('20px');
   });
 });
+
+describe('lineHeight rendering', () => {
+  const editors: Editor[] = [];
+  afterEach(() => {
+    editors.splice(0).forEach((editor) => editor.destroy());
+  });
+  const make = (content: string) => {
+    const editor = makeEditor(content);
+    editors.push(editor);
+    return editor;
+  };
+
+  it('renders the default as a unitless ratio', () => {
+    const html = make('<p>x</p>').getHTML();
+
+    expect(html).toContain('line-height: 1.38');
+    expect(html).not.toContain('138%');
+  });
+
+  it('renders a preset as a unitless ratio and stores the percentage', () => {
+    const editor = make('<p>x</p>');
+    editor.commands.selectAll();
+    editor.commands.setLineHeight('240%');
+
+    expect(editor.getHTML()).toContain('line-height: 2.4');
+    expect(editor.state.doc.firstChild?.attrs.lineHeight).toBe('240%');
+  });
+
+  it('rounds away floating-point noise', () => {
+    const editor = make('<p>x</p>');
+    editor.commands.selectAll();
+    editor.commands.setLineHeight('115.2%');
+
+    expect(editor.getHTML()).toContain('line-height: 1.152;');
+  });
+
+  // Docs saved before normalisation can hold a bare ratio.
+  it('renders a stored bare ratio as that ratio', () => {
+    const editor = make('<p>x</p>');
+    editor.commands.selectAll();
+    editor.commands.setLineHeight('1.38');
+
+    expect(editor.getHTML()).toContain('line-height: 1.38;');
+  });
+
+  it('renders an absolute line height unchanged', () => {
+    const html = make('<p style="line-height: 24px">x</p>').getHTML();
+
+    expect(html).toContain('line-height: 24px');
+  });
+});

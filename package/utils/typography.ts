@@ -82,6 +82,16 @@ export const normalizeLineHeight = (
   return trimmed;
 };
 
+/** CSS for a stored line height: a percentage becomes a unitless ratio, which
+ *  text inherits as a ratio instead of the block's resolved length (TEC-2946). */
+export const lineHeightToCss = (value: string): string => {
+  const normalized = normalizeLineHeight(value);
+  if (!normalized?.endsWith('%')) return value;
+  const percent = Number.parseFloat(normalized);
+  if (Number.isNaN(percent)) return value;
+  return String(Number((percent / 100).toFixed(4)));
+};
+
 export const percentageToUiValue = (percentage: string): string => {
   // Normalise first: documents pasted before line-height normalisation still
   // hold a bare ratio, and dividing that by 120 as though it were a percentage
