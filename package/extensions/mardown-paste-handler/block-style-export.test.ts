@@ -116,4 +116,19 @@ describe('block style export edge cases', () => {
 
     expect(md).toContain('margin-top: 0pt');
   });
+
+  // The editor renders line height as a ratio, so the default reaches turndown
+  // as 1.38; comparing it with '138%' would route every block through raw HTML.
+  it('does not emit the default line height when rendered unitless', () => {
+    const md = withStyles('<p style="line-height: 1.38">one</p>');
+
+    expect(md).not.toContain('line-height');
+    expect(md.trim()).toBe('one');
+  });
+
+  it('emits a non-default unitless line height', () => {
+    const md = withStyles('<p style="line-height: 1.8">one</p>');
+
+    expect(md).toContain('line-height: 1.8');
+  });
 });

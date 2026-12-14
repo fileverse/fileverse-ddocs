@@ -13,6 +13,7 @@ import markdownItFootnote from 'markdown-it-footnote';
 import TurndownService from 'turndown';
 import { arrayBufferToBase64, decryptImage } from '../../utils/security';
 import { DEFAULT_LINE_HEIGHT } from '../line-height';
+import { normalizeLineHeight } from '../../utils/typography';
 import { toByteArray } from 'base64-js';
 import { inlineLoader } from '../../utils/inline-loader';
 import { IpfsImageFetchPayload, IpfsImageUploadResponse } from '../../types';
@@ -106,7 +107,7 @@ const styledBlockDeclarations = (element: HTMLElement): string[] => {
   const marginBottom = element.style?.marginBottom;
   if (marginBottom) declarations.push(`margin-bottom: ${marginBottom}`);
   const lineHeight = element.style?.lineHeight;
-  if (lineHeight && lineHeight !== DEFAULT_LINE_HEIGHT) {
+  if (lineHeight && normalizeLineHeight(lineHeight) !== DEFAULT_LINE_HEIGHT) {
     declarations.push(`line-height: ${lineHeight}`);
   }
   return declarations;

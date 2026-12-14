@@ -134,6 +134,24 @@ const orderedListMargins = (editor: Editor): BlockAttrs => {
   return out;
 };
 
+// The font size the screen draws each block at: the line-height strut
+// (TEC-2946) and an empty line's stamped size live in decorations, which the
+// serialized HTML lacks, and they set the line heights the breaks were laid on.
+const blockFontSizes = (editor: Editor): BlockAttrs => {
+  const out: BlockAttrs = [];
+  editor.state.doc.descendants((node, pos) => {
+    if (node.type.name !== 'paragraph' && node.type.name !== 'heading') {
+      return true;
+    }
+    const el = editor.view.nodeDOM(pos);
+    if (el instanceof HTMLElement && el.style.fontSize) {
+      out.push({ pos, attrs: { style: `font-size: ${el.style.fontSize}` } });
+    }
+    return false;
+  });
+  return out;
+};
+
 // Column widths of each table that print splits at a row break, from a row
 // without merged cells; automatic layout would size every piece anew.
 const splitTableWidths = (editor: Editor, placement: Placement): BlockAttrs => {
@@ -278,6 +296,7 @@ export async function buildPrintHtml(args: {
             ...failedMediaHeights(editor),
             ...tweetHeights,
             ...orderedListMargins(editor),
+            ...blockFontSizes(editor),
             ...(placement
               ? [
                   ...splitTableWidths(editor, placement),
