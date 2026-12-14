@@ -397,6 +397,7 @@ const SidebarCommentItem = ({
         isFocused={openReplyId === comment.id}
         onFocusRequest={handleSidebarCommentClick}
         username={comment.username}
+        displayName={comment.displayName}
         selectedContent={comment.selectedContent}
         createdAt={comment.createdAt}
         comment={comment.content}

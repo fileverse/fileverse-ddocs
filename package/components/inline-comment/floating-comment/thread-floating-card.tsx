@@ -85,6 +85,7 @@ export const ThreadFloatingCard = ({
         <CommentCard
           id={comment?.id}
           username={comment?.username}
+          displayName={comment?.displayName}
           selectedContent={comment?.selectedContent || thread.selectedText}
           comment={comment?.content}
           createdAt={comment?.createdAt}

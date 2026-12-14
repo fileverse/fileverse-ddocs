@@ -783,6 +783,7 @@ export interface CommentStoreState {
   activeComment: IComment | undefined;
   activeCommentIndex: number;
   username: string | null;
+  commentDisplayName?: string;
   activeCommentId: string | null;
   activeTabId: string;
   isConnected: boolean;

@@ -330,6 +330,8 @@ export interface DdocProps extends CommentAccountProps {
   preferredSchemaVersion?: 1 | 2;
   walletAddress?: string | null;
   username?: string | null;
+  /** Visible author label for new comment drafts; not used for ownership. */
+  commentDisplayName?: string;
   setUsername?: React.Dispatch<SetStateAction<string>>;
   /**
    * Host element to render the navbar into. Omit to render it as the editor's

@@ -413,6 +413,8 @@ export interface IComment {
   id?: string;
   tabId?: string;
   username?: string;
+  /** Visible author label; username stays the identity used for comment actions. */
+  displayName?: string;
   reactions?: {
     count: number;
     type: string;

@@ -336,6 +336,7 @@ export const CommentDropdown = ({
       >
         <CommentCard
           username={activeComment?.username}
+          displayName={activeComment?.displayName}
           selectedContent={activeComment?.selectedContent || selectedText}
           comment={activeComment?.content}
           createdAt={activeComment?.createdAt}

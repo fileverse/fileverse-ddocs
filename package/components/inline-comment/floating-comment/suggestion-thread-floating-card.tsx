@@ -84,6 +84,7 @@ export const SuggestionThreadFloatingCard = ({
       <div className="flex group flex-col gap-2 p-3 pb-0">
         <Header
           username={comment.username}
+          displayName={comment.displayName}
           createdAt={comment.createdAt}
           canAcceptReject={canAcceptReject}
           canWithdraw={canWithdraw}
@@ -117,6 +118,7 @@ export const SuggestionThreadFloatingCard = ({
 
 interface HeaderProps {
   username: string | undefined;
+  displayName?: string;
   createdAt: Date | undefined;
   canAcceptReject: boolean;
   canWithdraw: boolean;
@@ -127,6 +129,7 @@ interface HeaderProps {
 
 const Header = ({
   username,
+  displayName,
   createdAt,
   canAcceptReject,
   canWithdraw,
@@ -150,8 +153,10 @@ const Header = ({
         className="min-w-6"
       />
       <span className="text-body-sm-bold inline-flex items-center gap-1 whitespace-nowrap">
-        <p className="truncate max-w-[86px]">{nameFormatter(ensStatus.name)}</p>
-        {ensStatus.isEns && (
+        <p className="truncate max-w-[86px]">
+          {nameFormatter(displayName || ensStatus.name)}
+        </p>
+        {!displayName && ensStatus.isEns && (
           <img src={verifiedMark} alt="verified" className="w-3.5 h-3.5" />
         )}
       </span>

@@ -130,6 +130,7 @@ const DdocEditor = forwardRef(
       initialContent,
       collaboration,
       username,
+      commentDisplayName,
       setUsername,
       renderNavbar,
       navbarContainer,
@@ -1792,6 +1793,7 @@ const DdocEditor = forwardRef(
                 ydoc={ydoc}
                 isFocusMode={isFocusMode}
                 username={username as string}
+                commentDisplayName={commentDisplayName}
                 setUsername={setUsername}
                 activeCommentId={activeCommentId}
                 setActiveCommentId={setActiveCommentId}
