@@ -2161,7 +2161,7 @@ ul[data-type='taskList'] li[data-checked='true'] > div > p > span {
     color: hsla(var(--color-text-default));
   }
 
-  &.suggestion-list-item-preview[data-visual-caret='true'] > p::after {
+  &.suggestion-list-item-preview[data-visual-caret='true']:not(:has(.suggestion-draft-caret)) > p::after {
     content: '';
     display: inline-block;
     height: 1em;
@@ -2186,6 +2186,25 @@ ul[data-type='taskList'] li[data-checked='true'] > div > p > span {
     &:hover {
       background-color: rgb(74 222 128 / 0.08);
     }
+  }
+}
+
+.ProseMirror:has(.suggestion-draft-caret) {
+  caret-color: transparent;
+}
+
+.suggestion-add .suggestion-draft-caret {
+  position: relative;
+  pointer-events: none;
+
+  &::after {
+    content: '';
+    position: absolute;
+    left: 0;
+    top: 0;
+    height: 1em;
+    border-left: 1px solid currentColor;
+    animation: suggestion-preview-caret-blink 1s step-end infinite;
   }
 }
 
