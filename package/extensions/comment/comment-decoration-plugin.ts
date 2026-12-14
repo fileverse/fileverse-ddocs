@@ -38,6 +38,10 @@ import {
 import * as Y from 'yjs';
 import { SuggestionMultilineStructure, SuggestionType } from '../../types';
 import { validMultilineStructure } from '../suggestion/multiline-structure';
+import {
+  paintDraftCaret,
+  type SuggestionDraftCaret,
+} from '../suggestion/draft-caret';
 import { captureSplit, declareSplit } from '../caret-marks/split-declaration';
 import { suggestionTrackingPluginKey } from '../suggestion/suggestion-tracking-extension';
 
@@ -725,12 +729,26 @@ function createSuggestionWidget(
   asFollowingListItem = false,
   visualCaret = false,
   listMarkerAt?: (nextItem: number) => string,
+  isDraft = false,
 ): HTMLElement {
+  const appendPart = (parent: HTMLElement, part: string, start: number) => {
+    if (!isDraft) {
+      parent.append(
+        document.createTextNode(part || (start > 0 ? '\u200b' : '')),
+      );
+      return;
+    }
+    const line = document.createElement('span');
+    line.dataset.suggestionLineStart = String(start);
+    line.dataset.suggestionLineLength = String(part.length);
+    line.textContent = part || '\u200b';
+    parent.append(line);
+  };
   if (asFollowingListItem && multilineStructure) {
     const item = document.createElement('li');
     item.className = 'suggestion-add suggestion-list-item-preview';
     const paragraph = document.createElement('p');
-    paragraph.textContent = multilineStructure.insertedTexts[1] || '\u200b';
+    appendPart(paragraph, multilineStructure.insertedTexts[1], 1);
     if (listMarker === '☐ ') {
       item.classList.add('grid', 'task-item');
       item.dataset.checked = 'false';
@@ -756,11 +774,9 @@ function createSuggestionWidget(
   const span = document.createElement('span');
   span.className = 'suggestion-add';
   let currentLine: HTMLElement = span;
-  const appendPart = (part: string) => {
-    currentLine.append(document.createTextNode(part));
-  };
   if (multilineStructure && validMultilineStructure(text, multilineStructure)) {
     let listItemCount = 0;
+    let offset = 0;
     multilineStructure.insertedTexts.forEach((part, index) => {
       if (index > 0) {
         const kind = multilineStructure.structureType[index - 1];
@@ -804,11 +820,11 @@ function createSuggestionWidget(
           currentLine.append(breakNode);
         }
       }
-      // Keep an empty trailing proposed line visible after its break.
-      appendPart(part || (index > 0 ? '\u200b' : ''));
+      appendPart(currentLine, part, offset);
+      offset += part.length + 1; // Include the logical break, not the decorative marker.
     });
   } else {
-    appendPart(text);
+    appendPart(span, text, 0);
   }
   // Both attributes so the layout engine can locate this widget as either a
   // suggestion-draft anchor (before submit) or a thread anchor (after submit).
@@ -842,9 +858,13 @@ const createSuggestionWidgetRenderer =
       asFollowingListItem,
       visualCaret,
       listMarkerAt,
+      isDraft,
     );
     widget.dataset.suggestionPreview = 'true';
-    if (isDraft) widget.dataset.suggestionDraft = 'true';
+    if (isDraft) {
+      widget.dataset.suggestionDraft = 'true';
+      widget.dataset.editableSuggestionDraft = 'true';
+    }
     return widget;
   };
 
@@ -1324,6 +1344,7 @@ function persistUndoneAddPoints(state: EditorState, anchors: CommentAnchor[]) {
 export interface CommentDecorationOptions {
   getAnchors: () => CommentAnchor[];
   getActiveCommentId: () => string | null;
+  getDraftCaret?: () => SuggestionDraftCaret | null;
 }
 
 export const CommentDecorationExtension =
@@ -1338,7 +1359,7 @@ export const CommentDecorationExtension =
     },
 
     addProseMirrorPlugins() {
-      const { getAnchors, getActiveCommentId } = this.options;
+      const { getAnchors, getActiveCommentId, getDraftCaret } = this.options;
       // Yjs matches the view's state until y-tiptap's view update, so Add
       // points are read before a local restructure and saved after it. Our
       // view update runs after y-tiptap's (Collaboration has priority 1000).
@@ -1494,6 +1515,8 @@ export const CommentDecorationExtension =
             undoManager?.on('stack-item-popped', onUndoOrRedo);
             return {
               update(view) {
+                const caret = getDraftCaret?.();
+                if (caret) paintDraftCaret(view.dom, caret);
                 viewState = view.state;
                 const pending = movedAdds;
                 if (!pending || pending.doc !== view.state.doc) return;
