@@ -680,8 +680,9 @@ export const useTabEditor = ({
       dom.setAttribute('data-suggestion-mode', 'true');
     } else {
       dom.removeAttribute('data-suggestion-mode');
+      storeApiRef.current?.getState().focusSuggestionCaret(null);
     }
-  }, [editor, isSuggestionMode]);
+  }, [editor, isSuggestionMode, storeApiRef]);
 
   // Fix for TableOfContents not updating in Tiptap v3, but keep the refresh
   // scoped to heading transactions so paragraph typing does not churn ToC DOM.
@@ -1729,6 +1730,8 @@ export const buildTabExtensions = (
             ...deps.draftAnchorsRef.current,
           ],
           getActiveCommentId: () => deps.activeCommentIdRef.current,
+          getDraftCaret: () =>
+            deps.storeApiRef.current?.getState().suggestionCaret ?? null,
         }),
         SuggestionTrackingExtension.configure({
           getIsSuggestionMode: () => deps.isSuggestionModeRef.current,
@@ -1762,6 +1765,13 @@ export const buildTabExtensions = (
             deps.storeApiRef.current
               ?.getState()
               .deleteRangeOrUndoActiveDraft(from, to),
+          onDraftArrow: (direction) =>
+            deps.storeApiRef.current
+              ?.getState()
+              .moveSuggestionCaret(direction) ?? false,
+          onDraftClick: (caret) =>
+            deps.storeApiRef.current?.getState().focusSuggestionCaret(caret) ??
+            false,
           onUndo: () =>
             deps.storeApiRef.current
               ?.getState()

@@ -98,20 +98,6 @@ export function resolveSuggestionStructureType(
   return prefix || proposed || suffix || hasSoftBreak ? 'listItem' : null;
 }
 
-export function appendSuggestionText(
-  content: string,
-  multilineStructure: SuggestionMultilineStructure | undefined,
-  text: string,
-): { content: string; multilineStructure?: SuggestionMultilineStructure } {
-  if (!multilineStructure) return { content: content + text };
-  const insertedTexts = [...multilineStructure.insertedTexts];
-  insertedTexts[insertedTexts.length - 1] += text;
-  return {
-    content: insertedTexts.join('\n'),
-    multilineStructure: { ...multilineStructure, insertedTexts },
-  };
-}
-
 export function appendSuggestionStructureType(
   content: string,
   multilineStructure: SuggestionMultilineStructure | undefined,
