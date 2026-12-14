@@ -20,6 +20,7 @@ export const DraftFloatingCard = ({
   const focusFloatingCard = useCommentStore((s) => s.focusFloatingCard);
   const draftState = useCommentStore((s) => s.inlineDrafts[draft.draftId]);
   const username = useCommentStore((s) => s.username);
+  const commentDisplayName = useCommentStore((s) => s.commentDisplayName);
   const isConnected = useCommentStore((s) => s.isConnected);
   const draftCardRef = useRef<HTMLDivElement | null>(null);
   const ensStatus = useEnsStatus(username);
@@ -80,9 +81,9 @@ export const DraftFloatingCard = ({
 
             <span className="text-body-sm-bold inline-flex items-center gap-1 whitespace-nowrap">
               <p className="truncate max-w-[230px]">
-                {nameFormatter(ensStatus.name)}
+                {commentDisplayName || nameFormatter(ensStatus.name)}
               </p>
-              {ensStatus.isEns && (
+              {!commentDisplayName && ensStatus.isEns && (
                 <img
                   src={verifiedMark}
                   alt="verified"

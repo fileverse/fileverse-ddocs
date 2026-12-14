@@ -2,6 +2,7 @@ import { act, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import type { ReactNode } from 'react';
 import { CommentCard, CommentReply } from './comment-card';
+import { DraftFloatingCard } from './floating-comment/draft-floating-card';
 import {
   CommentStoreContext,
   createCommentStore,
@@ -18,6 +19,47 @@ vi.mock('./use-ens-status', () => ({
 }));
 
 describe('comment author labels', () => {
+  it('shows the display name on an unsent draft and falls back to the wallet', () => {
+    const store = createCommentStore();
+    store.setState({
+      username: '0x1234567890abcdef1234567890abcdef12345678',
+      isConnected: true,
+      inlineDrafts: {
+        draft: {
+          draftId: 'draft',
+          tabId: 'default',
+          selectedText: 'Selected text',
+          text: 'Unsent comment',
+          location: 'floating',
+          isAuthPending: false,
+        },
+      },
+    });
+    render(
+      <CommentStoreContext.Provider value={store}>
+        <DraftFloatingCard
+          draft={{
+            type: 'draft',
+            draftId: 'draft',
+            floatingCardId: 'draft',
+            selectedText: 'Selected text',
+            isFocused: false,
+          }}
+          isHidden={false}
+          registerCardNode={() => {}}
+        />
+      </CommentStoreContext.Provider>,
+    );
+
+    expect(screen.getByText('0x123...45678')).not.toBeNull();
+    act(() => store.setState({ commentDisplayName: 'Test_Handle' }));
+    expect(screen.getByText('Test_Handle')).not.toBeNull();
+    expect(screen.queryByText('0x123...45678')).toBeNull();
+    act(() => store.setState({ commentDisplayName: undefined }));
+    expect(screen.getByText('0x123...45678')).not.toBeNull();
+    expect(screen.getByRole('textbox')).toHaveProperty('value', 'Unsent comment');
+  });
+
   it('keeps the old label and does not use the new label to grant author actions', () => {
     const store = createCommentStore();
     const username = '0x1234567890abcdef1234567890abcdef12345678';

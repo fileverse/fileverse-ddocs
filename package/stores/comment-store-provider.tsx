@@ -83,6 +83,7 @@ export interface CommentStoreProviderProps {
   // Synced data — go into store via useEffect
   initialComments: IComment[];
   username: string | null;
+  commentDisplayName?: string;
   activeCommentId: string | null;
   activeTabId: string;
   isConnected?: boolean;
@@ -140,6 +141,7 @@ export const CommentStoreProvider = ({
   // Synced data (useEffect-based)
   initialComments,
   username,
+  commentDisplayName,
   activeCommentId,
   activeTabId,
   isConnected = false,
@@ -495,6 +497,10 @@ export const CommentStoreProvider = ({
   useEffect(() => {
     store.getState().setUsername(username);
   }, [username, store]);
+
+  useEffect(() => {
+    store.setState({ commentDisplayName });
+  }, [commentDisplayName, store]);
 
   useEffect(() => {
     const state = store.getState();
