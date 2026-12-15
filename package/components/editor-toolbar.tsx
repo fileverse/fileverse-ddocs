@@ -29,6 +29,7 @@ import { HighlightDropdown } from './editor-toolbar/highlight';
 import { TextColorDropdown } from './editor-toolbar/text-color';
 import { AlignmentDropdown } from './editor-toolbar/alignment';
 import { LinkPopover } from './editor-toolbar/link';
+import { useSuggestionHistoryTools } from './editor-toolbar/use-suggestion-history-tools';
 
 const TiptapToolBar = ({
   editor,
@@ -59,6 +60,8 @@ const TiptapToolBar = ({
   onToggleSplitView,
   fonts: consumerFonts,
   renderToolbarLeading,
+  ownerModeMenu,
+  suggestionOnly = false,
 }: {
   editor: Editor | null;
   onError?: (errorString: string) => void;
@@ -92,6 +95,8 @@ const TiptapToolBar = ({
     | undefined;
   fonts?: FontDescriptor[];
   renderToolbarLeading?: () => React.ReactNode;
+  ownerModeMenu?: React.ReactNode;
+  suggestionOnly?: boolean;
 }) => {
   const {
     toolbar,
@@ -102,7 +107,7 @@ const TiptapToolBar = ({
     fileExportsOpen,
     setFileExportsOpen,
   } = useEditorToolbar({
-    editor,
+    editor: suggestionOnly ? null : editor,
     isPresentationMode,
     setIsPresentationMode,
     enableCollaboration,
@@ -121,7 +126,7 @@ const TiptapToolBar = ({
     isConnected,
   });
 
-  const editorStates = useEditorStates(editor as Editor);
+  const editorStates = useEditorStates(suggestionOnly ? null : editor);
   const noopSetEditorValue = useCallback(() => {}, []);
   const currentSize = editor ? editorStates.currentSize : undefined;
   const onSetFontSize = editor
@@ -165,70 +170,37 @@ const TiptapToolBar = ({
     [setIsNavbarVisible],
   );
 
-  const leadingSlot = renderToolbarLeading?.();
+  const suggestionHistoryTools = useSuggestionHistoryTools(
+    suggestionOnly ? editor : null,
+  );
+  const historyTools = suggestionOnly ? suggestionHistoryTools : undoRedoTools;
 
   if (!editor) return null;
 
-  return (
-    <div
-      onKeyDown={(e) => {
-        // Escape from anywhere in the toolbar returns focus to the editor,
-        // letting keyboard users leave the toolbar's tabbing order.
-        if (e.key === 'Escape') {
-          e.preventDefault();
-          editor.commands.focus();
-        }
-      }}
-      className="w-full bg-transparent px-2 py-1 items-center h-9 flex justify-between relative"
-    >
-      <div className="flex h-9 items-center gap-1 justify-center">
-        {/* Host-provided leading item (renderToolbarLeading), grouped with
-            the import/export button: no divider between them. */}
-        {leadingSlot}
+  const editingLeading = !suggestionOnly && (
+    <>
+      {renderToolbarLeading?.()}
+      {/* Export/Import Dropdown */}
+      <ImportExportButton
+        fileExportsOpen={fileExportsOpen}
+        setFileExportsOpen={setFileExportsOpen}
+        exportOptions={exportOptions}
+        importOptions={importOptions}
+        editor={editor}
+        tabs={tabs}
+        ydoc={ydoc}
+        copyAo3Html={copyAo3Html}
+        onRegisterExportTrigger={onRegisterExportTrigger}
+        onExportError={onExportError}
+      />
 
-        {/* Export/Import Dropdown */}
-        <ImportExportButton
-          fileExportsOpen={fileExportsOpen}
-          setFileExportsOpen={setFileExportsOpen}
-          exportOptions={exportOptions}
-          importOptions={importOptions}
-          editor={editor}
-          tabs={tabs}
-          ydoc={ydoc}
-          copyAo3Html={copyAo3Html}
-          onRegisterExportTrigger={onRegisterExportTrigger}
-          onExportError={onExportError}
-        />
+      <div className="w-[1px] h-4 vertical-divider mx-1"></div>
+    </>
+  );
 
-        <div className="w-[1px] h-4 vertical-divider mx-1"></div>
-
-        {/* Undo/Redo Tools */}
-        <div className="flex gap-1 justify-center items-center">
-          {undoRedoTools.map((tool, _index) => {
-            if (tool) {
-              return (
-                <Tooltip key={tool.title} text={tool.title} asTriggerChild>
-                  <IconButton
-                    className="disabled:bg-transparent"
-                    variant={'ghost'}
-                    icon={tool.icon}
-                    onClick={() => tool.onClick()}
-                    size="sm"
-                    disabled={!tool.isActive}
-                  />
-                </Tooltip>
-              );
-            } else {
-              return (
-                <div
-                  key={_index}
-                  className="w-[1px] h-4 vertical-divider mx-1"
-                ></div>
-              );
-            }
-          })}
-        </div>
-
+  const renderFormattingTools = () => {
+    return (
+      <>
         {/* Zoom Levels Dropdown */}
         <ZoomLevelDropdown />
 
@@ -430,8 +402,62 @@ const TiptapToolBar = ({
             );
           })}
         </div>
+      </>
+    );
+  };
+
+  return (
+    <div
+      onKeyDown={(e) => {
+        // Escape from anywhere in the toolbar returns focus to the editor,
+        // letting keyboard users leave the toolbar's tabbing order.
+        if (e.key === 'Escape') {
+          e.preventDefault();
+          editor.commands.focus();
+        }
+      }}
+      className="w-full bg-transparent px-2 py-1 items-center h-9 flex justify-between relative"
+    >
+      <div className="flex h-9 items-center gap-1 justify-center">
+        {editingLeading}
+        {/* Undo/Redo Tools */}
+        <div className="flex gap-1 justify-center items-center">
+          {historyTools.map((tool, _index) => {
+            if (tool) {
+              return (
+                <Tooltip key={tool.title} text={tool.title} asTriggerChild>
+                  <IconButton
+                    className="disabled:bg-transparent"
+                    variant={'ghost'}
+                    icon={tool.icon}
+                    aria-label={tool.title}
+                    // Keep the draft caret when using the toolbar with a mouse.
+                    onMouseDown={
+                      suggestionOnly
+                        ? (event) => event.preventDefault()
+                        : undefined
+                    }
+                    onClick={tool.onClick ? () => tool.onClick?.() : undefined}
+                    size="sm"
+                    disabled={!tool.isActive}
+                  />
+                </Tooltip>
+              );
+            } else {
+              return (
+                <div
+                  key={_index}
+                  className="w-[1px] h-4 vertical-divider mx-1"
+                ></div>
+              );
+            }
+          })}
+        </div>
+
+        {!suggestionOnly && renderFormattingTools()}
       </div>
-      <div className="flex items-center gap-1">
+      <div className="flex shrink-0 items-center gap-1">
+        {ownerModeMenu}
         <div className="w-[1px] h-4 vertical-divider mx-2"></div>
         {onToggleSplitView && (
           <Tooltip
@@ -445,6 +471,7 @@ const TiptapToolBar = ({
               size="sm"
               variant="ghost"
               onClick={onToggleSplitView}
+              disabled={suggestionOnly}
               id="split-view-button"
             />
           </Tooltip>

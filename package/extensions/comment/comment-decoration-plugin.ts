@@ -1370,11 +1370,11 @@ export const CommentDecorationExtension =
         oldState: EditorState,
         newState: EditorState,
       ) => {
-        // Accepting a suggestion saves its own overrides.
+        // Multiline Accept saves its own overrides. Ordinary Accept still maps moving anchors here.
         if (
           !tr.docChanged ||
           tr.getMeta(ySyncPluginKey)?.isChangeOrigin ||
-          tr.getMeta(suggestionTrackingPluginKey)
+          tr.getMeta(suggestionTrackingPluginKey) === true
         )
           return;
         if (movedAdds?.doc === oldState.doc) {
@@ -2009,6 +2009,7 @@ export function applyAcceptedSuggestion(
               ?.undoManager?.addToScope(tabOverrides);
           }
           editor.view.dispatch(tr);
+          if (editor.state.doc.eq(state.doc)) return;
           if (persistAcceptedBreak) {
             const point = createCommentAnchorPointFromEditor(
               editor,
@@ -2051,7 +2052,7 @@ export function applyAcceptedSuggestion(
         editor.view.dispatch(tr);
       }
       if (wroteOverride) triggerDecorationRebuild(editor);
-      return true;
+      return !editor.state.doc.eq(state.doc);
     }
 
     // Insert as an explicit text node (NOT a string). When passed a string,
@@ -2063,38 +2064,26 @@ export function applyAcceptedSuggestion(
     // ReplaceStep that y-prosemirror picks up.
     const textNode = (text: string) => ({ type: 'text', text });
 
-    if (suggestionType === 'add') {
-      if (!suggestedContent) return false;
-      return editor
-        .chain()
-        .focus()
-        .insertContentAt(from, textNode(suggestedContent))
-        .run();
-    }
-    if (suggestionType === 'delete') {
-      if (from >= to) return false;
-      const deleteRange = resolveAcceptedDeleteRange(state, from, to);
-      return editor.chain().focus().deleteRange(deleteRange).run();
-    }
-    if (suggestionType === 'replace') {
-      if (from >= to || !suggestedContent) return false;
-      return editor
-        .chain()
-        .focus()
+    // Apply through Suggesting's filter while keeping normal anchor tracking.
+    const chain = editor
+      .chain()
+      .focus()
+      .setMeta(suggestionTrackingPluginKey, 'accept');
+    if (suggestionType === 'add' && suggestedContent) {
+      chain.insertContentAt(from, textNode(suggestedContent));
+    } else if (suggestionType === 'delete' && from < to) {
+      chain.deleteRange(resolveAcceptedDeleteRange(state, from, to));
+    } else if (suggestionType === 'replace' && from < to && suggestedContent) {
+      chain
         .deleteRange({ from, to })
-        .insertContentAt(from, textNode(suggestedContent))
-        .run();
+        .insertContentAt(from, textNode(suggestedContent));
+    } else if (suggestionType === 'link' && from < to && suggestedContent) {
+      chain.setTextSelection({ from, to }).setLink({ href: suggestedContent });
+    } else {
+      return false;
     }
-    if (suggestionType === 'link') {
-      if (from >= to || !suggestedContent) return false;
-      return editor
-        .chain()
-        .focus()
-        .setTextSelection({ from, to })
-        .setLink({ href: suggestedContent })
-        .run();
-    }
-    return false;
+    // A command can report success even if a plugin blocked the transaction.
+    return chain.run() && !editor.state.doc.eq(state.doc);
   } catch {
     return false;
   }

@@ -20,6 +20,7 @@ const isLiveCollabSession = (collaboration?: CollaborationProps): boolean =>
 import { ColumnsMenu } from './extensions/multi-column/menus';
 import { EditingProvider } from './hooks/use-editing-context';
 import EditorToolBar from './components/editor-toolbar';
+import { OwnerModeMenu } from './components/editor-toolbar/owner-mode-menu';
 import './styles/editor.css';
 import 'tippy.js/animations/shift-toward-subtle.css';
 import { useDdocEditor } from './use-ddoc-editor';
@@ -127,6 +128,7 @@ const DdocEditor = forwardRef(
     {
       isPreviewMode = false,
       viewerMode,
+      onOwnerModeChange,
       initialContent,
       collaboration,
       username,
@@ -1024,72 +1026,91 @@ const DdocEditor = forwardRef(
     // modes (Split View bypasses the rest of renderComp but must keep the toolbar).
     const isToolbarReady = !!editor && !isContentLoading;
 
-    const editorToolbar = !isPreviewMode ? (
-      <div
-        id="toolbar"
-        className={cn(
-          'z-[45] items-center color-bg-secondary justify-center w-full h-11 shrink-0',
-          isFocusMode ? 'hidden' : 'hidden ddoc-mobile:flex',
-        )}
-      >
-        <ToolbarReveal
-          isReady={isToolbarReady}
-          className="flex items-center justify-center w-full h-full color-bg-default border-b color-border-default"
+    const ownerModeMenu =
+      isDDocOwner &&
+      onOwnerModeChange &&
+      (!isPreviewMode || viewerMode === 'suggest') ? (
+        <OwnerModeMenu
+          suggesting={viewerMode === 'suggest'}
+          onChange={onOwnerModeChange}
+        />
+      ) : null;
+
+    const editorToolbar =
+      !isPreviewMode || ownerModeMenu ? (
+        <div
+          id="toolbar"
+          className={cn(
+            'z-[45] items-center color-bg-secondary justify-center w-full h-11 shrink-0',
+            isFocusMode && !isPreviewMode
+              ? 'hidden'
+              : 'hidden ddoc-mobile:flex',
+          )}
         >
-          <div className="justify-center items-center grow relative color-text-default">
-            <EditorToolBar
-              isPresentationMode={isPresentationMode}
-              setIsPresentationMode={handlePresentationMode}
-              enableCollaboration={isLiveCollabSession(collaboration)}
-              onError={onError}
-              editor={editor}
-              isNavbarVisible={isNavbarVisible}
-              setIsNavbarVisible={setIsNavbarVisible}
-              showNavbarToggle={showNavbarToggle}
-              ipfsImageUploadFn={ipfsImageUploadFn}
-              onMarkdownExport={onMarkdownExport}
-              onMarkdownImport={onMarkdownImport}
-              onPdfExport={onPdfExport}
-              onHtmlExport={onHtmlExport}
-              onTxtExport={onTxtExport}
-              onOdtExport={onOdtExport}
-              onExportError={onExportError}
-              onDocxImport={onDocxImport}
-              ipfsImageFetchFn={ipfsImageFetchFn}
-              fetchV1ImageFn={fetchV1ImageFn}
-              isConnected={isConnected}
-              tabs={tabs}
-              ydoc={ydoc}
-              toggleFocusMode={toggleFocusMode}
-              isSplitView={isSplitView}
-              onToggleSplitView={
-                // Hidden during collaboration (Split View is solo-only in v1)
-                // and when the host fixed `isSplitView` with no callback: the
-                // toggle would compute a new value and notify nobody.
-                !isCollabEnabled &&
-                (isSplitViewProp === undefined ||
-                  onSplitViewChange ||
-                  setIsSplitViewProp)
-                  ? () => setIsSplitView((open) => !open)
-                  : undefined
-              }
-              onRegisterExportTrigger={(trigger) => {
-                exportTriggerRef.current = trigger;
-              }}
-              fonts={fonts}
-              renderToolbarLeading={renderToolbarLeading}
-            />
-          </div>
-        </ToolbarReveal>
-      </div>
-    ) : null;
+          <ToolbarReveal
+            isReady={isToolbarReady}
+            className="flex items-center justify-center w-full h-full color-bg-default border-b color-border-default"
+          >
+            <div className="justify-center items-center grow relative color-text-default">
+              <EditorToolBar
+                isPresentationMode={isPresentationMode}
+                setIsPresentationMode={handlePresentationMode}
+                enableCollaboration={isLiveCollabSession(collaboration)}
+                onError={onError}
+                editor={editor}
+                isNavbarVisible={isNavbarVisible}
+                setIsNavbarVisible={setIsNavbarVisible}
+                showNavbarToggle={showNavbarToggle}
+                ipfsImageUploadFn={ipfsImageUploadFn}
+                onMarkdownExport={onMarkdownExport}
+                onMarkdownImport={onMarkdownImport}
+                onPdfExport={onPdfExport}
+                onHtmlExport={onHtmlExport}
+                onTxtExport={onTxtExport}
+                onOdtExport={onOdtExport}
+                onExportError={onExportError}
+                onDocxImport={onDocxImport}
+                ipfsImageFetchFn={ipfsImageFetchFn}
+                fetchV1ImageFn={fetchV1ImageFn}
+                isConnected={isConnected}
+                tabs={tabs}
+                ydoc={ydoc}
+                toggleFocusMode={toggleFocusMode}
+                isSplitView={isSplitView}
+                onToggleSplitView={
+                  // Hidden during collaboration (Split View is solo-only in v1)
+                  // and when the host fixed `isSplitView` with no callback: the
+                  // toggle would compute a new value and notify nobody.
+                  !isCollabEnabled &&
+                  (isSplitViewProp === undefined ||
+                    onSplitViewChange ||
+                    setIsSplitViewProp)
+                    ? () => setIsSplitView((open) => !open)
+                    : undefined
+                }
+                onRegisterExportTrigger={(trigger) => {
+                  exportTriggerRef.current = trigger;
+                }}
+                fonts={fonts}
+                renderToolbarLeading={renderToolbarLeading}
+                ownerModeMenu={ownerModeMenu}
+                suggestionOnly={isPreviewMode}
+              />
+            </div>
+          </ToolbarReveal>
+        </div>
+      ) : null;
 
     const mobileToolbar =
-      !isPreviewMode && !disableBottomToolbar && !isFocusMode ? (
+      (!isPreviewMode || ownerModeMenu) &&
+      !disableBottomToolbar &&
+      !isFocusMode ? (
         <div
+          role="toolbar"
+          aria-label="Mobile editor toolbar"
           className={cn(
             'flex ddoc-mobile:hidden w-full h-[52px] shrink-0 z-10 color-bg-default',
-            isKeyboardVisible && 'hidden',
+            isKeyboardVisible && !isPreviewMode && 'hidden',
           )}
         >
           <ToolbarReveal
@@ -1097,6 +1118,7 @@ const DdocEditor = forwardRef(
             className="flex items-center w-full h-full px-4 border-b border-color-default"
           >
             <MobileToolbar
+              suggestionOnly={isPreviewMode}
               onError={onError}
               editor={editor}
               isKeyboardVisible={isKeyboardVisible}

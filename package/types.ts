@@ -308,6 +308,8 @@ export interface DdocProps extends CommentAccountProps {
   isCommentSectionOpen?: boolean;
   isPreviewMode?: boolean;
   viewerMode?: 'suggest' | 'view-only';
+  /** Opts an owner into the Editing / Suggesting toolbar menu. */
+  onOwnerModeChange?: (mode: 'edit' | 'suggest') => void;
   ensResolutionUrl?: string;
   /**
    * Storage-agnostic image upload function. Encrypts and stores the file on

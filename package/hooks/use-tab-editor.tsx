@@ -1776,6 +1776,8 @@ export const buildTabExtensions = (
             deps.storeApiRef.current
               ?.getState()
               .undoLastKeystrokeInActiveDraft(),
+          onRedo: () =>
+            deps.storeApiRef.current?.getState().redoSuggestionDraftEdit(),
         }),
       ]
     : [];

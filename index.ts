@@ -1,4 +1,5 @@
 export { default as DdocEditor } from './package/ddoc-editor';
+export { SuggestionModeIcon } from './package/components/editor-toolbar/suggestion-mode-icon';
 export { PreviewDdocEditor } from './package/preview-ddoc-editor';
 export { handleContentPrint } from './package/utils/handle-print';
 export { DdocExportModal } from './package/components/export-modal';

@@ -77,6 +77,7 @@ export interface SuggestionTrackingOptions {
 
   /** Viewer presses Cmd+Z (or Ctrl+Z). Undo the last draft edit. */
   onUndo: () => void;
+  onRedo?: () => void;
   onDraftArrow?: (direction: 'backward' | 'forward') => boolean;
   onDraftClick?: (caret: SuggestionDraftCaret | null) => boolean;
 
@@ -440,8 +441,9 @@ export const SuggestionTrackingExtension =
                 return true;
               }
 
-              // Cmd+Shift+Z / Cmd+Y — redo blocked in v1
+              // Only replay draft edits; never fall through to document history.
               if (isRedoShortcut(event)) {
+                opts.onRedo?.();
                 return true;
               }
 

@@ -133,6 +133,13 @@ export interface DraftSuggestion {
   linkHref?: string;
 }
 
+const MAX_SUGGESTION_REDO_STEPS = 100;
+
+type SuggestionDraftRedo = {
+  draft: DraftSuggestion;
+  caret: SuggestionDraftCaret | null;
+};
+
 type SuggestionDeleteDirection = 'backward' | 'forward';
 
 function withDraftText(
@@ -203,7 +210,7 @@ function deriveDraftAnchor(draft: DraftSuggestion): CommentAnchor {
   };
 }
 
-function findDraftAtEditorCursor(
+export function findDraftAtEditorCursor(
   drafts: Record<string, DraftSuggestion>,
   state: EditorState,
   caret?: SuggestionDraftCaret | null,
@@ -287,6 +294,7 @@ type SuggestionDraftStateSetter = (state: {
   floatingCards: CommentFloatingCard[];
   activeSuggestionDraftIdAtCursor?: string | null;
   suggestionCaret?: SuggestionDraftCaret | null;
+  suggestionRedoStack: SuggestionDraftRedo[];
 }) => void;
 
 function syncSuggestionDraftState(
@@ -296,10 +304,12 @@ function syncSuggestionDraftState(
   draftAnchorsRef?: React.MutableRefObject<CommentAnchor[]>,
   activeSuggestionDraftIdAtCursor?: string | null,
   suggestionCaret?: SuggestionDraftCaret | null,
+  suggestionRedoStack: SuggestionDraftRedo[] = [],
 ) {
   setState({
     drafts: nextDrafts,
     floatingCards: nextCards,
+    suggestionRedoStack,
     ...(activeSuggestionDraftIdAtCursor !== undefined
       ? { activeSuggestionDraftIdAtCursor }
       : {}),
@@ -824,7 +834,12 @@ export interface CommentStoreState {
   suggestionCaret: SuggestionDraftCaret | null;
   focusSuggestionCaret: (caret: SuggestionDraftCaret | null) => boolean;
   moveSuggestionCaret: (direction: SuggestionDeleteDirection) => boolean;
-  updateSuggestionDraft: (draft: DraftSuggestion, offset?: number) => void;
+  suggestionRedoStack: SuggestionDraftRedo[];
+  updateSuggestionDraft: (
+    draft: DraftSuggestion,
+    offset?: number,
+    redoStack?: SuggestionDraftRedo[],
+  ) => void;
   inlineDrafts: InlineDraftRecordMap;
   activeDraftId: string | null;
   isDesktopFloatingEnabled: boolean;
@@ -978,9 +993,13 @@ export interface CommentStoreState {
    * When the draft has no keystrokes left, it is discarded.
    * For a pure Delete draft (no keystrokes ever), calling this discards.
    */
-  undoLastKeystrokeInActiveDraft: () => void;
+  undoLastKeystrokeInActiveDraft: (recordRedo?: boolean) => void;
+  redoSuggestionDraftEdit: () => void;
   /** Drop a draft entirely — removes the inline overlay and draft card. */
-  discardDraft: (suggestionId: string) => void;
+  discardDraft: (
+    suggestionId: string,
+    redoStack?: SuggestionDraftRedo[],
+  ) => void;
   /**
    * Refresh the `originalContent` (and the suggestion-draft card's selectedText)
    * for a Delete/Replace draft whose anchored range still resolves but now
@@ -1078,6 +1097,7 @@ export const createCommentStore = () =>
     floatingCards: [],
     pendingPrehydrationFloatingThreadIds: [],
     drafts: {},
+    suggestionRedoStack: [],
     activeSuggestionDraftIdAtCursor: null,
     suggestionCaret: null,
     inlineDrafts: {},
@@ -1267,6 +1287,8 @@ export const createCommentStore = () =>
 
       set((state) => ({
         activeTabId: tabId,
+        suggestionRedoStack:
+          activeTabId === tabId ? state.suggestionRedoStack : [],
         inlineDrafts: activeTabId === tabId ? inlineDrafts : {},
         activeDraftId: activeTabId === tabId ? activeDraftId : null,
         isCommentOpen: activeTabId === tabId ? isCommentOpen : false,
@@ -2733,27 +2755,48 @@ export const createCommentStore = () =>
       return false;
     },
 
-    updateSuggestionDraft: (draft, offset) => {
+    updateSuggestionDraft: (draft, offset, redoStack) => {
       const { editor, draftAnchorsRef } = getExtDeps(get);
       if (!editor) return;
-      const { insertedText } = draft;
-      if (!insertedText && !draft.hadDeletion) {
-        get().discardDraft(draft.id);
+      const { insertedText, id } = draft;
+      if (!insertedText && !isRangeDraft(draft)) {
+        get().discardDraft(id, redoStack);
         return;
       }
-      const drafts = { ...get().drafts, [draft.id]: draft };
-      const cards = get().floatingCards.map((card) =>
-        card.type === 'suggestion-draft' && card.suggestionId === draft.id
+      const { drafts: currentDrafts, floatingCards } = get();
+      const drafts = { ...currentDrafts, [id]: draft };
+      const cards = floatingCards.map((card) =>
+        card.type === 'suggestion-draft' && card.suggestionId === id
           ? { ...card, insertedText }
           : card,
       );
+      if (!currentDrafts[id]) {
+        // Redo can restore a draft that Undo removed entirely.
+        const parent =
+          draft.followsSuggestionId && drafts[draft.followsSuggestionId];
+        if (parent) {
+          drafts[parent.id] = { ...parent, followUpAddAfterBreak: true };
+        }
+        cards.push({
+          type: 'suggestion-draft',
+          floatingCardId: `suggestion-draft:${id}`,
+          suggestionId: id,
+          selectedText: draft.originalContent,
+          insertedText,
+          linkHref: draft.linkHref,
+          isFocused: true,
+        });
+      }
       syncSuggestionDraftState(
         set,
         drafts,
-        cards,
+        currentDrafts[id]
+          ? cards
+          : setFocusedFloatingCard(cards, `suggestion-draft:${id}`),
         draftAnchorsRef,
-        draft.id,
-        insertedText && offset !== undefined ? { id: draft.id, offset } : null,
+        id,
+        insertedText && offset !== undefined ? { id, offset } : null,
+        redoStack,
       );
       triggerDecorationRebuild(editor);
     },
@@ -3099,7 +3142,7 @@ export const createCommentStore = () =>
         }
 
         if (activeDraft.linkHref) {
-          get().undoLastKeystrokeInActiveDraft();
+          get().undoLastKeystrokeInActiveDraft(false);
           return;
         }
 
@@ -3121,7 +3164,7 @@ export const createCommentStore = () =>
             direction === 'backward' &&
             activeDraft.keystrokes.at(-1) === '\n'
           ) {
-            get().undoLastKeystrokeInActiveDraft();
+            get().undoLastKeystrokeInActiveDraft(false);
           }
           return;
         }
@@ -3192,17 +3235,28 @@ export const createCommentStore = () =>
       get().startDeleteDraft(from, to, collapseTo);
     },
 
-    undoLastKeystrokeInActiveDraft: () => {
-      const deps = getExtDeps(get);
-      const { editor } = deps;
+    undoLastKeystrokeInActiveDraft: (recordRedo = true) => {
+      const { editor } = getExtDeps(get);
       if (!editor) return;
 
+      const { drafts, suggestionCaret, suggestionRedoStack } = get();
       const activeDraft = findDraftAtEditorCursor(
-        get().drafts,
+        drafts,
         editor.state,
-        get().suggestionCaret,
+        suggestionCaret,
       );
       if (!activeDraft) return;
+
+      const redoStack = recordRedo
+        ? [
+            ...suggestionRedoStack.slice(1 - MAX_SUGGESTION_REDO_STEPS),
+            {
+              draft: activeDraft,
+              caret:
+                suggestionCaret?.id === activeDraft.id ? suggestionCaret : null,
+            },
+          ]
+        : [];
 
       const nextKeystrokes = activeDraft.keystrokes.slice(0, -1);
       const lastEdit = activeDraft.keystrokes.at(-1) ?? '';
@@ -3217,6 +3271,7 @@ export const createCommentStore = () =>
         get().updateSuggestionDraft(
           { ...restored, keystrokes: nextKeystrokes },
           lastEdit.caretBefore,
+          redoStack,
         );
         return;
       }
@@ -3229,7 +3284,7 @@ export const createCommentStore = () =>
       // When no keystrokes remain (pure Add / Replace undone to empty, or
       // pure Delete with no keystrokes ever), discard the draft.
       if (nextKeystrokes.length === 0) {
-        get().discardDraft(activeDraft.id);
+        get().discardDraft(activeDraft.id, redoStack);
         return;
       }
 
@@ -3241,10 +3296,47 @@ export const createCommentStore = () =>
         followUpAddAfterBreak:
           activeDraft.hadDeletion && Boolean(undone.multilineStructure),
       };
-      get().updateSuggestionDraft(updated);
+      get().updateSuggestionDraft(updated, undefined, redoStack);
     },
 
-    discardDraft: (suggestionId) => {
+    redoSuggestionDraftEdit: () => {
+      const { editor } = getExtDeps(get);
+      const { suggestionRedoStack } = get();
+      const entry = suggestionRedoStack.at(-1);
+      if (!editor || editor.isDestroyed || !entry) return;
+
+      const { draft, caret } = entry;
+      let position: number | null;
+      if (isRangeDraft(draft)) {
+        const range = resolveCommentAnchorRangeInState(draft, editor.state);
+        position =
+          range &&
+          editor.state.doc.textBetween(range.from, range.to, '\n') ===
+            draft.originalContent
+            ? range.to
+            : null;
+      } else {
+        position = resolveCommentAnchorPointInState(draft, editor.state);
+      }
+      if (position === null) {
+        // Don't revive a draft over a range that someone else changed.
+        set({ suggestionRedoStack: [] });
+        return;
+      }
+
+      const { tr } = editor.state;
+      const selection = TextSelection.near(tr.doc.resolve(position));
+      if (!selection.eq(tr.selection)) {
+        editor.view.dispatch(tr.setSelection(selection));
+      }
+      get().updateSuggestionDraft(
+        draft,
+        caret?.offset,
+        suggestionRedoStack.slice(0, -1),
+      );
+    },
+
+    discardDraft: (suggestionId, redoStack = []) => {
       const deps = getExtDeps(get);
       const { editor, draftAnchorsRef } = deps;
 
@@ -3275,6 +3367,7 @@ export const createCommentStore = () =>
       set({
         drafts: nextDrafts,
         floatingCards: nextCards,
+        suggestionRedoStack: redoStack,
         activeSuggestionDraftIdAtCursor:
           get().activeSuggestionDraftIdAtCursor === suggestionId
             ? null
@@ -3306,7 +3399,11 @@ export const createCommentStore = () =>
           : c,
       );
 
-      set({ drafts: nextDrafts, floatingCards: nextCards });
+      set({
+        drafts: nextDrafts,
+        floatingCards: nextCards,
+        suggestionRedoStack: [],
+      });
       if (draftAnchorsRef) {
         draftAnchorsRef.current =
           Object.values(nextDrafts).map(deriveDraftAnchor);
@@ -3444,6 +3541,7 @@ export const createCommentStore = () =>
       set({
         drafts: nextDrafts,
         floatingCards: nextCards,
+        suggestionRedoStack: [],
         activeSuggestionDraftIdAtCursor:
           get().activeSuggestionDraftIdAtCursor === suggestionId
             ? null
