@@ -1028,7 +1028,7 @@ const DdocEditor = forwardRef(
 
     const ownerModeMenu =
       isDDocOwner &&
-      onOwnerModeChange &&
+      onOwnerModeChange !== undefined &&
       (!isPreviewMode || viewerMode === 'suggest') ? (
         <OwnerModeMenu
           suggesting={viewerMode === 'suggest'}

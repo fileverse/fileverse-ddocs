@@ -272,6 +272,31 @@ describe("DdocEditor mounted structure", () => {
     expect(onOwnerModeChange).toHaveBeenLastCalledWith("edit");
   });
 
+  it("shows why Suggesting is unavailable until the new owner doc is ready", async () => {
+    const onOwnerModeChange = vi.fn();
+    const { rerender } = render(
+      <DdocEditor isDDocOwner onOwnerModeChange={null} />,
+    );
+    await act(async () => {});
+    const trigger = screen.getByRole("button", { name: "Document mode: Editing" });
+    fireEvent.keyDown(trigger, { key: "Enter" });
+    const option = screen.getByRole("menuitemradio", {
+      name: "Suggesting Add some text to start suggesting",
+    });
+    expect(option.getAttribute("aria-disabled")).toBe("true");
+    expect(screen.getByRole("menuitemradio", {
+      name: "Editing Edit document directly",
+    }).getAttribute("aria-checked")).toBe("true");
+
+    rerender(<DdocEditor isDDocOwner onOwnerModeChange={onOwnerModeChange} />);
+    const enabledOption = screen.getByRole("menuitemradio", {
+      name: "Suggesting Edits become suggestions",
+    });
+    expect(enabledOption.hasAttribute("aria-disabled")).toBe(false);
+    fireEvent.click(enabledOption);
+    expect(onOwnerModeChange).toHaveBeenCalledWith("suggest");
+  });
+
   it("does not offer Editing to a read-only owner or a collaborator", async () => {
     const onOwnerModeChange = vi.fn();
     const { rerender } = render(
