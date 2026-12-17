@@ -1,0 +1,160 @@
+import { Editor } from '@tiptap/react';
+import { Packer } from 'docx';
+import JSZip from 'jszip';
+import { afterEach, describe, expect, it } from 'vitest';
+import * as Y from 'yjs';
+import { getHeadlessExtensions } from '../../hooks/use-headless-editor';
+import { createCommentAnchorFromEditor } from '../comment/comment-decoration-plugin';
+import { collectDocxThreads } from './comments';
+import { buildDocx } from './index';
+
+let editor: Editor | undefined;
+let ydoc: Y.Doc | undefined;
+
+afterEach(() => {
+  editor?.destroy();
+  ydoc?.destroy();
+});
+
+const makeEditor = (schemaVersion: 1 | 2, html: string) => {
+  ydoc = new Y.Doc();
+  editor = new Editor({
+    extensions: getHeadlessExtensions({ ydoc, schemaVersion }),
+  });
+  editor.commands.setContent(html);
+  return editor;
+};
+
+const xml = async (zip: JSZip, path: string) => {
+  const part = await zip.file(path)?.async('text');
+  if (!part) throw new Error(`Missing ${path}`);
+  return new DOMParser().parseFromString(part, 'application/xml');
+};
+
+describe('Word export', () => {
+  for (const schemaVersion of [1, 2] as const) {
+    it(`anchors a posted thread to the second repeated phrase across formatting (schema ${schemaVersion})`, async () => {
+      const { state } = makeEditor(
+        schemaVersion,
+        '<p>apple pie</p><p>Another apple <strong>pie</strong> here</p><p>Last line</p>',
+      );
+      let from = -1;
+      state.doc.descendants((node, pos) => {
+        if (node.text?.startsWith('Another apple')) from = pos + 8;
+      });
+      const relative = createCommentAnchorFromEditor(editor!, from, from + 9)!;
+      const threads = collectDocxThreads(
+        state,
+        [
+          {
+            id: 'thread',
+            commentIndex: 0,
+            displayName: 'Alex',
+            content: 'Check & confirm',
+            selectedContent: 'apple pie',
+            replies: [
+              { commentIndex: 0, displayName: 'Sam', content: 'Confirmed' },
+              { content: 'local draft reply' },
+              { commentIndex: 1, deleted: true, content: 'deleted reply' },
+            ],
+          },
+          {
+            id: 'missing',
+            commentIndex: 1,
+            content: 'Lost anchor',
+            selectedContent: 'Old quote',
+          },
+          {
+            id: 'other',
+            commentIndex: 2,
+            tabId: 'other',
+            content: 'other tab',
+          },
+          {
+            id: 'whole-doc',
+            commentIndex: 5,
+            content: 'Whole document comment',
+          },
+          { id: 'draft', content: 'local draft' },
+          {
+            id: 'deleted',
+            deleted: true,
+            commentIndex: 3,
+            content: 'deleted thread',
+          },
+          {
+            id: 'suggestion',
+            isSuggestion: true,
+            commentIndex: 4,
+            content: 'a suggestion',
+          },
+        ],
+        [{ id: 'thread', ...relative, resolved: false, deleted: false }],
+        'default',
+      );
+      const zip = await JSZip.loadAsync(
+        await Packer.toBuffer(buildDocx(state.doc, 'Review', threads)),
+      );
+      const document = await xml(zip, 'word/document.xml');
+      const comments = await xml(zip, 'word/comments.xml');
+      const start = document.getElementsByTagName('w:commentRangeStart')[0];
+      const end = document.getElementsByTagName('w:commentRangeEnd')[0];
+      const ranges: Element[] = [];
+      for (
+        let run = start.nextElementSibling;
+        run && run !== end;
+        run = run.nextElementSibling
+      ) {
+        ranges.push(run);
+      }
+      expect(ranges.map((run) => run.textContent)).toEqual(['apple ', 'pie']);
+      expect(ranges[1].getElementsByTagName('w:b')).toHaveLength(1);
+      expect(start.parentElement?.textContent).toBe('Another apple pie here');
+      expect(start.getAttribute('w:id')).toBe(end.getAttribute('w:id'));
+      expect(document.getElementsByTagName('w:commentReference')).toHaveLength(
+        1,
+      );
+      expect(
+        comments.getElementsByTagName('w:comment')[0].getAttribute('w:author'),
+      ).toBe('Alex');
+      expect(comments.documentElement.textContent).toBe(
+        'Check & confirmSam: Confirmed',
+      );
+      expect(threads).toHaveLength(1);
+      expect(document.documentElement.textContent).not.toMatch(
+        /Comments without a text anchor|Old quote|Lost anchor|Whole document comment|other tab|local draft|deleted thread|a suggestion/,
+      );
+    });
+  }
+
+  it('exports editable heading, list and link without including comments by default', async () => {
+    const { state } = makeEditor(
+      2,
+      '<h2>Plan</h2><ol start="3"><li><p>First item</p></li><li><p><a href="https://example.org/">Read more</a></p></li></ol>',
+    );
+    const zip = await JSZip.loadAsync(
+      await Packer.toBuffer(buildDocx(state.doc, 'Plan')),
+    );
+    const document = await xml(zip, 'word/document.xml');
+    const numberings = await xml(zip, 'word/numbering.xml');
+    const rels = await xml(zip, 'word/_rels/document.xml.rels');
+    expect(
+      document.getElementsByTagName('w:pStyle')[0].getAttribute('w:val'),
+    ).toBe('Heading2');
+    expect(document.getElementsByTagName('w:numPr')).toHaveLength(2);
+    expect(
+      [...numberings.getElementsByTagName('w:start')].map((el) =>
+        el.getAttribute('w:val'),
+      ),
+    ).toContain('3');
+    expect(document.getElementsByTagName('w:hyperlink')[0].textContent).toBe(
+      'Read more',
+    );
+    expect(
+      [...rels.getElementsByTagName('Relationship')].map((el) =>
+        el.getAttribute('Target'),
+      ),
+    ).toContain('https://example.org/');
+    expect(document.getElementsByTagName('w:commentReference')).toHaveLength(0);
+  });
+});

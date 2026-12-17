@@ -5,6 +5,7 @@ import React, {
   Dispatch,
   SetStateAction,
   useCallback,
+  useContext,
   useEffect,
   useMemo,
   useState,
@@ -45,6 +46,8 @@ import { colors, textColors } from '../utils/colors';
 import { validateImageExtension } from '../utils/check-image-type';
 import { printTabThroughLayout } from '../export-stage/print-tab';
 import { useCommentRefs } from '../stores/comment-store-provider';
+import { CommentStoreContext } from '../stores/comment-store';
+import { collectDocxThreads } from '../extensions/docx-export/comments';
 import { listAtSelection } from '../extensions/list-toggle';
 import { IpfsImageFetchPayload, IpfsImageUploadResponse } from '../types';
 import type { ExportErrorHandler } from '../utils/export-watchdog';
@@ -709,7 +712,51 @@ export const useEditorToolbar = ({
     });
   };
 
+  const commentStore = useContext(CommentStoreContext);
+  const exportTabAsDocx = async (name?: string) => {
+    if (!editor || editor.isDestroyed) return;
+    const state = editor.state;
+    const current = commentStore?.getState();
+    const deps = current?._externalDepsRef?.current;
+    const threads =
+      current && deps?.editor === editor
+        ? collectDocxThreads(
+            state,
+            current.initialComments,
+            deps.commentAnchorsRef?.current ?? [],
+            current.activeTabId,
+          )
+        : [];
+    const title =
+      name ||
+      extractTitleFromContent(
+        editor.getJSON() as unknown as { content: JSONContent },
+      ) ||
+      'Untitled';
+    const { makeDocxBlob } = await import('../extensions/docx-export');
+    const url = URL.createObjectURL(
+      await makeDocxBlob(state.doc, title, threads),
+    );
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `${title.replace(/\.docx$/i, '') || 'Untitled'}.docx`;
+    document.body.appendChild(link);
+    try {
+      link.click();
+    } finally {
+      link.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    }
+  };
+
   const exportOptions: Array<IEditorToolElement | null> = [
+    {
+      icon: 'FileText',
+      title: 'Word document (.docx)',
+      subtitle: 'Current tab · Includes comments',
+      onClick: exportTabAsDocx,
+      isActive: false,
+    },
     {
       icon: 'FileExport',
       title: 'PDF document (.pdf)',

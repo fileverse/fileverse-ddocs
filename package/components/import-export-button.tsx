@@ -89,7 +89,7 @@ const ImportExportButton = ({
       if (!formatOption) return;
 
       setFileExportsOpen(false);
-      if (hasMultipleTabs) {
+      if (hasMultipleTabs && format !== 'docx') {
         setSelectedFormat(format);
         setPendingExportName(name);
         setModalOpen(true);
@@ -239,7 +239,7 @@ const ImportExportButton = ({
           onExport={({ format, tab }) =>
             handleExport({ format, tab, name: pendingExportName })
           }
-          formatOptions={formatSelectOptions}
+          formatOptions={formatSelectOptions.filter(({ id }) => id !== 'docx')}
           tabOptions={tabSelectOptions}
           initialFormat={selectedFormat}
           initialTab="current"

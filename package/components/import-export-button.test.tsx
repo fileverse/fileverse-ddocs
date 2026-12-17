@@ -44,12 +44,17 @@ vi.mock('../hooks/use-ddoc-export', () => ({
     formatSelectOptions: [
       { id: 'html', label: 'Web page (.html)' },
       { id: 'ao3-html', label: 'Copy HTML' },
+      { id: 'docx', label: 'Word document (.docx)' },
     ],
     handleExport: mocks.handleExport,
     printCurrentTab: mocks.printCurrentTab,
     printAllTabs: mocks.printAllTabs,
     getOptionFormat: (title: string) =>
-      title === 'Copy HTML' ? 'ao3-html' : 'html',
+      title === 'Copy HTML'
+        ? 'ao3-html'
+        : title === 'Word document (.docx)'
+          ? 'docx'
+          : 'html',
   }),
 }));
 
@@ -95,6 +100,12 @@ describe('ImportExportButton AO3 modal routing', () => {
             onClick: vi.fn(),
             isActive: false,
           },
+          {
+            icon: 'FileText',
+            title: 'Word document (.docx)',
+            onClick: vi.fn(),
+            isActive: false,
+          },
         ]}
         importOptions={[]}
         editor={{} as Editor}
@@ -128,6 +139,20 @@ describe('ImportExportButton AO3 modal routing', () => {
     expect(mocks.handleExport).toHaveBeenCalledWith({
       format: 'ao3-html',
       tab: 'all',
+      name: undefined,
+    });
+  });
+
+  it('only exports the current tab to Word even when more tabs exist', () => {
+    renderButton(2);
+    expect(
+      screen.getAllByRole('button', { name: /Word document/i }),
+    ).toHaveLength(1);
+    fireEvent.click(screen.getByTestId('export-docx'));
+    expect(screen.queryByTestId('export-modal')).toBeNull();
+    expect(mocks.handleExport).toHaveBeenCalledWith({
+      format: 'docx',
+      tab: 'current',
       name: undefined,
     });
   });

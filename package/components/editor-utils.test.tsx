@@ -1,7 +1,11 @@
 import React from 'react';
+import JSZip from 'jszip';
 import { describe, it, expect, afterEach, beforeEach, vi } from 'vitest';
 import { renderHook, act } from '@testing-library/react';
-import type { Editor } from '@tiptap/react';
+import { Editor } from '@tiptap/react';
+import * as Y from 'yjs';
+import { getHeadlessExtensions } from '../hooks/use-headless-editor';
+import { createCommentAnchorFromEditor } from '../extensions/comment/comment-decoration-plugin';
 import { AllSelection, NodeSelection } from '@tiptap/pm/state';
 import { makeEditor } from '../utils/make-editor';
 import { CommentStoreProvider } from '../stores/comment-store-provider';
@@ -100,6 +104,116 @@ describe('slides toolbar button on empty content', () => {
     expect(onError).not.toHaveBeenCalled();
     expect(setIsPresentationMode).toHaveBeenCalledTimes(1);
   });
+});
+
+describe('Word toolbar export', () => {
+  it.each([true, false])(
+    'has one Word option and exports posted comments when present (%s)',
+    async (withComment) => {
+      const ydoc = new Y.Doc();
+      const editor = new Editor({
+        extensions: getHeadlessExtensions({ ydoc, schemaVersion: 2 }),
+      });
+      editor.commands.setContent('<p>Sample document</p><p>After comment</p>');
+      editor.commands.setTextSelection(editor.state.doc.content.size - 2);
+      let textPos = -1;
+      editor.state.doc.descendants((node, pos) => {
+        if (node.text === 'Sample document') textPos = pos;
+      });
+      const anchor = createCommentAnchorFromEditor(
+        editor,
+        textPos,
+        textPos + 15,
+      )!;
+      const commentAnchorsRef = {
+        current: [
+          { id: 'comment-1', ...anchor, resolved: false, deleted: false },
+        ],
+      };
+      const createObjectURL = vi.fn((_blob: Blob) => 'blob:word-export');
+      const revokeObjectURL = vi.fn();
+      const url = URL;
+      vi.stubGlobal(
+        'URL',
+        Object.assign(class extends url {}, {
+          createObjectURL,
+          revokeObjectURL,
+        }),
+      );
+      const click = vi
+        .spyOn(HTMLAnchorElement.prototype, 'click')
+        .mockImplementation(() => {
+          // Start the clock only after Word has finished packaging the file.
+          vi.useFakeTimers();
+        });
+      try {
+        const { result } = renderHook(() => useEditorToolbar({ editor }), {
+          wrapper: ({ children }) => (
+            <CommentStoreProvider
+              editor={editor}
+              activeTabId="default"
+              commentAnchorsRef={commentAnchorsRef}
+              initialComments={
+                withComment
+                  ? [
+                      {
+                        id: 'comment-1',
+                        commentIndex: 0,
+                        selectedContent: 'Sample document',
+                        content: 'Posted comment for export',
+                      },
+                      {
+                        id: 'whole-doc',
+                        commentIndex: 1,
+                        content: 'Comment with no selected text',
+                      },
+                    ]
+                  : []
+              }
+            >
+              {children}
+            </CommentStoreProvider>
+          ),
+        });
+        const options = result.current.exportOptions.filter((option) =>
+          option?.title.includes('(.docx)'),
+        );
+        expect(options.map((option) => option?.title)).toEqual([
+          'Word document (.docx)',
+        ]);
+        await options[0]!.onClick('Example');
+        vi.runOnlyPendingTimers();
+        vi.useRealTimers();
+        expect(click).toHaveBeenCalledOnce();
+        expect(createObjectURL).toHaveBeenCalledOnce();
+        const blob = createObjectURL.mock.calls[0][0];
+        const buffer = await new Promise<ArrayBuffer>((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = () => resolve(reader.result as ArrayBuffer);
+          reader.onerror = reject;
+          reader.readAsArrayBuffer(blob);
+        });
+        const zip = await JSZip.loadAsync(buffer);
+        const documentXml = await zip.file('word/document.xml')!.async('text');
+        expect(documentXml).toContain('Sample document');
+        const commentsXml = await zip.file('word/comments.xml')?.async('text');
+        expect(
+          Boolean(commentsXml?.includes('Posted comment for export')),
+        ).toBe(withComment);
+        expect(documentXml).not.toContain('Comments without a text anchor');
+        expect(documentXml).not.toContain('Comment with no selected text');
+        expect(commentsXml ?? '').not.toContain(
+          'Comment with no selected text',
+        );
+      } finally {
+        vi.useRealTimers();
+        click.mockRestore();
+        vi.unstubAllGlobals();
+        editor.destroy();
+        ydoc.destroy();
+      }
+    },
+  );
 });
 
 describe('Copy HTML export', () => {

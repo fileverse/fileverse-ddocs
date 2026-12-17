@@ -53,6 +53,7 @@ const useDdocExport = ({
     if (title.includes('(.html)')) return 'html';
     if (title.includes('(.txt)')) return 'txt';
     if (title.includes('(.odt)')) return 'odt';
+    if (title.includes('(.docx)')) return 'docx';
     return '';
   }, []);
 
