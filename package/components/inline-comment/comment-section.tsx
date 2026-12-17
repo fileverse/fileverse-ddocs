@@ -431,7 +431,7 @@ const SidebarCommentItem = ({
         {openReplyId === comment.id && (
           <CommentReplyInput
             commentId={comment.id as string}
-            commentUsername={comment.username}
+            commentUsername={comment.displayName || comment.username}
             replyCount={comment.replies?.length ?? 0}
           />
         )}
