@@ -733,27 +733,14 @@ export const useEditorToolbar = ({
         editor.getJSON() as unknown as { content: JSONContent },
       ) ||
       'Untitled';
-    const { makeDocxBlob } = await import('../extensions/docx-export');
-    const url = URL.createObjectURL(
-      await makeDocxBlob(state.doc, title, threads),
-    );
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = `${title.replace(/\.docx$/i, '') || 'Untitled'}.docx`;
-    document.body.appendChild(link);
-    try {
-      link.click();
-    } finally {
-      link.remove();
-      setTimeout(() => URL.revokeObjectURL(url), 1000);
-    }
+    const { downloadDocx } = await import('../extensions/docx-export');
+    await downloadDocx([{ doc: state.doc, threads }], title);
   };
 
   const exportOptions: Array<IEditorToolElement | null> = [
     {
       icon: 'FileText',
-      title: 'Word document (.docx)',
-      subtitle: 'Current tab · Includes comments',
+      title: 'Microsoft Word (.docx)',
       onClick: exportTabAsDocx,
       isActive: false,
     },

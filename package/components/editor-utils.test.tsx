@@ -179,8 +179,9 @@ describe('Word toolbar export', () => {
           option?.title.includes('(.docx)'),
         );
         expect(options.map((option) => option?.title)).toEqual([
-          'Word document (.docx)',
+          'Microsoft Word (.docx)',
         ]);
+        expect(options[0]?.subtitle).toBeUndefined();
         await options[0]!.onClick('Example');
         vi.runOnlyPendingTimers();
         vi.useRealTimers();

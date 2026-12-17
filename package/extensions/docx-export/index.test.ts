@@ -5,8 +5,8 @@ import { afterEach, describe, expect, it } from 'vitest';
 import * as Y from 'yjs';
 import { getHeadlessExtensions } from '../../hooks/use-headless-editor';
 import { createCommentAnchorFromEditor } from '../comment/comment-decoration-plugin';
-import { collectDocxThreads } from './comments';
-import { buildDocx } from './index';
+import { collectDocxTabs, collectDocxThreads } from './comments';
+import { buildDocx, buildDocxFromTabs } from './index';
 
 let editor: Editor | undefined;
 let ydoc: Y.Doc | undefined;
@@ -126,6 +126,114 @@ describe('Word export', () => {
       );
     });
   }
+
+  it.each([1, 2] as const)(
+    'keeps comments on their own tab in one Word file (schema %s)',
+    async (schemaVersion) => {
+      const first = makeEditor(schemaVersion, '<p>First repeated phrase</p>');
+      const second = new Editor({
+        extensions: getHeadlessExtensions({
+          ydoc,
+          field: 'second',
+          schemaVersion,
+        }),
+      });
+      try {
+        second.commands.setContent('<p>Second repeated phrase</p>');
+        const makeAnchor = (tab: Editor, id: string) => {
+          let from = -1;
+          tab.state.doc.descendants((node, pos) => {
+            if (node.text?.endsWith('repeated phrase'))
+              from = pos + node.text.length - 'repeated phrase'.length;
+          });
+          expect(from).toBeGreaterThan(0);
+          const anchor = createCommentAnchorFromEditor(
+            tab,
+            from,
+            from + 'repeated phrase'.length,
+          );
+          if (!anchor) throw new Error('Expected comment anchor');
+          return { id, ...anchor, resolved: false, deleted: false };
+        };
+        const firstAnchor = makeAnchor(first, 'first-comment');
+        const secondAnchor = makeAnchor(second, 'second-comment');
+        const before = Y.encodeStateAsUpdate(ydoc!);
+        const tabs = collectDocxTabs(
+          first.state,
+          ydoc!,
+          [
+            { id: 'default', name: 'First tab', emoji: null },
+            { id: 'second', name: 'Second tab', emoji: null, depth: 2 },
+          ],
+          [
+            {
+              id: 'first-comment',
+              commentIndex: 0,
+              content: 'First annotation',
+            },
+            {
+              id: 'second-comment',
+              tabId: 'second',
+              commentIndex: 1,
+              content: 'Second annotation',
+            },
+            {
+              id: 'mismatch',
+              tabId: 'second',
+              commentIndex: 2,
+              content: 'Wrong-tab annotation',
+            },
+            {
+              id: 'unanchored',
+              tabId: 'second',
+              commentIndex: 3,
+              content: 'Unanchored annotation',
+            },
+          ],
+          [firstAnchor, secondAnchor, { ...firstAnchor, id: 'mismatch' }],
+          'default',
+        );
+        expect(Y.encodeStateAsUpdate(ydoc!)).toEqual(before);
+        const zip = await JSZip.loadAsync(
+          await Packer.toBuffer(buildDocxFromTabs(tabs, 'All tabs')),
+        );
+        const document = await xml(zip, 'word/document.xml');
+        const comments = await xml(zip, 'word/comments.xml');
+        const starts = [
+          ...document.getElementsByTagName('w:commentRangeStart'),
+        ];
+        expect(starts.map((start) => start.getAttribute('w:id'))).toEqual([
+          '0',
+          '1',
+        ]);
+        expect(starts.map((start) => start.parentElement?.textContent)).toEqual(
+          ['First repeated phrase', 'Second repeated phrase'],
+        );
+        expect(
+          starts.map((start) => start.nextElementSibling?.textContent),
+        ).toEqual(['repeated phrase', 'repeated phrase']);
+        expect(
+          [...comments.getElementsByTagName('w:comment')].map((comment) => [
+            comment.getAttribute('w:id'),
+            comment.textContent,
+          ]),
+        ).toEqual([
+          ['0', 'First annotation'],
+          ['1', 'Second annotation'],
+        ]);
+        expect(
+          [...document.getElementsByTagName('w:pStyle')].map((style) =>
+            style.getAttribute('w:val'),
+          ),
+        ).toEqual(['Heading1', 'Heading2']);
+        expect(document.documentElement.textContent).toContain(
+          'First tabFirst repeated phraseSecond tabSecond repeated phrase',
+        );
+      } finally {
+        second.destroy();
+      }
+    },
+  );
 
   it('exports editable heading, list and link without including comments by default', async () => {
     const { state } = makeEditor(

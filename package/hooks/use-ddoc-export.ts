@@ -1,4 +1,4 @@
-import { useCallback, useMemo } from 'react';
+import { useCallback, useContext, useMemo } from 'react';
 import { Editor } from '@tiptap/react';
 import { JSONContent } from '@tiptap/core';
 import * as Y from 'yjs';
@@ -8,6 +8,8 @@ import { getTabHeadingLevel, Tab } from '../components/tabs/utils/tab-utils';
 import { stripFrontmatter } from '../extensions/mardown-paste-handler';
 import { extractTitleFromContent } from '../utils/extract-title-from-content';
 import { getTemporaryEditor } from '../utils/helpers';
+import { CommentStoreContext } from '../stores/comment-store';
+import { collectDocxTabs } from '../extensions/docx-export/comments';
 import type { StagePrintSource } from '../export-stage/print-document';
 import {
   escapeHtml,
@@ -44,6 +46,8 @@ const useDdocExport = ({
   onExportError,
   signal: jobSignal,
 }: UseDdocExportArgs) => {
+  const commentStore = useContext(CommentStoreContext);
+
   const getOptionFormat = useCallback((title: string) => {
     if (title === 'Copy HTML') return 'ao3-html';
     if (title.includes('(.pdf)')) return 'pdf';
@@ -110,6 +114,27 @@ const useDdocExport = ({
       return getTemporaryEditor(editor, tabContent as JSONContent);
     },
     [editor, ydoc],
+  );
+
+  const exportAllTabsAsDocx = useCallback(
+    async (name?: string) => {
+      if (!editor || editor.isDestroyed || !ydoc || !tabs.length) return;
+      const { downloadDocx } = await import('../extensions/docx-export');
+      if (editor.isDestroyed || jobSignal?.aborted) return;
+      const current = commentStore?.getState();
+      const deps = current?._externalDepsRef?.current;
+      const bound = current && deps?.editor === editor ? current : undefined;
+      const documents = collectDocxTabs(
+        editor.state,
+        ydoc,
+        tabs,
+        bound?.initialComments,
+        bound ? deps?.commentAnchorsRef?.current : undefined,
+        bound?.activeTabId,
+      );
+      await downloadDocx(documents, name || getTitle());
+    },
+    [commentStore, editor, getTitle, jobSignal, tabs, ydoc],
   );
 
   const runAllTabsJob = useCallback(
@@ -366,6 +391,10 @@ const useDdocExport = ({
         if (format === 'pdf') stopWatchdog();
 
         if (isAllTabs) {
+          if (format === 'docx') {
+            await exportAllTabsAsDocx(name);
+            return;
+          }
           if (format === 'ao3-html') {
             await copyAllTabsAsAo3Html();
             return;
@@ -411,6 +440,7 @@ const useDdocExport = ({
       copyAllTabsAsAo3Html,
       downloadAllTabsAsHtmlFile,
       exportAllTabsAsMarkdown,
+      exportAllTabsAsDocx,
       exportAllTabsAsOdt,
       exportAllTabsAsPdf,
       exportAllTabsAsText,

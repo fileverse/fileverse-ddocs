@@ -26,6 +26,12 @@ export type DocxThread = {
   range: Range;
 };
 
+export type DocxTab = {
+  doc: ProseMirrorNode;
+  threads?: DocxThread[];
+  heading?: { text: string; level: number };
+};
+
 type Boundary = { pos: number; id: number; start: boolean };
 const headings = [
   HeadingLevel.HEADING_1,
@@ -49,7 +55,11 @@ const firstMatching = <T>(items: T[], matches: (value: T) => boolean) => {
 
 // Word comments anchor to runs. Keep absolute positions from the live
 // ProseMirror doc, even when wrappers (e.g. dBlock) aren't written to Word.
-function mapComments(doc: ProseMirrorNode, threads: DocxThread[]) {
+function mapComments(
+  doc: ProseMirrorNode,
+  threads: DocxThread[],
+  offset: number,
+) {
   const spans: Range[] = [];
   if (threads.length) {
     doc.descendants((node, pos) => {
@@ -67,7 +77,7 @@ function mapComments(doc: ProseMirrorNode, threads: DocxThread[]) {
       spans[firstMatching(spans, (span) => span.from >= range.to) - 1];
     if (!first || !last || first.from > last.from) return;
 
-    const id = comments.length;
+    const id = offset + comments.length;
     const add = (span: Range, pos: number, start: boolean) => {
       const boundary = { pos, id, start };
       const list = boundaries.get(span.from);
@@ -160,15 +170,12 @@ const inlinePlaceholder = (node: ProseMirrorNode) =>
       : blockPlaceholder(node),
   );
 
-export function buildDocx(
+function writeDocxTab(
   doc: ProseMirrorNode,
-  title: string,
-  threads: DocxThread[] = [],
+  boundaries: Map<number, Boundary[]>,
+  paragraphs: Paragraph[],
+  numbering: INumberingOptions['config'][number][],
 ) {
-  const { comments, boundaries } = mapComments(doc, threads);
-  const paragraphs: Paragraph[] = [];
-  const numbering: INumberingOptions['config'][number][] = [];
-
   function writeBlock(
     node: ProseMirrorNode,
     pos: number,
@@ -260,6 +267,26 @@ export function buildDocx(
   }
 
   doc.forEach((child, pos) => writeBlock(child, pos));
+}
+
+export function buildDocxFromTabs(tabs: DocxTab[], title: string) {
+  const paragraphs: Paragraph[] = [];
+  const numbering: INumberingOptions['config'][number][] = [];
+  const comments: ICommentOptions[] = [];
+
+  for (const { doc, heading, threads = [] } of tabs) {
+    if (heading) {
+      paragraphs.push(
+        new Paragraph({
+          text: heading.text,
+          heading: headings[heading.level - 1],
+        }),
+      );
+    }
+    const tab = mapComments(doc, threads, comments.length);
+    for (const comment of tab.comments) comments.push(comment);
+    writeDocxTab(doc, tab.boundaries, paragraphs, numbering);
+  }
 
   return new Document({
     title,
@@ -271,8 +298,24 @@ export function buildDocx(
   });
 }
 
-export const makeDocxBlob = (
+export const buildDocx = (
   doc: ProseMirrorNode,
   title: string,
-  threads: DocxThread[],
-) => Packer.toBlob(buildDocx(doc, title, threads));
+  threads: DocxThread[] = [],
+) => buildDocxFromTabs([{ doc, threads }], title);
+
+export async function downloadDocx(tabs: DocxTab[], title: string) {
+  const url = URL.createObjectURL(
+    await Packer.toBlob(buildDocxFromTabs(tabs, title)),
+  );
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = (title.replace(/\.docx$/i, '') || 'Untitled') + '.docx';
+  document.body.appendChild(link);
+  try {
+    link.click();
+  } finally {
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+}
