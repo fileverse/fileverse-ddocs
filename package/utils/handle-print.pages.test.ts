@@ -253,10 +253,6 @@ describe('content print, pages, base CSS', () => {
   const baseStyle = () =>
     document.querySelector('style[data-ddoc-print="base"]');
 
-  beforeEach(() => {
-    vi.spyOn(console, 'error').mockImplementation(() => {});
-  });
-
   it('adds the base style before the print style when no editor keeps it', () => {
     const { cleanup } = mountContentPrintHost(HTML, options);
     const styles = [
