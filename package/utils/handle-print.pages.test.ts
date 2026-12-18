@@ -33,12 +33,6 @@ describe('content print, pageless', () => {
 });
 
 describe('content print, pages', () => {
-  // jsdom's CSS parser rejects page-margin boxes (@bottom-right); browsers
-  // that support them print page numbers. Only that one sheet fails.
-  beforeEach(() => {
-    vi.spyOn(console, 'error').mockImplementation(() => {});
-  });
-
   it('pageless pageSetup mounts exactly the pre-Pages output', () => {
     handleContentPrint(HTML);
     const before = readMounted();
@@ -65,7 +59,8 @@ describe('content print, pages', () => {
     expect(style).toContain('size: A4 portrait');
     expect(style).toContain('margin: 1in 0 calc(1in - 20px) 0');
     expect(style).toContain('width: 794px');
-    expect(style).toContain('counter(page)');
+    // No page numbers: Chrome draws them and its print dialog can't hide them.
+    expect(style).not.toContain('counter(page)');
     expect(style).not.toContain('font-family: Arial');
     const root = document.querySelector(
       '.ddoc-print-host .print-content-root',
