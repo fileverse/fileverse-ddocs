@@ -113,6 +113,104 @@ describe('convertTabFragmentToSchema', () => {
     expect(Y.encodeStateVector(doc)).toEqual(before);
   });
 
+  // Builds a v1 tab straight in Yjs, so it can hold nodes and marks the
+  // current schema no longer has (e.g. reminderBlock, removed 2026-03-30).
+  const yParagraph = (text: string, attrs?: Record<string, unknown>) => {
+    const p = new Y.XmlElement('paragraph');
+    const t = new Y.XmlText();
+    p.insert(0, [t]);
+    t.insert(0, text, attrs);
+    return p;
+  };
+  const yWrap = (name: string, children: Y.XmlElement[]) => {
+    const el = new Y.XmlElement(name);
+    el.insert(0, children);
+    return el;
+  };
+  const dBlock = (child?: Y.XmlElement) =>
+    yWrap('dBlock', child ? [child] : []);
+
+  it('keeps the rest of the tab when one block is unknown to v2', () => {
+    const doc = new Y.Doc();
+    doc
+      .getXmlFragment('default')
+      .insert(0, [
+        dBlock(yParagraph('first')),
+        dBlock(new Y.XmlElement('reminderBlock')),
+        dBlock(yParagraph('third')),
+      ]);
+
+    convertTabFragmentToSchema(doc, 'default', 2);
+
+    const editor = bindV2Editor(doc, 'default');
+    expect(editor.getText({ blockSeparator: '\n' })).toBe('first\nthird');
+  });
+
+  it('keeps text that carries a mark unknown to v2', () => {
+    const doc = new Y.Doc();
+    doc
+      .getXmlFragment('default')
+      .insert(0, [dBlock(yParagraph('kept', { retiredMark: {}, bold: {} }))]);
+
+    convertTabFragmentToSchema(doc, 'default', 2);
+
+    const editor = bindV2Editor(doc, 'default');
+    expect(editor.getJSON().content?.[0].content?.[0]).toMatchObject({
+      text: 'kept',
+      marks: [{ type: 'bold' }],
+    });
+  });
+
+  it('unwraps the dBlocks inside columns', () => {
+    const doc = new Y.Doc();
+    const column = (text: string) =>
+      yWrap('column', [dBlock(yParagraph(text))]);
+    doc
+      .getXmlFragment('default')
+      .insert(0, [dBlock(yWrap('columns', [column('left'), column('right')]))]);
+
+    convertTabFragmentToSchema(doc, 'default', 2);
+
+    const editor = bindV2Editor(doc, 'default');
+    expect(editor.getText().split(/\s+/).filter(Boolean)).toEqual([
+      'left',
+      'right',
+    ]);
+    expect(doc.getXmlFragment('default').toString()).not.toContain('dBlock');
+  });
+
+  it('turns an empty dBlock into an empty paragraph', () => {
+    const doc = new Y.Doc();
+    doc.getXmlFragment('default').insert(0, [dBlock()]);
+
+    convertTabFragmentToSchema(doc, 'default', 2);
+
+    expect(
+      doc
+        .getXmlFragment('default')
+        .toArray()
+        .map((n) => (n as Y.XmlElement).nodeName),
+    ).toEqual(['paragraph']);
+  });
+
+  it('gives every converted top-level block its own block id', () => {
+    const doc = new Y.Doc();
+    doc
+      .getXmlFragment('default')
+      .insert(0, [dBlock(yParagraph('a')), dBlock(yParagraph('b'))]);
+
+    convertTabFragmentToSchema(doc, 'default', 2);
+
+    const ids = doc
+      .getXmlFragment('default')
+      .toArray()
+      .map((n) => (n as Y.XmlElement).getAttribute('blockId'));
+    expect(ids.every((id) => typeof id === 'string' && id.length > 0)).toBe(
+      true,
+    );
+    expect(new Set(ids).size).toBe(2);
+  });
+
   it('refuses to convert to v1', () => {
     const doc = new Y.Doc();
     expect(() => convertTabFragmentToSchema(doc, 'default', 1)).toThrow(/v1/);

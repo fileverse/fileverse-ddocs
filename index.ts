@@ -29,7 +29,6 @@ export type {
 export { buildVersionDiffSnapshot } from './package/components/tabs/utils/version-diff-snapshot';
 export {
   SCHEMA_VERSION_META_KEY,
-  docHasV1Blocks,
   getDocSchemaVersion,
 } from './package/utils/schema-version';
 export { convertTabFragmentToSchema } from './package/utils/schema-convert';
