@@ -27,13 +27,25 @@ type ImageBytes = {
 
 async function readImage(src: string): Promise<ImageBytes | undefined> {
   if (!/^(?:https?:|blob:|data:image\/)/i.test(src)) return;
-  const response = await fetch(src, {
-    credentials: 'omit',
-    referrerPolicy: 'no-referrer',
-    signal: AbortSignal.timeout(IMAGE_TIMEOUT_MS),
-  });
-  if (!response.ok) return;
-  const blob = await response.blob();
+  let blob: Blob;
+  if (/^data:image\//i.test(src)) {
+    // Secure media is already decrypted into a base64 data URL. Decode it
+    // locally: an ordinary fetch would be rejected by the host connect-src.
+    const header = /^data:(image\/[^;,]+);base64,/i.exec(src);
+    if (!header) return;
+    const data = Uint8Array.from(atob(src.slice(header[0].length)), (byte) =>
+      byte.charCodeAt(0),
+    );
+    blob = new Blob([data], { type: header[1] });
+  } else {
+    const response = await fetch(src, {
+      credentials: 'omit',
+      referrerPolicy: 'no-referrer',
+      signal: AbortSignal.timeout(IMAGE_TIMEOUT_MS),
+    });
+    if (!response.ok) return;
+    blob = await response.blob();
+  }
   if (!blob.type.startsWith('image/')) return;
   const url = URL.createObjectURL(blob);
   try {

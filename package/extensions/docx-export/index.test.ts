@@ -1,5 +1,6 @@
 import { Editor } from '@tiptap/react';
 import { Packer } from 'docx';
+import { Blob as NodeBlob } from 'node:buffer';
 import JSZip from 'jszip';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import * as Y from 'yjs';
@@ -13,6 +14,7 @@ let editor: Editor | undefined;
 let ydoc: Y.Doc | undefined;
 
 afterEach(() => {
+  vi.unstubAllGlobals();
   editor?.destroy();
   ydoc?.destroy();
 });
@@ -266,6 +268,47 @@ describe('Word export', () => {
       ).toBe('30');
     });
   }
+
+  it('embeds local image bytes even when the browser rejects data URL fetches', async () => {
+    const base64 =
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAACklEQVR4nGNgAAIAAAUAAY5sPOUAAAAASUVORK5CYII=';
+    const { state } = makeEditor(2, '<p>Before</p>');
+    const media = state.schema.nodes.resizableMedia.create({
+      'media-type': 'secure-img',
+      src: `data:image/png;base64,${base64}`,
+    });
+    const doc = state.doc.copy(state.doc.content.addToEnd(media));
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockRejectedValue(new TypeError('Blocked by CSP')),
+    );
+    vi.stubGlobal('Blob', NodeBlob);
+    vi.stubGlobal('URL', {
+      createObjectURL: () => 'blob:decoded-image',
+      revokeObjectURL: () => undefined,
+    });
+    vi.stubGlobal(
+      'Image',
+      class {
+        naturalWidth = 1;
+        naturalHeight = 1;
+        async decode() {}
+      },
+    );
+
+    const images = await collectDocxImages([doc]);
+    const zip = await JSZip.loadAsync(
+      await Packer.toBuffer(
+        buildDocxFromTabs([{ doc }], 'Private image', {}, images),
+      ),
+    );
+    const parts = zip.file(/^word\/media\/.+\.png$/);
+    expect(parts).toHaveLength(1);
+    expect(await parts[0].async('base64')).toBe(base64);
+    expect(
+      (await xml(zip, 'word/document.xml')).getElementsByTagName('w:drawing'),
+    ).toHaveLength(1);
+  });
 
   it('embeds an image across tabs and does not fail export when another image is unavailable', async () => {
     const { state } = makeEditor(
