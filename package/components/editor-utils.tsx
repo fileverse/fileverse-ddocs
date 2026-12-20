@@ -1,3 +1,4 @@
+import { getPrintInputs } from '../extensions/pagination/print';
 /* eslint-disable react-refresh/only-export-components */
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
@@ -734,7 +735,13 @@ export const useEditorToolbar = ({
       ) ||
       'Untitled';
     const { downloadDocx } = await import('../extensions/docx-export');
-    await downloadDocx([{ doc: state.doc, threads }], title);
+    if (editor.isDestroyed) return;
+    const inputs = getPrintInputs(editor);
+    await downloadDocx([{ doc: state.doc, threads }], title, {
+      fontFamily: inputs?.fontFamily ?? getComputedStyle(editor.view.dom).fontFamily,
+      ipfsImageFetchFn: inputs?.ipfsImageFetchFn ?? ipfsImageFetchFn,
+      fetchV1ImageFn: inputs?.fetchV1ImageFn ?? fetchV1ImageFn,
+    });
   };
 
   const exportOptions: Array<IEditorToolElement | null> = [

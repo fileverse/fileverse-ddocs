@@ -1,12 +1,13 @@
 import { Editor } from '@tiptap/react';
 import { Packer } from 'docx';
 import JSZip from 'jszip';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import * as Y from 'yjs';
 import { getHeadlessExtensions } from '../../hooks/use-headless-editor';
 import { createCommentAnchorFromEditor } from '../comment/comment-decoration-plugin';
 import { collectDocxTabs, collectDocxThreads } from './comments';
 import { buildDocx, buildDocxFromTabs } from './index';
+import { collectDocxImages } from './images';
 
 let editor: Editor | undefined;
 let ydoc: Y.Doc | undefined;
@@ -234,6 +235,73 @@ describe('Word export', () => {
       }
     },
   );
+
+  for (const schemaVersion of [1, 2] as const) {
+    it(`writes fonts, sizes and paragraph alignment in schema ${schemaVersion}`, async () => {
+      const { state } = makeEditor(
+        schemaVersion,
+        '<p style="text-align:center"><span style="font-family:Georgia;font-size:20px">Center</span></p>' +
+          '<p style="text-align:right">Right</p><p style="text-align:justify">Justify</p>',
+      );
+      const zip = await JSZip.loadAsync(
+        await Packer.toBuffer(
+          buildDocxFromTabs([{ doc: state.doc }], 'Formatting', {
+            fontFamily: 'Arial, sans-serif',
+          }),
+        ),
+      );
+      const document = await xml(zip, 'word/document.xml');
+      expect(
+        [...document.getElementsByTagName('w:jc')].map((x) =>
+          x.getAttribute('w:val'),
+        ),
+      ).toEqual(['center', 'right', 'both']);
+      expect(
+        [...document.getElementsByTagName('w:rFonts')].map((x) =>
+          x.getAttribute('w:ascii'),
+        ),
+      ).toEqual(['Georgia', 'Arial', 'Arial']);
+      expect(
+        document.getElementsByTagName('w:sz')[0].getAttribute('w:val'),
+      ).toBe('30');
+    });
+  }
+
+  it('embeds an image across tabs and does not fail export when another image is unavailable', async () => {
+    const { state } = makeEditor(
+      2,
+      '<p>Before</p><img src="https://example.org/good.png" alt="Good image">' +
+        '<img src="https://example.org/unavailable.png" alt="Missing image"><p>After</p>',
+    );
+    const bytes = Uint8Array.from(
+      atob(
+        'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAACklEQVR4nGNgAAIAAAUAAY5sPOUAAAAASUVORK5CYII=',
+      ),
+      (char) => char.charCodeAt(0),
+    );
+    const read = vi.fn(async (src: string) => {
+      if (src.endsWith('unavailable.png'))
+        throw new Error('Image fetch failed');
+      return { data: bytes.buffer, type: 'png' as const, width: 1, height: 1 };
+    });
+    const tabs = [{ doc: state.doc }, { doc: state.doc }];
+    const images = await collectDocxImages(
+      tabs.map(({ doc }) => doc),
+      read,
+    );
+    const zip = await JSZip.loadAsync(
+      await Packer.toBuffer(buildDocxFromTabs(tabs, 'Images', {}, images)),
+    );
+    const document = await xml(zip, 'word/document.xml');
+    const media = zip.file(/^word\/media\/.+\.png$/);
+    expect(media).toHaveLength(1);
+    expect(await media[0].async('uint8array')).toEqual(bytes);
+    expect(document.getElementsByTagName('w:drawing')).toHaveLength(2);
+    expect(document.documentElement.textContent).toContain(
+      '[Media not embedded: Missing image]',
+    );
+    expect(read).toHaveBeenCalledTimes(2);
+  });
 
   it('exports editable heading, list and link without including comments by default', async () => {
     const { state } = makeEditor(

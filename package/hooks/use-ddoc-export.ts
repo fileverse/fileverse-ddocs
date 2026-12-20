@@ -1,3 +1,4 @@
+import { getPrintInputs } from '../extensions/pagination/print';
 import { useCallback, useContext, useMemo } from 'react';
 import { Editor } from '@tiptap/react';
 import { JSONContent } from '@tiptap/core';
@@ -132,7 +133,15 @@ const useDdocExport = ({
         bound ? deps?.commentAnchorsRef?.current : undefined,
         bound?.activeTabId,
       );
-      await downloadDocx(documents, name || getTitle());
+      const inputs = getPrintInputs(editor);
+      const mediaOptions = editor.extensionManager.extensions.find(
+        ({ name }) => name === 'resizableMedia',
+      )?.options;
+      await downloadDocx(documents, name || getTitle(), {
+        fontFamily: inputs?.fontFamily ?? getComputedStyle(editor.view.dom).fontFamily,
+        ipfsImageFetchFn: inputs?.ipfsImageFetchFn ?? mediaOptions?.ipfsImageFetchFn,
+        fetchV1ImageFn: inputs?.fetchV1ImageFn ?? mediaOptions?.fetchV1ImageFn,
+      });
     },
     [commentStore, editor, getTitle, jobSignal, tabs, ydoc],
   );

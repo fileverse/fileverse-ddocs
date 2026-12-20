@@ -16,6 +16,15 @@ import {
   type IParagraphOptions,
   type ParagraphChild,
 } from 'docx';
+import type { DdocProps } from '../../types';
+import { searchForSecureImageNodeAndEmbedImageContent } from '../mardown-paste-handler';
+import { collectDocxImages, imageRunFor, isDocxImage } from './images';
+
+type DocxOptions = {
+  fontFamily?: string;
+  ipfsImageFetchFn?: DdocProps['ipfsImageFetchFn'];
+  fetchV1ImageFn?: DdocProps['fetchV1ImageFn'];
+};
 
 type Range = { from: number; to: number };
 export type DocxThread = {
@@ -115,15 +124,53 @@ function safeLink(href: unknown) {
   }
 }
 
+const firstFont = (value: unknown) =>
+  typeof value === 'string'
+    ? value
+        .split(',')[0]
+        .trim()
+        .replace(/^['"]|['"]$/g, '') || undefined
+    : undefined;
+
+const paragraphAlignment = (value: unknown) => {
+  switch (value) {
+    case 'left':
+    case 'start':
+      return AlignmentType.LEFT;
+    case 'center':
+      return AlignmentType.CENTER;
+    case 'right':
+    case 'end':
+      return AlignmentType.RIGHT;
+    case 'justify':
+      return AlignmentType.JUSTIFIED;
+    default:
+      return undefined;
+  }
+};
+
 function textChildren(
   node: ProseMirrorNode,
   pos: number,
   boundaries: Boundary[],
+  fallbackFont?: string,
 ) {
   const output: ParagraphChild[] = [];
   const marks = new Map(node.marks.map((mark) => [mark.type.name, mark]));
   const link = safeLink(marks.get('link')?.attrs.href);
   const text = node.text ?? '';
+  const textStyle = marks.get('textStyle')?.attrs;
+  const font =
+    firstFont(textStyle?.fontFamily) ??
+    (marks.has('code') ? 'Consolas' : fallbackFont);
+  const rawSize = textStyle?.fontSize;
+  const size =
+    typeof rawSize === 'string' && /^\d+(?:\.\d+)?(?:px|pt)$/.test(rawSize)
+      ? Math.max(
+          1,
+          Math.round(parseFloat(rawSize) * (rawSize.endsWith('px') ? 1.5 : 2)),
+        )
+      : undefined;
   const append = (value: string) => {
     if (!value) return;
     const run = new TextRun({
@@ -134,7 +181,8 @@ function textChildren(
       strike: marks.has('strike'),
       superScript: marks.has('superscript'),
       subScript: marks.has('subscript'),
-      font: marks.has('code') ? 'Consolas' : undefined,
+      font,
+      size,
       style: link ? 'Hyperlink' : undefined,
     });
     output.push(link ? new ExternalHyperlink({ link, children: [run] }) : run);
@@ -175,14 +223,35 @@ function writeDocxTab(
   boundaries: Map<number, Boundary[]>,
   paragraphs: Paragraph[],
   numbering: INumberingOptions['config'][number][],
+  images: Awaited<ReturnType<typeof collectDocxImages>>,
+  defaultFont?: string,
 ) {
   function writeBlock(
     node: ProseMirrorNode,
     pos: number,
     list?: IParagraphOptions['numbering'],
     depth = 0,
+    parentFont = defaultFont,
+    parentAlignment?: unknown,
   ) {
     const type = node.type.name;
+    const font = firstFont(node.attrs.fontFamily) ?? parentFont;
+    const align = node.attrs.textAlign || parentAlignment;
+    if (isDocxImage(node)) {
+      const image = images.get(node);
+      paragraphs.push(
+        image
+          ? new Paragraph({
+              alignment: paragraphAlignment(node.attrs.dataAlign),
+              children: [imageRunFor(node, image)],
+            })
+          : new Paragraph(blockPlaceholder(node)),
+      );
+      node.forEach((child, offset) =>
+        writeBlock(child, pos + 1 + offset, undefined, depth, font, align),
+      );
+      return;
+    }
     if (node.isTextblock) {
       const children: ParagraphChild[] = [];
       node.forEach((inline, offset) => {
@@ -192,13 +261,17 @@ function writeDocxTab(
             inline,
             start,
             boundaries.get(start) ?? [],
+            font,
           )) {
             children.push(child);
           }
         } else if (inline.type.name === 'hardBreak') {
           children.push(new TextRun({ break: 1 }));
         } else {
-          children.push(inlinePlaceholder(inline));
+          const image = images.get(inline);
+          children.push(
+            image ? imageRunFor(inline, image) : inlinePlaceholder(inline),
+          );
         }
       });
       paragraphs.push(
@@ -209,6 +282,7 @@ function writeDocxTab(
               ? headings[Number(node.attrs.level) - 1]
               : undefined,
           numbering: list,
+          alignment: paragraphAlignment(align),
         }),
       );
       return;
@@ -245,6 +319,8 @@ function writeDocxTab(
             pos + 2 + offset + itemOffset,
             index === 0 ? { reference, level: 0 } : undefined,
             depth + 1,
+            font,
+            align,
           );
         });
       });
@@ -262,6 +338,8 @@ function writeDocxTab(
         pos + 1 + offset,
         index === 0 ? list : undefined,
         depth,
+        font,
+        align,
       );
     });
   }
@@ -269,7 +347,12 @@ function writeDocxTab(
   doc.forEach((child, pos) => writeBlock(child, pos));
 }
 
-export function buildDocxFromTabs(tabs: DocxTab[], title: string) {
+export function buildDocxFromTabs(
+  tabs: DocxTab[],
+  title: string,
+  { fontFamily }: DocxOptions = {},
+  images: Awaited<ReturnType<typeof collectDocxImages>> = new Map(),
+) {
   const paragraphs: Paragraph[] = [];
   const numbering: INumberingOptions['config'][number][] = [];
   const comments: ICommentOptions[] = [];
@@ -285,11 +368,19 @@ export function buildDocxFromTabs(tabs: DocxTab[], title: string) {
     }
     const tab = mapComments(doc, threads, comments.length);
     for (const comment of tab.comments) comments.push(comment);
-    writeDocxTab(doc, tab.boundaries, paragraphs, numbering);
+    writeDocxTab(
+      doc,
+      tab.boundaries,
+      paragraphs,
+      numbering,
+      images,
+      firstFont(fontFamily),
+    );
   }
 
   return new Document({
     title,
+    styles: { default: { document: { run: { font: firstFont(fontFamily) } } } },
     comments: comments.length ? { children: comments } : undefined,
     numbering: { config: numbering },
     sections: [
@@ -304,9 +395,42 @@ export const buildDocx = (
   threads: DocxThread[] = [],
 ) => buildDocxFromTabs([{ doc, threads }], title);
 
-export async function downloadDocx(tabs: DocxTab[], title: string) {
+export async function prepareDocx(
+  tabs: DocxTab[],
+  title: string,
+  options: DocxOptions = {},
+) {
+  const prepared: DocxTab[] = [];
+  for (const tab of tabs) {
+    let hasSecureImage = false;
+    tab.doc.descendants((node) => {
+      if (node.attrs['media-type'] === 'secure-img') hasSecureImage = true;
+      return !hasSecureImage;
+    });
+    prepared.push(
+      hasSecureImage
+        ? {
+            ...tab,
+            doc: await searchForSecureImageNodeAndEmbedImageContent(
+              tab.doc,
+              options.ipfsImageFetchFn,
+              options.fetchV1ImageFn,
+            ),
+          }
+        : tab,
+    );
+  }
+  const images = await collectDocxImages(prepared.map(({ doc }) => doc));
+  return buildDocxFromTabs(prepared, title, options, images);
+}
+
+export async function downloadDocx(
+  tabs: DocxTab[],
+  title: string,
+  options?: DocxOptions,
+) {
   const url = URL.createObjectURL(
-    await Packer.toBlob(buildDocxFromTabs(tabs, title)),
+    await Packer.toBlob(await prepareDocx(tabs, title, options)),
   );
   const link = document.createElement('a');
   link.href = url;
