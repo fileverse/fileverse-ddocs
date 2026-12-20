@@ -1,8 +1,6 @@
 import type { Node as ProseMirrorNode } from '@tiptap/pm/model';
 import { ImageRun, type IImageOptions } from 'docx';
 
-// Default Word page: US Letter minus two 1-inch margins, at 96 CSS px/in.
-const CONTENT_WIDTH = 624;
 const IMAGE_TIMEOUT_MS = 15_000;
 
 export const isDocxImage = (node: ProseMirrorNode) =>
@@ -78,15 +76,22 @@ async function readImage(src: string): Promise<ImageBytes | undefined> {
   }
 }
 
-export function imageRunFor(node: ProseMirrorNode, image: ImageBytes) {
+export function imageRunFor(
+  node: ProseMirrorNode,
+  image: ImageBytes,
+  contentWidth: number,
+) {
   const width = String(node.attrs.width ?? '');
-  const requestedWidth = width.endsWith('%')
-    ? (parseFloat(width) / 100) * CONTENT_WIDTH
+  const percent = width.endsWith('%');
+  const requestedWidth = percent
+    ? (parseFloat(width) / 100) * contentWidth
     : parseFloat(width);
+  // The editor's intrinsic-size frame doesn't upscale responsive images.
   const targetWidth = Math.max(
     1,
     Math.min(
-      CONTENT_WIDTH,
+      contentWidth,
+      percent ? image.width : Infinity,
       Number.isFinite(requestedWidth) && requestedWidth > 0
         ? requestedWidth
         : image.width,

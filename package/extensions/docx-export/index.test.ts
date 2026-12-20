@@ -259,15 +259,110 @@ describe('Word export', () => {
         ),
       ).toEqual(['center', 'right', 'both']);
       expect(
-        [...document.getElementsByTagName('w:rFonts')].map((x) =>
-          x.getAttribute('w:ascii'),
+        [...document.getElementsByTagName('w:r')].map((run) =>
+          run.getElementsByTagName('w:rFonts')[0]?.getAttribute('w:ascii'),
         ),
       ).toEqual(['Georgia', 'Arial', 'Arial']);
       expect(
-        document.getElementsByTagName('w:sz')[0].getAttribute('w:val'),
+        document
+          .getElementsByTagName('w:r')[0]
+          .getElementsByTagName('w:sz')[0]
+          .getAttribute('w:val'),
       ).toBe('30');
     });
   }
+
+  for (const schemaVersion of [1, 2] as const) {
+    it(`keeps dDocs heading rhythm, explicit zero and line spacing in schema ${schemaVersion}`, async () => {
+      const { state } = makeEditor(
+        schemaVersion,
+        '<h1>Take your time</h1>' +
+          '<p style="margin-top:5pt;margin-bottom:0pt;line-height:1.8">Just breathe</p>' +
+          '<p style="line-height:21px">Again</p>',
+      );
+      const zip = await JSZip.loadAsync(
+        await Packer.toBuffer(
+          buildDocxFromTabs([{ doc: state.doc }], 'Rhythm'),
+        ),
+      );
+      const doc = await xml(zip, 'word/document.xml');
+      const spacings = [...doc.getElementsByTagName('w:spacing')];
+      expect(
+        spacings.map((el) =>
+          ['before', 'after', 'line', 'lineRule'].map((attr) =>
+            el.getAttribute(`w:${attr}`),
+          ),
+        ),
+      ).toEqual([
+        ['0', '360', '276', 'auto'],
+        ['100', '0', '360', 'auto'],
+        ['0', '0', '315', 'atLeast'],
+      ]);
+      const h1 = doc.getElementsByTagName('w:p')[0];
+      expect(h1.getElementsByTagName('w:pStyle')[0].getAttribute('w:val')).toBe(
+        'Heading1',
+      );
+      const run = h1.getElementsByTagName('w:r')[0];
+      expect(run.getElementsByTagName('w:sz')[0].getAttribute('w:val')).toBe(
+        '48',
+      );
+      expect(run.getElementsByTagName('w:b')).toHaveLength(1);
+      expect(run.getElementsByTagName('w:color')[0].getAttribute('w:val')).toBe(
+        '222222',
+      );
+    });
+  }
+
+  it('exports authored text and highlight colors as native Word formatting', async () => {
+    const { state } = makeEditor(
+      2,
+      '<p><span style="color:rgb(31, 72, 100)">Color</span><mark data-color="#fbdb85">Highlight</mark></p>',
+    );
+    const zip = await JSZip.loadAsync(
+      await Packer.toBuffer(buildDocx(state.doc, 'Colors')),
+    );
+    const doc = await xml(zip, 'word/document.xml');
+    expect(doc.getElementsByTagName('w:color')[0].getAttribute('w:val')).toBe(
+      '1F4864',
+    );
+    expect(doc.getElementsByTagName('w:shd')[0].getAttribute('w:fill')).toBe(
+      'FBDB85',
+    );
+  });
+
+  it('uses the chosen paper size without upscaling the intrinsic-size image', async () => {
+    const { state } = makeEditor(
+      2,
+      '<img src="https://example.org/breathe.gif" width="100%">',
+    );
+    const image = {
+      data: new Uint8Array([71, 73, 70, 56, 57, 97]).buffer,
+      type: 'gif' as const,
+      width: 500,
+      height: 260,
+    };
+    const images = await collectDocxImages([state.doc], async () => image);
+    const zip = await JSZip.loadAsync(
+      await Packer.toBuffer(
+        buildDocxFromTabs(
+          [{ doc: state.doc }],
+          'Paper',
+          { paper: 'a4', orientation: 'landscape' },
+          images,
+        ),
+      ),
+    );
+    const doc = await xml(zip, 'word/document.xml');
+    const page = doc.getElementsByTagName('w:pgSz')[0];
+    expect(
+      ['w:w', 'w:h', 'w:orient'].map((attr) => page.getAttribute(attr)),
+    ).toEqual(['16845', '11910', 'landscape']);
+    const extent = doc.getElementsByTagName('wp:extent')[0];
+    expect([extent.getAttribute('cx'), extent.getAttribute('cy')]).toEqual([
+      '4762500',
+      '2476500',
+    ]);
+  });
 
   it('embeds local image bytes even when the browser rejects data URL fetches', async () => {
     const base64 =

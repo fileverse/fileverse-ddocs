@@ -9,19 +9,31 @@ import {
   HeadingLevel,
   LevelFormat,
   Packer,
+  PageOrientation,
   Paragraph,
+  ShadingType,
   TextRun,
   type ICommentOptions,
   type INumberingOptions,
   type IParagraphOptions,
   type ParagraphChild,
 } from 'docx';
-import type { DdocProps } from '../../types';
+import type { DdocProps, PageSetup } from '../../types';
+import { cssColorOnWhite } from '../../utils/color-utils';
+import {
+  getPaperPx,
+  PAGE_MARGIN,
+  type Orientation,
+} from '../pagination/page-grid';
 import { searchForSecureImageNodeAndEmbedImageContent } from '../mardown-paste-handler';
 import { collectDocxImages, imageRunFor, isDocxImage } from './images';
+import { docxSpacing, fontSizeInHalfPoints, pxToTwips } from './formatting';
 
 type DocxOptions = {
   fontFamily?: string;
+  fontSize?: string;
+  paper?: PageSetup['paper'];
+  orientation?: Orientation;
   ipfsImageFetchFn?: DdocProps['ipfsImageFetchFn'];
   fetchV1ImageFn?: DdocProps['fetchV1ImageFn'];
 };
@@ -50,6 +62,11 @@ const headings = [
   HeadingLevel.HEADING_5,
   HeadingLevel.HEADING_6,
 ];
+
+// dDocs uses 32/24/18px for its first three heading levels.
+const headingSizes = [48, 36, 27, 24, 24, 24];
+const blockGapPoints = 18; // editor's 24px gap for top-level blocks
+const nestedGapPoints = 6; // 8px between list items and nested paragraphs
 
 const firstMatching = <T>(items: T[], matches: (value: T) => boolean) => {
   let low = 0;
@@ -154,6 +171,8 @@ function textChildren(
   pos: number,
   boundaries: Boundary[],
   fallbackFont?: string,
+  fallbackSize?: number,
+  isHeading = false,
 ) {
   const output: ParagraphChild[] = [];
   const marks = new Map(node.marks.map((mark) => [mark.type.name, mark]));
@@ -163,19 +182,16 @@ function textChildren(
   const font =
     firstFont(textStyle?.fontFamily) ??
     (marks.has('code') ? 'Consolas' : fallbackFont);
-  const rawSize = textStyle?.fontSize;
-  const size =
-    typeof rawSize === 'string' && /^\d+(?:\.\d+)?(?:px|pt)$/.test(rawSize)
-      ? Math.max(
-          1,
-          Math.round(parseFloat(rawSize) * (rawSize.endsWith('px') ? 1.5 : 2)),
-        )
-      : undefined;
+  const size = fontSizeInHalfPoints(textStyle?.fontSize) ?? fallbackSize;
+  const color =
+    cssColorOnWhite(textStyle?.['data-original-color']) ??
+    cssColorOnWhite(textStyle?.color);
+  const background = cssColorOnWhite(marks.get('highlight')?.attrs.color);
   const append = (value: string) => {
     if (!value) return;
     const run = new TextRun({
       text: value,
-      bold: marks.has('bold'),
+      bold: marks.has('bold') || isHeading,
       italics: marks.has('italic'),
       underline: marks.has('underline') || link ? {} : undefined,
       strike: marks.has('strike'),
@@ -183,6 +199,10 @@ function textChildren(
       subScript: marks.has('subscript'),
       font,
       size,
+      color: color ?? (isHeading && !link ? '222222' : undefined),
+      shading: background
+        ? { type: ShadingType.CLEAR, fill: background }
+        : undefined,
       style: link ? 'Hyperlink' : undefined,
     });
     output.push(link ? new ExternalHyperlink({ link, children: [run] }) : run);
@@ -224,7 +244,9 @@ function writeDocxTab(
   paragraphs: Paragraph[],
   numbering: INumberingOptions['config'][number][],
   images: Awaited<ReturnType<typeof collectDocxImages>>,
+  contentWidth: number,
   defaultFont?: string,
+  defaultSize?: number,
 ) {
   function writeBlock(
     node: ProseMirrorNode,
@@ -233,6 +255,8 @@ function writeDocxTab(
     depth = 0,
     parentFont = defaultFont,
     parentAlignment?: unknown,
+    gapAfter = blockGapPoints,
+    itemAttrs?: Record<string, unknown>,
   ) {
     const type = node.type.name;
     const font = firstFont(node.attrs.fontFamily) ?? parentFont;
@@ -243,16 +267,36 @@ function writeDocxTab(
         image
           ? new Paragraph({
               alignment: paragraphAlignment(node.attrs.dataAlign),
-              children: [imageRunFor(node, image)],
+              spacing: docxSpacing(
+                { spaceBefore: 6 },
+                node.childCount ? 3 : gapAfter,
+                '120%',
+              ),
+              children: [imageRunFor(node, image, contentWidth)],
             })
           : new Paragraph(blockPlaceholder(node)),
       );
       node.forEach((child, offset) =>
-        writeBlock(child, pos + 1 + offset, undefined, depth, font, align),
+        writeBlock(
+          child,
+          pos + 1 + offset,
+          undefined,
+          depth,
+          font,
+          align,
+          gapAfter,
+        ),
       );
       return;
     }
     if (node.isTextblock) {
+      const headingIndex =
+        type === 'heading' ? Number(node.attrs.level) - 1 : -1;
+      const size =
+        fontSizeInHalfPoints(node.attrs.fontSize) ??
+        (headingIndex >= 0 ? headingSizes[headingIndex] : undefined) ??
+        (type === 'mediaCaption' ? 18 : defaultSize);
+      const spacing = docxSpacing({ ...node.attrs, ...itemAttrs }, gapAfter);
       const children: ParagraphChild[] = [];
       node.forEach((inline, offset) => {
         const start = pos + 1 + offset;
@@ -262,6 +306,8 @@ function writeDocxTab(
             start,
             boundaries.get(start) ?? [],
             font,
+            size,
+            headingIndex >= 0,
           )) {
             children.push(child);
           }
@@ -270,19 +316,20 @@ function writeDocxTab(
         } else {
           const image = images.get(inline);
           children.push(
-            image ? imageRunFor(inline, image) : inlinePlaceholder(inline),
+            image
+              ? imageRunFor(inline, image, contentWidth)
+              : inlinePlaceholder(inline),
           );
         }
       });
       paragraphs.push(
         new Paragraph({
           children,
-          heading:
-            type === 'heading'
-              ? headings[Number(node.attrs.level) - 1]
-              : undefined,
+          heading: headings[headingIndex],
           numbering: list,
           alignment: paragraphAlignment(align),
+          spacing,
+          run: { size, font },
         }),
       );
       return;
@@ -312,8 +359,19 @@ function writeDocxTab(
           },
         ],
       });
-      node.forEach((item, offset) => {
+      node.forEach((item, offset, itemIndex) => {
         item.forEach((child, itemOffset, index) => {
+          const last = index === item.childCount - 1;
+          const itemGap =
+            itemIndex === node.childCount - 1 ? gapAfter : nestedGapPoints;
+          const spacing = {
+            ...(index === 0 && item.attrs.spaceBefore != null
+              ? { spaceBefore: item.attrs.spaceBefore }
+              : {}),
+            ...(last && item.attrs.spaceAfter != null
+              ? { spaceAfter: item.attrs.spaceAfter }
+              : {}),
+          };
           writeBlock(
             child,
             pos + 2 + offset + itemOffset,
@@ -321,6 +379,8 @@ function writeDocxTab(
             depth + 1,
             font,
             align,
+            last ? itemGap : nestedGapPoints,
+            spacing,
           );
         });
       });
@@ -340,19 +400,42 @@ function writeDocxTab(
         depth,
         font,
         align,
+        type === 'dBlock' || index === node.childCount - 1
+          ? gapAfter
+          : nestedGapPoints,
+        itemAttrs,
       );
     });
   }
 
-  doc.forEach((child, pos) => writeBlock(child, pos));
+  doc.forEach((child, pos, index) =>
+    writeBlock(
+      child,
+      pos,
+      undefined,
+      0,
+      defaultFont,
+      undefined,
+      index === doc.childCount - 1 ? 0 : blockGapPoints,
+    ),
+  );
 }
 
 export function buildDocxFromTabs(
   tabs: DocxTab[],
   title: string,
-  { fontFamily }: DocxOptions = {},
+  {
+    fontFamily,
+    fontSize,
+    paper = 'letter',
+    orientation = 'portrait',
+  }: DocxOptions = {},
   images: Awaited<ReturnType<typeof collectDocxImages>> = new Map(),
 ) {
+  const page = getPaperPx(paper);
+  const contentWidth =
+    (orientation === 'landscape' ? page.height : page.width) - 2 * PAGE_MARGIN;
+  const defaultSize = fontSizeInHalfPoints(fontSize) ?? 24;
   const paragraphs: Paragraph[] = [];
   const numbering: INumberingOptions['config'][number][] = [];
   const comments: ICommentOptions[] = [];
@@ -361,8 +444,17 @@ export function buildDocxFromTabs(
     if (heading) {
       paragraphs.push(
         new Paragraph({
-          text: heading.text,
           heading: headings[heading.level - 1],
+          spacing: docxSpacing({}, blockGapPoints),
+          children: [
+            new TextRun({
+              text: heading.text,
+              font: firstFont(fontFamily),
+              size: headingSizes[heading.level - 1],
+              color: '222222',
+              bold: true,
+            }),
+          ],
         }),
       );
     }
@@ -374,17 +466,37 @@ export function buildDocxFromTabs(
       paragraphs,
       numbering,
       images,
+      contentWidth,
       firstFont(fontFamily),
+      defaultSize,
     );
   }
 
   return new Document({
     title,
-    styles: { default: { document: { run: { font: firstFont(fontFamily) } } } },
+    styles: {
+      default: {
+        document: { run: { font: firstFont(fontFamily), size: defaultSize } },
+      },
+    },
     comments: comments.length ? { children: comments } : undefined,
     numbering: { config: numbering },
     sections: [
-      { children: paragraphs.length ? paragraphs : [new Paragraph('')] },
+      {
+        properties: {
+          page: {
+            size: {
+              width: pxToTwips(page.width),
+              height: pxToTwips(page.height),
+              orientation:
+                orientation === 'landscape'
+                  ? PageOrientation.LANDSCAPE
+                  : PageOrientation.PORTRAIT,
+            },
+          },
+        },
+        children: paragraphs.length ? paragraphs : [new Paragraph('')],
+      },
     ],
   });
 }

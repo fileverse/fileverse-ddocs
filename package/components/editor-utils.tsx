@@ -737,8 +737,12 @@ export const useEditorToolbar = ({
     const { downloadDocx } = await import('../extensions/docx-export');
     if (editor.isDestroyed) return;
     const inputs = getPrintInputs(editor);
+    const docStyle = getComputedStyle(editor.view.dom);
     await downloadDocx([{ doc: state.doc, threads }], title, {
-      fontFamily: inputs?.fontFamily ?? getComputedStyle(editor.view.dom).fontFamily,
+      fontFamily: inputs?.fontFamily ?? docStyle.fontFamily,
+      fontSize: docStyle.fontSize,
+      paper: inputs?.pageSetup?.paper,
+      orientation: inputs?.orientation,
       ipfsImageFetchFn: inputs?.ipfsImageFetchFn ?? ipfsImageFetchFn,
       fetchV1ImageFn: inputs?.fetchV1ImageFn ?? fetchV1ImageFn,
     });

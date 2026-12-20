@@ -134,11 +134,15 @@ const useDdocExport = ({
         bound?.activeTabId,
       );
       const inputs = getPrintInputs(editor);
+      const docStyle = getComputedStyle(editor.view.dom);
       const mediaOptions = editor.extensionManager.extensions.find(
         ({ name }) => name === 'resizableMedia',
       )?.options;
       await downloadDocx(documents, name || getTitle(), {
-        fontFamily: inputs?.fontFamily ?? getComputedStyle(editor.view.dom).fontFamily,
+        fontFamily: inputs?.fontFamily ?? docStyle.fontFamily,
+        fontSize: docStyle.fontSize,
+        paper: inputs?.pageSetup?.paper,
+        orientation: inputs?.orientation,
         ipfsImageFetchFn: inputs?.ipfsImageFetchFn ?? mediaOptions?.ipfsImageFetchFn,
         fetchV1ImageFn: inputs?.fetchV1ImageFn ?? mediaOptions?.fetchV1ImageFn,
       });
