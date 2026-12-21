@@ -298,6 +298,136 @@ describe("Word export", () => {
     },
   );
 
+  it('keeps H4–H6 native and regular without dropping explicit bold', async () => {
+    const { state } = makeEditor(
+      2,
+      '<h3>Heading three</h3><h4>Regular <strong>bold</strong></h4>' +
+        '<h5>Heading five</h5><h6>Heading six</h6>',
+    );
+    const zip = await JSZip.loadAsync(
+      await Packer.toBuffer(buildDocx(state.doc, 'Heading weights')),
+    );
+    const doc = await xml(zip, 'word/document.xml');
+    const paragraphs = [...doc.getElementsByTagName('w:p')].filter(
+      (paragraph) => paragraph.textContent?.trim(),
+    );
+    expect(
+      paragraphs.map((p) =>
+        p.getElementsByTagName('w:pStyle')[0]?.getAttribute('w:val'),
+      ),
+    ).toEqual(['Heading3', 'Heading4', 'Heading5', 'Heading6']);
+    const bolds = (p: Element) =>
+      [...p.getElementsByTagName('w:b')].map(
+        (b) => b.getAttribute('w:val') !== 'false',
+      );
+    expect(paragraphs.map(bolds)).toEqual([
+      [true],
+      [false, true],
+      [false],
+      [false],
+    ]);
+    const styles = await xml(zip, 'word/styles.xml');
+    for (const id of ['Heading4', 'Heading5', 'Heading6']) {
+      const style = [...styles.getElementsByTagName('w:style')].find(
+        (s) => s.getAttribute('w:styleId') === id,
+      );
+      expect(style?.getElementsByTagName('w:b')[0]?.getAttribute('w:val')).toBe(
+        'false',
+      );
+    }
+  });
+
+  it('resolves only the generic monospace family and preserves named fonts', async () => {
+    const { state } = makeEditor(
+      2,
+      '<p><span style="font-family:monospace">Generic</span>' +
+        '<span style="font-family:Consolas, monospace">Named</span></p>' +
+        '<p>Default</p>',
+    );
+    const zip = await JSZip.loadAsync(
+      await Packer.toBuffer(
+        buildDocxFromTabs([{ doc: state.doc }], 'Fonts', {
+          fontFamily: 'monospace',
+        }),
+      ),
+    );
+    const doc = await xml(zip, 'word/document.xml');
+    const runs = [...doc.getElementsByTagName('w:r')];
+    expect(
+      runs.map((r) => [
+        r.textContent,
+        r.getElementsByTagName('w:rFonts')[0]?.getAttribute('w:ascii'),
+      ]),
+    ).toEqual([
+      ['Generic', 'Courier New'],
+      ['Named', 'Consolas'],
+      ['Default', 'Courier New'],
+    ]);
+  });
+
+  it.each([1, 2] as const)(
+    'exports safe media links instead of embed placeholders (schema %s)',
+    async (schemaVersion) => {
+      const { state } = makeEditor(schemaVersion, '<p>before</p>');
+      const { schema } = state;
+      const media = [
+        schema.nodes.iframe.create({
+          src: 'https://www.youtube-nocookie.com/embed/abcdefghijk?start=90',
+        }),
+        schema.nodes.iframe.create({
+          src: 'https://w.soundcloud.com/player/?url=https%3A%2F%2Fsoundcloud.com%2Fartist%2Ftrack',
+        }),
+        schema.nodes.embeddedTweet.create({ tweetId: '896523232098078720' }),
+        schema.nodes.iframe.create({
+          src: 'https://w.soundcloud.com/player/?url=https%3A%2F%2Fsoundcloud.com.example.com%2Fartist%2Ftrack',
+        }),
+        schema.nodes.iframe.create({
+          src: 'https://www.youtube.com.example.com/embed/abcdefghijk',
+        }),
+        schema.nodes.embeddedTweet.create({ tweetId: 'not-a-status-id' }),
+      ];
+      const doc = schema.nodes.doc.createChecked(
+        null,
+        schemaVersion === 1
+          ? media.map((n) => schema.nodes.dBlock.createChecked(null, n))
+          : media,
+      );
+      const zip = await JSZip.loadAsync(
+        await Packer.toBuffer(buildDocx(doc, 'Embedded media')),
+      );
+      const result = await xml(zip, 'word/document.xml');
+      const rels = await xml(zip, 'word/_rels/document.xml.rels');
+      const relationships = new Map(
+        [...rels.getElementsByTagName('Relationship')].map((r) => [
+          r.getAttribute('Id'),
+          r.getAttribute('Target'),
+        ]),
+      );
+      expect(
+        [...result.getElementsByTagName('w:hyperlink')].map((link) => [
+          link.textContent,
+          relationships.get(link.getAttribute('r:id')),
+        ]),
+      ).toEqual([
+        [
+          'Watch on YouTube',
+          'https://www.youtube.com/watch?v=abcdefghijk&t=90',
+        ],
+        ['Listen on SoundCloud', 'https://soundcloud.com/artist/track'],
+        ['View post on X', 'https://twitter.com/i/status/896523232098078720'],
+      ]);
+      expect(
+        [...result.getElementsByTagName('w:p')]
+          .slice(-3)
+          .map((p) => p.textContent),
+      ).toEqual([
+        '[iframe not embedded]',
+        '[iframe not embedded]',
+        '[embeddedTweet not embedded]',
+      ]);
+    },
+  );
+
   for (const schemaVersion of [1, 2] as const) {
     it(`anchors a posted thread to the second repeated phrase across formatting (schema ${schemaVersion})`, async () => {
       const { state } = makeEditor(

@@ -32,6 +32,7 @@ import {
 import type { DdocProps, PageSetup } from '../../types';
 import { cssColorOnWhite } from '../../utils/color-utils';
 import { resolveEditorColorVars } from '../../utils/colors';
+import { isAllowedEmbedSrc } from '../../utils/is-allowed-embed-src';
 import {
   getPaperPx,
   PAGE_MARGIN,
@@ -177,13 +178,59 @@ function safeLink(href: unknown) {
   }
 }
 
-const firstFont = (value: unknown) =>
-  typeof value === 'string'
-    ? value
-        .split(',')[0]
-        .trim()
-        .replace(/^['"]|['"]$/g, '') || undefined
-    : undefined;
+function firstFont(value: unknown) {
+  if (typeof value !== 'string') return undefined;
+  const family = value
+    .split(',')[0]
+    .trim()
+    .replace(/^['"]|['"]$/g, '');
+  // CSS generics are not font family names in DOCX.
+  return family.toLowerCase() === 'monospace'
+    ? 'Courier New'
+    : family || undefined;
+}
+
+function mediaLink(node: ProseMirrorNode) {
+  if (node.type.name === 'embeddedTweet') {
+    const id = node.attrs.tweetId;
+    return typeof id === 'string' && /^\d+$/.test(id)
+      ? { url: 'https://twitter.com/i/status/' + id, label: 'View post on X' }
+      : null;
+  }
+
+  if (node.type.name !== 'iframe' || !isAllowedEmbedSrc(node.attrs.src))
+    return null;
+
+  const source = new URL(node.attrs.src);
+  if (source.username || source.password || source.port) return null;
+
+  if (source.hostname === 'w.soundcloud.com') {
+    const track = safeLink(source.searchParams.get('url'));
+    if (!track) return null;
+    const url = new URL(track);
+    if (
+      (url.protocol !== 'https:' && url.protocol !== 'http:') ||
+      (url.hostname !== 'soundcloud.com' &&
+        url.hostname !== 'www.soundcloud.com') ||
+      url.username ||
+      url.password ||
+      url.port ||
+      !/^\/[^/]+\/[^/]+\/?$/.test(url.pathname)
+    )
+      return null;
+    return { url: track, label: 'Listen on SoundCloud' };
+  }
+
+  // The iframe allowlist supplies the YouTube host check. Only its
+  // /embed/ route matches here; keep other iframe fallbacks unchanged.
+  const video = /^\/embed\/([\w-]+)\/?$/.exec(source.pathname)?.[1];
+  if (!video) return null;
+  const watch = new URL('https://www.youtube.com/watch');
+  watch.searchParams.set('v', video);
+  const start = source.searchParams.get('start');
+  if (start && /^\d+$/.test(start)) watch.searchParams.set('t', start);
+  return { url: watch.href, label: 'Watch on YouTube' };
+}
 
 const paragraphAlignment = (value: unknown, rtl = false) => {
   switch (value) {
@@ -236,7 +283,7 @@ function textChildren(
   boundaries: Boundary[],
   fallbackFont?: string,
   fallbackSize?: number,
-  isHeading = false,
+  headingIndex = -1,
   inHeader = false,
 ) {
   const output: ParagraphChild[] = [];
@@ -253,7 +300,8 @@ function textChildren(
     wordColor(textStyle?.color);
   const background = wordColor(marks.get('highlight')?.attrs.color);
   const formatting = {
-    bold: marks.has('bold') || isHeading || inHeader,
+    bold:
+      marks.has('bold') || inHeader || (headingIndex >= 0 && headingIndex < 3),
     italics: marks.has('italic'),
     underline: marks.has('underline') || link ? {} : undefined,
     strike: marks.has('strike'),
@@ -261,7 +309,7 @@ function textChildren(
     subScript: marks.has('subscript'),
     font,
     size,
-    color: color ?? (isHeading && !link ? '222222' : undefined),
+    color: color ?? (headingIndex >= 0 && !link ? '222222' : undefined),
     shading: background
       ? { type: ShadingType.CLEAR, fill: background }
       : undefined,
@@ -418,7 +466,7 @@ function writeDocxTab(
             boundaries.get(start) ?? [],
             font,
             size,
-            headingIndex >= 0,
+            headingIndex,
             inHeader,
           )) {
             children.push(child);
@@ -711,7 +759,27 @@ function writeDocxTab(
       return;
     }
     if (node.isLeaf || node.childCount === 0) {
-      output.push(new Paragraph(blockPlaceholder(node)));
+      const link = mediaLink(node);
+      output.push(
+        link
+          ? new Paragraph({
+              spacing: docxSpacing(node.attrs, gapAfter),
+              children: [
+                new ExternalHyperlink({
+                  link: link.url,
+                  children: [
+                    new TextRun({
+                      text: link.label,
+                      style: 'Hyperlink',
+                      font,
+                      size: defaultSize,
+                    }),
+                  ],
+                }),
+              ],
+            })
+          : new Paragraph(blockPlaceholder(node)),
+      );
       return;
     }
     node.forEach((child, offset, index) => {
@@ -770,7 +838,7 @@ export function buildDocxFromTabs(
               font: firstFont(fontFamily),
               size: headingSizes[heading.level - 1],
               color: '222222',
-              bold: true,
+              bold: heading.level <= 3,
             }),
           ],
         }),
@@ -795,6 +863,9 @@ export function buildDocxFromTabs(
     styles: {
       default: {
         document: { run: { font: firstFont(fontFamily), size: defaultSize } },
+        heading4: { run: { bold: false, italics: false } },
+        heading5: { run: { bold: false } },
+        heading6: { run: { bold: false } },
       },
       paragraphStyles: [
         { id: 'DdocsCode', name: 'dDocs Code', basedOn: 'Normal' },
