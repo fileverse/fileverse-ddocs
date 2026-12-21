@@ -11,7 +11,7 @@ export const BLOCK_ID_ATTR = 'blockId';
 // flat (v2) doc. The attribute is declared globally, so nested occurrences
 // (a paragraph inside a callout) have it too, but only top-level blocks get
 // ids assigned; nested ones stay null.
-const BLOCK_ID_TYPES = [
+export const BLOCK_ID_TYPES = [
   'paragraph',
   'heading',
   'bulletList',
