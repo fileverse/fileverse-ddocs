@@ -116,7 +116,9 @@ For a Pages doc the stage's placement equals the live editor's: same page count,
 
 **The progress element.** `showExportProgress(text)` (`progress.ts`) puts a floating `div[data-ddoc-export-progress]` with `role="status"` on `body`. It shows for every PDF export and for any print that needs a stage: "Exporting PDF file ..." or "Preparing to print ..." (decision). It is the one visible addition a print makes, and it sits outside the editor.
 
-**A Pageless doc** prints through the Pages print CSS on the paper and orientation it stores, so switching a doc between Pages and Pageless does not change its printout. It gains 1 inch margins, the editor's fonts and spacing, and the page number.
+**A Pageless doc** prints through the Pages print CSS on the paper and orientation it stores, so switching a doc between Pages and Pageless does not change its printout. It gains 1 inch margins and the editor's fonts and spacing.
+
+**No page numbers** (TEC-3487): print adds no `@page` margin box. Chrome drew `@bottom-right { content: counter(page) }` and its "Headers and footers" checkbox cannot remove it, which broke strict formats such as APA; Firefox and Safari never drew it.
 
 **Mermaid** (decision): a print shows each block in the state the screen shows it.
 

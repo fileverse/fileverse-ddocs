@@ -1126,10 +1126,6 @@ const buildPagesPrintStyles = (
 `;
 };
 
-// Kept in its own sheet: engines without page-margin boxes reject the rule,
-// and a stylesheet parser that fails on it must not drop the rest.
-const PAGES_PAGE_NUMBER_STYLES = `@page { @bottom-right { content: counter(page); margin-right: 1in; } }`;
-
 // The light theme's colour tokens as the loaded stylesheets define them on
 // :root. Theme classes (.dark, .theme-*) redefine the same tokens above the
 // print host, and Pages print uses theme-coloured editor rules.
@@ -1213,7 +1209,6 @@ export const mountContentPrintHost = (
     document.head.appendChild(baseStyleEl);
   }
   document.head.appendChild(styleEl);
-  let pageNumberEl: HTMLStyleElement | null = null;
   let stopMediaRatios: (() => void) | null = null;
   if (isPages) {
     // renderHTML gives a video an inline full width; on screen it has its
@@ -1222,10 +1217,6 @@ export const mountContentPrintHost = (
       .querySelectorAll<HTMLElement>("[data-type='resizable-media'] > video")
       .forEach((video) => video.style.removeProperty('width'));
     stopMediaRatios = publishMediaRatios(contentRoot);
-    pageNumberEl = document.createElement('style');
-    pageNumberEl.setAttribute('data-ddoc-print', 'page-numbers');
-    pageNumberEl.textContent = PAGES_PAGE_NUMBER_STYLES;
-    document.head.appendChild(pageNumberEl);
   }
   document.body.appendChild(host);
 
@@ -1241,7 +1232,6 @@ export const mountContentPrintHost = (
     cleanup: () => {
       if (styleEl.parentNode) styleEl.parentNode.removeChild(styleEl);
       baseStyleEl?.remove();
-      pageNumberEl?.remove();
       stopMediaRatios?.();
       if (host.parentNode) host.parentNode.removeChild(host);
     },
