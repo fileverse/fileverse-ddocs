@@ -1,13 +1,13 @@
 import { Editor } from '@tiptap/react';
 import { Packer } from 'docx';
-import { Blob as NodeBlob } from 'node:buffer';
+import { Blob as NodeBlob, Buffer } from 'node:buffer';
 import JSZip from 'jszip';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import * as Y from 'yjs';
 import { getHeadlessExtensions } from '../../hooks/use-headless-editor';
 import { createCommentAnchorFromEditor } from '../comment/comment-decoration-plugin';
 import { collectDocxTabs, collectDocxThreads } from './comments';
-import { buildDocx, buildDocxFromTabs } from './index';
+import { buildDocx, buildDocxFromTabs, prepareDocx } from './index';
 import { collectDocxImages } from './images';
 
 let editor: Editor | undefined;
@@ -19,10 +19,18 @@ afterEach(() => {
   ydoc?.destroy();
 });
 
-const makeEditor = (schemaVersion: 1 | 2, html: string) => {
+const makeEditor = (
+  schemaVersion: 1 | 2,
+  html: string,
+  optionalExtensions?: string[],
+) => {
   ydoc = new Y.Doc();
   editor = new Editor({
-    extensions: getHeadlessExtensions({ ydoc, schemaVersion }),
+    extensions: getHeadlessExtensions({
+      ydoc,
+      schemaVersion,
+      optionalExtensions,
+    }),
   });
   editor.commands.setContent(html);
   return editor;
@@ -34,7 +42,128 @@ const xml = async (zip: JSZip, path: string) => {
   return new DOMParser().parseFromString(part, 'application/xml');
 };
 
-describe('Word export', () => {
+describe("Word export", () => {
+  it.each([1, 2] as const)(
+    'keeps code line breaks, tabs, and an explicit page break (schema %s)',
+    async (schemaVersion) => {
+      const { state } = makeEditor(
+        schemaVersion,
+        '<pre><code>before\nCURRENT\n\t  next\nafter</code></pre>' +
+          '<div data-type="page-break"></div><p>New page</p>',
+      );
+      let from = -1;
+      state.doc.descendants((node, pos) => {
+        if (node.text?.startsWith('before\n')) from = pos + 'before\n'.length;
+      });
+      expect(from).toBeGreaterThan(0);
+      const zip = await JSZip.loadAsync(
+        await Packer.toBuffer(
+          buildDocx(state.doc, 'Code', [
+            {
+              author: 'Alex',
+              text: 'Check these lines',
+              replies: [],
+              range: { from, to: from + 'CURRENT\n\t  next'.length },
+            },
+          ]),
+        ),
+      );
+      const document = await xml(zip, 'word/document.xml');
+      const [start] = [...document.getElementsByTagName('w:commentRangeStart')];
+      const highlighted: string[] = [];
+      for (
+        let run = start.nextElementSibling;
+        run && run.tagName !== 'w:commentRangeEnd';
+        run = run.nextElementSibling
+      ) {
+        for (const child of run.children) {
+          if (child.tagName === 'w:t') highlighted.push(child.textContent!);
+          if (child.tagName === 'w:br') highlighted.push('\n');
+          if (child.tagName === 'w:tab') highlighted.push('\t');
+        }
+      }
+      expect(highlighted.join('')).toBe('CURRENT\n\t  next');
+      const [code, pageBreak, nextPage] =
+        document.getElementsByTagName('w:p');
+      expect(code.getElementsByTagName('w:br')).toHaveLength(3);
+      expect(
+        pageBreak.getElementsByTagName('w:br')[0]?.getAttribute('w:type'),
+      ).toBe('page');
+      expect(pageBreak.textContent).toBe('');
+      expect(nextPage.textContent).toBe('New page');
+    },
+  );
+
+  it.each([1, 2] as const)(
+    "preserves checked and unchecked tasks (schema %s)",
+    async (schemaVersion) => {
+      const { state } = makeEditor(
+        schemaVersion,
+        '<ul data-type="taskList">' +
+          '<li data-type="taskItem" data-checked="true"><p>Done</p></li>' +
+          '<li data-type="taskItem" data-checked="false"><p>Pending</p></li>' +
+          "</ul>",
+      );
+      const zip = await JSZip.loadAsync(
+        await Packer.toBuffer(buildDocx(state.doc, "Tasks")),
+      );
+      const document = await xml(zip, "word/document.xml");
+
+      expect(
+        [...document.getElementsByTagName("w:p")]
+          .map((p) => p.textContent)
+          .filter(Boolean),
+      ).toEqual(["☑ Done", "☐ Pending"]);
+      expect(document.getElementsByTagName("w:numPr")).toHaveLength(0);
+    },
+  );
+
+  it.each([1, 2] as const)(
+    "preserves native table cells and their comment ranges (schema %s)",
+    async (schemaVersion) => {
+      const { state } = makeEditor(
+        schemaVersion,
+        "<table><tbody>" +
+          '<tr><th colspan="2"><p>Budget</p></th></tr>' +
+          "<tr><td><p>Travel</p></td><td><p>50</p></td></tr>" +
+          "</tbody></table>",
+      );
+      let from = -1;
+      state.doc.descendants((node, pos) => {
+        if (node.text === "50") from = pos;
+      });
+      const zip = await JSZip.loadAsync(
+        await Packer.toBuffer(
+          buildDocx(state.doc, "Budget", [
+            {
+              author: "Alex",
+              text: "Check amount",
+              replies: [],
+              range: { from, to: from + 2 },
+            },
+          ]),
+        ),
+      );
+      const document = await xml(zip, "word/document.xml");
+      expect(document.getElementsByTagName("w:tbl")).toHaveLength(1);
+      const [header, body] = [...document.getElementsByTagName("w:tr")];
+      expect(header.textContent).toBe("Budget");
+      expect(
+        header.getElementsByTagName("w:gridSpan")[0]?.getAttribute("w:val"),
+      ).toBe("2");
+      const cells = [...body.getElementsByTagName("w:tc")];
+      expect(cells.map((cell) => cell.textContent)).toEqual(["Travel", "50"]);
+      expect(cells[0].getElementsByTagName("w:commentRangeStart")).toHaveLength(
+        0,
+      );
+      const [start] = [...cells[1].getElementsByTagName("w:commentRangeStart")];
+      expect(start?.nextElementSibling?.textContent).toBe("50");
+      expect(cells[1].getElementsByTagName("w:commentReference")).toHaveLength(
+        1,
+      );
+    },
+  );
+
   for (const schemaVersion of [1, 2] as const) {
     it(`anchors a posted thread to the second repeated phrase across formatting (schema ${schemaVersion})`, async () => {
       const { state } = makeEditor(
@@ -67,6 +196,13 @@ describe('Word export', () => {
             ],
           },
           {
+            id: 'resolved',
+            commentIndex: 6,
+            resolved: true,
+            content: 'Resolved thread',
+            replies: [{ commentIndex: 0, content: 'Reply to resolved thread' }],
+          },
+          {
             id: 'missing',
             commentIndex: 1,
             content: 'Lost anchor',
@@ -97,7 +233,10 @@ describe('Word export', () => {
             content: 'a suggestion',
           },
         ],
-        [{ id: 'thread', ...relative, resolved: false, deleted: false }],
+        [
+          { id: 'thread', ...relative, resolved: false, deleted: false },
+          { id: 'resolved', ...relative, resolved: true, deleted: false },
+        ],
         'default',
       );
       const zip = await JSZip.loadAsync(
@@ -232,6 +371,14 @@ describe('Word export', () => {
               content: 'Second annotation',
             },
             {
+              id: 'resolved',
+              tabId: 'second',
+              commentIndex: 4,
+              resolved: true,
+              content: 'Resolved thread on another tab',
+              replies: [{ commentIndex: 0, content: 'Reply to resolved thread' }],
+            },
+            {
               id: 'mismatch',
               tabId: 'second',
               commentIndex: 2,
@@ -244,7 +391,12 @@ describe('Word export', () => {
               content: 'Unanchored annotation',
             },
           ],
-          [firstAnchor, secondAnchor, { ...firstAnchor, id: 'mismatch' }],
+          [
+            firstAnchor,
+            secondAnchor,
+            { ...secondAnchor, id: 'resolved', resolved: true },
+            { ...firstAnchor, id: 'mismatch' },
+          ],
           'default',
         );
         expect(Y.encodeStateAsUpdate(ydoc!)).toEqual(before);
@@ -372,6 +524,19 @@ describe('Word export', () => {
     });
   }
 
+  it('exports the light palette color selected in the editor', async () => {
+    const activeEditor = makeEditor(2, '<p>Rose text</p>');
+    activeEditor.chain().selectAll().setColor('var(--color-editor-rose)').run();
+
+    const zip = await JSZip.loadAsync(
+      await Packer.toBuffer(buildDocx(activeEditor.state.doc, 'Palette')),
+    );
+    const document = await xml(zip, 'word/document.xml');
+    expect(
+      document.getElementsByTagName('w:color')[0]?.getAttribute('w:val'),
+    ).toBe('B30000');
+  });
+
   it('exports authored text and highlight colors as native Word formatting', async () => {
     const { state } = makeEditor(
       2,
@@ -400,7 +565,9 @@ describe('Word export', () => {
       width: 500,
       height: 260,
     };
-    const images = await collectDocxImages([state.doc], async () => image);
+    const images = await collectDocxImages([state.doc], {
+      read: async () => image,
+    });
     const zip = await JSZip.loadAsync(
       await Packer.toBuffer(
         buildDocxFromTabs(
@@ -420,6 +587,70 @@ describe('Word export', () => {
     expect([extent.getAttribute('cx'), extent.getAttribute('cy')]).toEqual([
       '4762500',
       '2476500',
+    ]);
+  });
+
+  it('packages decrypted private image bytes directly', async () => {
+    const { state } = makeEditor(2, '<p>Before</p>');
+    const media = state.schema.nodes.resizableMedia.create({
+      'media-type': 'secure-img',
+      version: '2',
+      mimeType: 'image/png',
+      ipfsHash: 'available',
+    });
+    const missing = state.schema.nodes.resizableMedia.create({
+      ...media.attrs,
+      ipfsHash: 'missing',
+      alt: 'Unavailable private image',
+    });
+    const doc = state.doc.copy(
+      state.doc.content.addToEnd(media).addToEnd(missing),
+    );
+    const data = Uint8Array.from(
+      Buffer.from(
+        'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAACklEQVR4nGNgAAIAAAUAAY5sPOUAAAAASUVORK5CYII=',
+        'base64',
+      ),
+    ).buffer;
+    const revokeObjectURL = vi.fn();
+    vi.stubGlobal('atob', () => {
+      throw new Error('Unexpected base64 decoding');
+    });
+    vi.stubGlobal('Blob', NodeBlob);
+    vi.stubGlobal('URL', {
+      createObjectURL: () => 'blob:decode',
+      revokeObjectURL,
+    });
+    vi.stubGlobal(
+      'Image',
+      class {
+        naturalWidth = 1;
+        naturalHeight = 1;
+        async decode() {}
+      },
+    );
+
+    const word = await prepareDocx([{ doc }], 'Private image', {
+      ipfsImageFetchFn: async ({ ipfsHash }) => {
+        if (ipfsHash === 'missing') throw new Error('Image unavailable');
+        return {
+          file: Object.assign(new File([], 'image.png'), {
+            arrayBuffer: async () => data,
+          }),
+          url: 'blob:decrypted',
+        };
+      },
+    });
+    const zip = await JSZip.loadAsync(await Packer.toBuffer(word));
+    const parts = zip.file(/^word\/media\/.+\.png$/);
+    expect(parts).toHaveLength(1);
+    expect(await parts[0].async('uint8array')).toEqual(new Uint8Array(data));
+    expect(
+      (await xml(zip, 'word/document.xml')).documentElement.textContent,
+    ).toContain('[Media not embedded: Unavailable private image]');
+    expect(revokeObjectURL.mock.calls).toEqual([
+      ['blob:decrypted'],
+      ['blob:decode'],
     ]);
   });
 
@@ -484,7 +715,7 @@ describe('Word export', () => {
     const tabs = [{ doc: state.doc }, { doc: state.doc }];
     const images = await collectDocxImages(
       tabs.map(({ doc }) => doc),
-      read,
+      { read },
     );
     const zip = await JSZip.loadAsync(
       await Packer.toBuffer(buildDocxFromTabs(tabs, 'Images', {}, images)),
@@ -498,6 +729,44 @@ describe('Word export', () => {
       '[Media not embedded: Missing image]',
     );
     expect(read).toHaveBeenCalledTimes(2);
+  });
+
+  it('keeps the full range of each legacy comment across styled runs', () => {
+    const { state } = makeEditor(
+      2,
+      '<p>Before <span data-comment-id="first">apple <strong>pie</strong></span> after</p>' +
+        '<p><span data-comment-id="second">Other phrase</span></p>',
+      ['comment'],
+    );
+    const threads = collectDocxThreads(
+      state,
+      [
+        {
+          id: 'first',
+          commentIndex: 0,
+          selectedContent: 'apple pie',
+          content: 'First note',
+        },
+        {
+          id: 'second',
+          commentIndex: 1,
+          selectedContent: 'Other phrase',
+          content: 'Second note',
+        },
+        { id: 'missing', commentIndex: 2, selectedContent: 'Not in the document' },
+      ],
+      [],
+      'default',
+    );
+    expect(
+      threads.map(({ text, range }) => [
+        text,
+        state.doc.textBetween(range.from, range.to),
+      ]),
+    ).toEqual([
+      ['First note', 'apple pie'],
+      ['Second note', 'Other phrase'],
+    ]);
   });
 
   it('exports editable heading, list and link without including comments by default', async () => {

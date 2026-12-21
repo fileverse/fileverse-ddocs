@@ -4,13 +4,20 @@ import { Editor } from '@tiptap/react';
 import { JSONContent } from '@tiptap/core';
 import * as Y from 'yjs';
 import { yXmlFragmentToProsemirrorJSON } from 'y-prosemirror';
-import { CopyAo3Html, IEditorToolElement } from '../components/editor-utils';
+import type {
+  CopyAo3Html,
+  EditorExportOption,
+} from '../components/editor-utils';
 import { getTabHeadingLevel, Tab } from '../components/tabs/utils/tab-utils';
 import { stripFrontmatter } from '../extensions/mardown-paste-handler';
 import { extractTitleFromContent } from '../utils/extract-title-from-content';
 import { getTemporaryEditor } from '../utils/helpers';
 import { CommentStoreContext } from '../stores/comment-store';
-import { collectDocxTabs } from '../extensions/docx-export/comments';
+import {
+  collectDocxTabs,
+  collectDocxThreads,
+} from '../extensions/docx-export/comments';
+import type { DocxTab } from '../extensions/docx-export';
 import type { StagePrintSource } from '../export-stage/print-document';
 import {
   escapeHtml,
@@ -31,7 +38,7 @@ interface UseDdocExportArgs {
   ydoc: Y.Doc | null;
   // The headless hook's stored doc and stage, built when a PDF asks for them.
   headlessPdf?: () => { contentDoc: Y.Doc; stageSource: StagePrintSource };
-  exportOptions: (IEditorToolElement | null)[];
+  exportOptions: (EditorExportOption | null)[];
   copyAo3Html?: CopyAo3Html;
   onExportError?: ExportErrorHandler;
   signal?: AbortSignal;
@@ -65,8 +72,8 @@ const useDdocExport = ({
   const formatOptionMap = useMemo(
     () =>
       exportOptions
-        .filter((option): option is IEditorToolElement => option !== null)
-        .reduce<Record<string, IEditorToolElement>>((acc, option) => {
+        .filter((option): option is EditorExportOption => option !== null)
+        .reduce<Record<string, EditorExportOption>>((acc, option) => {
           const format = getOptionFormat(option.title);
           if (format) {
             acc[format] = option;
@@ -101,7 +108,7 @@ const useDdocExport = ({
     async (format: string, name?: string) => {
       const option = formatOptionMap[format];
       if (!option || option.disabled) return;
-      await option.onClick(name);
+      await option.onClick?.(name);
     },
     [formatOptionMap],
   );
@@ -117,35 +124,56 @@ const useDdocExport = ({
     [editor, ydoc],
   );
 
-  const exportAllTabsAsDocx = useCallback(
-    async (name?: string) => {
-      if (!editor || editor.isDestroyed || !ydoc || !tabs.length) return;
-      const { downloadDocx } = await import('../extensions/docx-export');
-      if (editor.isDestroyed || jobSignal?.aborted) return;
+  const exportDocx = useCallback(
+    async (isAllTabs: boolean, name?: string) => {
+      if (!editor || editor.isDestroyed || jobSignal?.aborted) return;
+      // Capture the editor and its comments together before a tab switch can
+      // rebind the comment store during the lazy import.
       const current = commentStore?.getState();
       const deps = current?._externalDepsRef?.current;
       const bound = current && deps?.editor === editor ? current : undefined;
-      const documents = collectDocxTabs(
-        editor.state,
-        ydoc,
-        tabs,
-        bound?.initialComments,
-        bound ? deps?.commentAnchorsRef?.current : undefined,
-        bound?.activeTabId,
-      );
+      const state = editor.state;
+      const anchors = bound ? (deps?.commentAnchorsRef?.current ?? []) : [];
+      let documents: DocxTab[];
+      if (isAllTabs) {
+        if (!ydoc || !tabs.length) return;
+        documents = collectDocxTabs(
+          state,
+          ydoc,
+          tabs,
+          bound?.initialComments,
+          anchors,
+          bound?.activeTabId,
+        );
+      } else {
+        const threads = bound
+          ? collectDocxThreads(
+              state,
+              bound.initialComments,
+              anchors,
+              bound.activeTabId,
+            )
+          : [];
+        documents = [{ doc: state.doc, threads }];
+      }
       const inputs = getPrintInputs(editor);
       const docStyle = getComputedStyle(editor.view.dom);
       const mediaOptions = editor.extensionManager.extensions.find(
         ({ name }) => name === 'resizableMedia',
       )?.options;
-      await downloadDocx(documents, name || getTitle(), {
+      const title = name || getTitle();
+      const options = {
         fontFamily: inputs?.fontFamily ?? docStyle.fontFamily,
         fontSize: docStyle.fontSize,
         paper: inputs?.pageSetup?.paper,
         orientation: inputs?.orientation,
-        ipfsImageFetchFn: inputs?.ipfsImageFetchFn ?? mediaOptions?.ipfsImageFetchFn,
+        ipfsImageFetchFn:
+          inputs?.ipfsImageFetchFn ?? mediaOptions?.ipfsImageFetchFn,
         fetchV1ImageFn: inputs?.fetchV1ImageFn ?? mediaOptions?.fetchV1ImageFn,
-      });
+      };
+      const { downloadDocx } = await import('../extensions/docx-export');
+      if (editor.isDestroyed || jobSignal?.aborted) return;
+      await downloadDocx(documents, title, options);
     },
     [commentStore, editor, getTitle, jobSignal, tabs, ydoc],
   );
@@ -403,11 +431,13 @@ const useDdocExport = ({
         // runPrintJob owns the watchdog and the failure report for every PDF.
         if (format === 'pdf') stopWatchdog();
 
+        if (format === 'docx') {
+          const option = formatOptionMap[format];
+          if (option && !option.disabled) await exportDocx(isAllTabs, name);
+          return;
+        }
+
         if (isAllTabs) {
-          if (format === 'docx') {
-            await exportAllTabsAsDocx(name);
-            return;
-          }
           if (format === 'ao3-html') {
             await copyAllTabsAsAo3Html();
             return;
@@ -453,10 +483,11 @@ const useDdocExport = ({
       copyAllTabsAsAo3Html,
       downloadAllTabsAsHtmlFile,
       exportAllTabsAsMarkdown,
-      exportAllTabsAsDocx,
+      exportDocx,
       exportAllTabsAsOdt,
       exportAllTabsAsPdf,
       exportAllTabsAsText,
+      formatOptionMap,
       triggerSingleTabExport,
     ],
   );

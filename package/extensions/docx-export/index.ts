@@ -9,23 +9,29 @@ import {
   HeadingLevel,
   LevelFormat,
   Packer,
+  PageBreak,
   PageOrientation,
   Paragraph,
   ShadingType,
+  Table,
+  TableCell,
+  TableRow,
+  Tab,
   TextRun,
   type ICommentOptions,
   type INumberingOptions,
   type IParagraphOptions,
+  type IRunOptions,
   type ParagraphChild,
 } from 'docx';
 import type { DdocProps, PageSetup } from '../../types';
 import { cssColorOnWhite } from '../../utils/color-utils';
+import { resolveEditorColorVars } from '../../utils/colors';
 import {
   getPaperPx,
   PAGE_MARGIN,
   type Orientation,
 } from '../pagination/page-grid';
-import { searchForSecureImageNodeAndEmbedImageContent } from '../mardown-paste-handler';
 import { collectDocxImages, imageRunFor, isDocxImage } from './images';
 import { docxSpacing, fontSizeInHalfPoints, pxToTwips } from './formatting';
 
@@ -43,7 +49,6 @@ export type DocxThread = {
   author: string;
   text: string;
   replies: { author: string; text: string }[];
-  resolved?: boolean;
   range: Range;
 };
 
@@ -54,6 +59,7 @@ export type DocxTab = {
 };
 
 type Boundary = { pos: number; id: number; start: boolean };
+type WordBlock = Paragraph | Table;
 const headings = [
   HeadingLevel.HEADING_1,
   HeadingLevel.HEADING_2,
@@ -121,10 +127,7 @@ function mapComments(
       });
       return id;
     };
-    const parentId = addComment(
-      thread.author,
-      thread.resolved ? `[Resolved]\n${thread.text}` : thread.text,
-    );
+    const parentId = addComment(thread.author, thread.text);
     // Word-compatible exports anchor each reply to the same range as its root.
     // parentId writes the separate metadata that links them as one thread.
     for (const reply of thread.replies) {
@@ -175,6 +178,11 @@ const paragraphAlignment = (value: unknown) => {
   }
 };
 
+const wordColor = (value: unknown) =>
+  typeof value === 'string'
+    ? cssColorOnWhite(resolveEditorColorVars(value))
+    : undefined;
+
 function textChildren(
   node: ProseMirrorNode,
   pos: number,
@@ -193,28 +201,38 @@ function textChildren(
     (marks.has('code') ? 'Consolas' : fallbackFont);
   const size = fontSizeInHalfPoints(textStyle?.fontSize) ?? fallbackSize;
   const color =
-    cssColorOnWhite(textStyle?.['data-original-color']) ??
-    cssColorOnWhite(textStyle?.color);
-  const background = cssColorOnWhite(marks.get('highlight')?.attrs.color);
+    wordColor(textStyle?.['data-original-color']) ??
+    wordColor(textStyle?.color);
+  const background = wordColor(marks.get('highlight')?.attrs.color);
+  const formatting = {
+    bold: marks.has('bold') || isHeading,
+    italics: marks.has('italic'),
+    underline: marks.has('underline') || link ? {} : undefined,
+    strike: marks.has('strike'),
+    superScript: marks.has('superscript'),
+    subScript: marks.has('subscript'),
+    font,
+    size,
+    color: color ?? (isHeading && !link ? '222222' : undefined),
+    shading: background
+      ? { type: ShadingType.CLEAR, fill: background }
+      : undefined,
+    style: link ? 'Hyperlink' : undefined,
+  } satisfies IRunOptions;
   const append = (value: string) => {
     if (!value) return;
-    const run = new TextRun({
-      text: value,
-      bold: marks.has('bold') || isHeading,
-      italics: marks.has('italic'),
-      underline: marks.has('underline') || link ? {} : undefined,
-      strike: marks.has('strike'),
-      superScript: marks.has('superscript'),
-      subScript: marks.has('subscript'),
-      font,
-      size,
-      color: color ?? (isHeading && !link ? '222222' : undefined),
-      shading: background
-        ? { type: ShadingType.CLEAR, fill: background }
-        : undefined,
-      style: link ? 'Hyperlink' : undefined,
+    const parts = /[\r\n\t]/.test(value)
+      ? value.split(/(\r\n|[\r\n\t])/).filter(Boolean)
+      : [value];
+    const runs = parts.map((part) => {
+      if (part === '\t')
+        return new TextRun({ ...formatting, children: [new Tab()] });
+      if (part === '\r\n' || part === '\n' || part === '\r')
+        return new TextRun({ ...formatting, break: 1 });
+      return new TextRun({ ...formatting, text: part });
     });
-    output.push(link ? new ExternalHyperlink({ link, children: [run] }) : run);
+    if (link) output.push(new ExternalHyperlink({ link, children: runs }));
+    else for (const run of runs) output.push(run);
   };
 
   let offset = 0;
@@ -247,10 +265,19 @@ const inlinePlaceholder = (node: ProseMirrorNode) =>
       : blockPlaceholder(node),
   );
 
+type BlockOptions = {
+  list?: IParagraphOptions['numbering'] | '☑' | '☐';
+  depth?: number;
+  parentFont?: string;
+  parentAlignment?: unknown;
+  gapAfter?: number;
+  itemAttrs?: Record<string, unknown>;
+};
+
 function writeDocxTab(
   doc: ProseMirrorNode,
   boundaries: Map<number, Boundary[]>,
-  paragraphs: Paragraph[],
+  blocks: WordBlock[],
   numbering: INumberingOptions['config'][number][],
   images: Awaited<ReturnType<typeof collectDocxImages>>,
   contentWidth: number,
@@ -258,21 +285,24 @@ function writeDocxTab(
   defaultSize?: number,
 ) {
   function writeBlock(
+    output: WordBlock[],
     node: ProseMirrorNode,
     pos: number,
-    list?: IParagraphOptions['numbering'],
-    depth = 0,
-    parentFont = defaultFont,
-    parentAlignment?: unknown,
-    gapAfter = blockGapPoints,
-    itemAttrs?: Record<string, unknown>,
+    {
+      list,
+      depth = 0,
+      parentFont = defaultFont,
+      parentAlignment,
+      gapAfter = blockGapPoints,
+      itemAttrs,
+    }: BlockOptions,
   ) {
     const type = node.type.name;
     const font = firstFont(node.attrs.fontFamily) ?? parentFont;
     const align = node.attrs.textAlign || parentAlignment;
     if (isDocxImage(node)) {
       const image = images.get(node);
-      paragraphs.push(
+      output.push(
         image
           ? new Paragraph({
               alignment: paragraphAlignment(node.attrs.dataAlign),
@@ -286,15 +316,12 @@ function writeDocxTab(
           : new Paragraph(blockPlaceholder(node)),
       );
       node.forEach((child, offset) =>
-        writeBlock(
-          child,
-          pos + 1 + offset,
-          undefined,
+        writeBlock(output, child, pos + 1 + offset, {
           depth,
-          font,
-          align,
+          parentFont: font,
+          parentAlignment: align,
           gapAfter,
-        ),
+        }),
       );
       return;
     }
@@ -306,7 +333,10 @@ function writeDocxTab(
         (headingIndex >= 0 ? headingSizes[headingIndex] : undefined) ??
         (type === 'mediaCaption' ? 18 : defaultSize);
       const spacing = docxSpacing({ ...node.attrs, ...itemAttrs }, gapAfter);
-      const children: ParagraphChild[] = [];
+      const checkbox = typeof list === 'string' ? list : undefined;
+      const children: ParagraphChild[] = checkbox
+        ? [new TextRun(`${checkbox} `)]
+        : [];
       node.forEach((inline, offset) => {
         const start = pos + 1 + offset;
         if (inline.isText) {
@@ -331,11 +361,12 @@ function writeDocxTab(
           );
         }
       });
-      paragraphs.push(
+      output.push(
         new Paragraph({
           children,
           heading: headings[headingIndex],
-          numbering: list,
+          numbering: typeof list === 'string' ? undefined : list,
+          indent: checkbox ? { left: 360 * depth } : undefined,
           alignment: paragraphAlignment(align),
           spacing,
           run: { size, font },
@@ -350,25 +381,30 @@ function writeDocxTab(
       type === 'taskList'
     ) {
       const ordered = type === 'orderedList';
+      const isTaskList = type === 'taskList';
       const reference = `list-${numbering.length}`;
-      numbering.push({
-        reference,
-        levels: [
-          {
-            level: 0,
-            format: ordered ? LevelFormat.DECIMAL : LevelFormat.BULLET,
-            text: ordered ? '%1.' : '•',
-            alignment: AlignmentType.LEFT,
-            start: Number(node.attrs.start) || 1,
-            style: {
-              paragraph: {
-                indent: { left: 720 + depth * 360, hanging: 360 },
+      if (!isTaskList) {
+        numbering.push({
+          reference,
+          levels: [
+            {
+              level: 0,
+              format: ordered ? LevelFormat.DECIMAL : LevelFormat.BULLET,
+              text: ordered ? '%1.' : '•',
+              alignment: AlignmentType.LEFT,
+              start: Number(node.attrs.start) || 1,
+              style: {
+                paragraph: {
+                  indent: { left: 720 + depth * 360, hanging: 360 },
+                },
               },
             },
-          },
-        ],
-      });
+          ],
+        });
+      }
       node.forEach((item, offset, itemIndex) => {
+        const checkbox = item.attrs.checked ? '☑' : '☐';
+        const marker = isTaskList ? checkbox : { reference, level: 0 };
         item.forEach((child, itemOffset, index) => {
           const last = index === item.childCount - 1;
           const itemGap =
@@ -381,52 +417,74 @@ function writeDocxTab(
               ? { spaceAfter: item.attrs.spaceAfter }
               : {}),
           };
-          writeBlock(
-            child,
-            pos + 2 + offset + itemOffset,
-            index === 0 ? { reference, level: 0 } : undefined,
-            depth + 1,
-            font,
-            align,
-            last ? itemGap : nestedGapPoints,
-            spacing,
-          );
+          writeBlock(output, child, pos + 2 + offset + itemOffset, {
+            list: index === 0 ? marker : undefined,
+            depth: depth + 1,
+            parentFont: font,
+            parentAlignment: align,
+            gapAfter: last ? itemGap : nestedGapPoints,
+            itemAttrs: spacing,
+          });
         });
       });
       return;
     }
 
-    if (type === 'table') paragraphs.push(new Paragraph('[Table: text only]'));
+    if (type === 'table') {
+      const rows: TableRow[] = [];
+      node.forEach((row, rowOffset) => {
+        const cells: TableCell[] = [];
+        row.forEach((cell, cellOffset) => {
+          const children: WordBlock[] = [];
+          // Include the opening positions of the table, row, and cell.
+          const cellContentStart = pos + 3 + rowOffset + cellOffset;
+          cell.forEach((child, offset, index) => {
+            writeBlock(children, child, cellContentStart + offset, {
+              parentFont: font,
+              parentAlignment: align,
+              gapAfter: index === cell.childCount - 1 ? 0 : nestedGapPoints,
+            });
+          });
+          cells.push(
+            new TableCell({
+              children,
+              columnSpan: cell.attrs.colspan,
+              rowSpan: cell.attrs.rowspan,
+            }),
+          );
+        });
+        rows.push(new TableRow({ children: cells }));
+      });
+      output.push(new Table({ rows }));
+      return;
+    }
+    if (type === 'pageBreak') {
+      output.push(new Paragraph({ children: [new PageBreak()] }));
+      return;
+    }
     if (node.isLeaf || node.childCount === 0) {
-      paragraphs.push(new Paragraph(blockPlaceholder(node)));
+      output.push(new Paragraph(blockPlaceholder(node)));
       return;
     }
     node.forEach((child, offset, index) => {
-      writeBlock(
-        child,
-        pos + 1 + offset,
-        index === 0 ? list : undefined,
+      writeBlock(output, child, pos + 1 + offset, {
+        list: index === 0 ? list : undefined,
         depth,
-        font,
-        align,
-        type === 'dBlock' || index === node.childCount - 1
-          ? gapAfter
-          : nestedGapPoints,
+        parentFont: font,
+        parentAlignment: align,
+        gapAfter:
+          type === 'dBlock' || index === node.childCount - 1
+            ? gapAfter
+            : nestedGapPoints,
         itemAttrs,
-      );
+      });
     });
   }
 
   doc.forEach((child, pos, index) =>
-    writeBlock(
-      child,
-      pos,
-      undefined,
-      0,
-      defaultFont,
-      undefined,
-      index === doc.childCount - 1 ? 0 : blockGapPoints,
-    ),
+    writeBlock(blocks, child, pos, {
+      gapAfter: index === doc.childCount - 1 ? 0 : blockGapPoints,
+    }),
   );
 }
 
@@ -445,13 +503,13 @@ export function buildDocxFromTabs(
   const contentWidth =
     (orientation === 'landscape' ? page.height : page.width) - 2 * PAGE_MARGIN;
   const defaultSize = fontSizeInHalfPoints(fontSize) ?? 24;
-  const paragraphs: Paragraph[] = [];
+  const blocks: WordBlock[] = [];
   const numbering: INumberingOptions['config'][number][] = [];
   const comments: ICommentOptions[] = [];
 
   for (const { doc, heading, threads = [] } of tabs) {
     if (heading) {
-      paragraphs.push(
+      blocks.push(
         new Paragraph({
           heading: headings[heading.level - 1],
           spacing: docxSpacing({}, blockGapPoints),
@@ -472,7 +530,7 @@ export function buildDocxFromTabs(
     writeDocxTab(
       doc,
       tab.boundaries,
-      paragraphs,
+      blocks,
       numbering,
       images,
       contentWidth,
@@ -504,7 +562,7 @@ export function buildDocxFromTabs(
             },
           },
         },
-        children: paragraphs.length ? paragraphs : [new Paragraph('')],
+        children: blocks.length ? blocks : [new Paragraph('')],
       },
     ],
   });
@@ -521,28 +579,11 @@ export async function prepareDocx(
   title: string,
   options: DocxOptions = {},
 ) {
-  const prepared: DocxTab[] = [];
-  for (const tab of tabs) {
-    let hasSecureImage = false;
-    tab.doc.descendants((node) => {
-      if (node.attrs['media-type'] === 'secure-img') hasSecureImage = true;
-      return !hasSecureImage;
-    });
-    prepared.push(
-      hasSecureImage
-        ? {
-            ...tab,
-            doc: await searchForSecureImageNodeAndEmbedImageContent(
-              tab.doc,
-              options.ipfsImageFetchFn,
-              options.fetchV1ImageFn,
-            ),
-          }
-        : tab,
-    );
-  }
-  const images = await collectDocxImages(prepared.map(({ doc }) => doc));
-  return buildDocxFromTabs(prepared, title, options, images);
+  const images = await collectDocxImages(
+    tabs.map(({ doc }) => doc),
+    options,
+  );
+  return buildDocxFromTabs(tabs, title, options, images);
 }
 
 export async function downloadDocx(

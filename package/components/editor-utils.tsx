@@ -1,4 +1,3 @@
-import { getPrintInputs } from '../extensions/pagination/print';
 /* eslint-disable react-refresh/only-export-components */
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
@@ -6,7 +5,6 @@ import React, {
   Dispatch,
   SetStateAction,
   useCallback,
-  useContext,
   useEffect,
   useMemo,
   useState,
@@ -47,8 +45,6 @@ import { colors, textColors } from '../utils/colors';
 import { validateImageExtension } from '../utils/check-image-type';
 import { printTabThroughLayout } from '../export-stage/print-tab';
 import { useCommentRefs } from '../stores/comment-store-provider';
-import { CommentStoreContext } from '../stores/comment-store';
-import { collectDocxThreads } from '../extensions/docx-export/comments';
 import { listAtSelection } from '../extensions/list-toggle';
 import { IpfsImageFetchPayload, IpfsImageUploadResponse } from '../types';
 import type { ExportErrorHandler } from '../utils/export-watchdog';
@@ -72,6 +68,10 @@ export interface IEditorToolElement {
 }
 
 export type CopyAo3Html = (getHtml: () => Promise<string>) => Promise<boolean>;
+
+export type EditorExportOption = Omit<IEditorToolElement, 'onClick'> & {
+  onClick?: IEditorToolElement['onClick'];
+};
 
 type PickerEntry = {
   title: string;
@@ -713,46 +713,10 @@ export const useEditorToolbar = ({
     });
   };
 
-  const commentStore = useContext(CommentStoreContext);
-  const exportTabAsDocx = async (name?: string) => {
-    if (!editor || editor.isDestroyed) return;
-    const state = editor.state;
-    const current = commentStore?.getState();
-    const deps = current?._externalDepsRef?.current;
-    const threads =
-      current && deps?.editor === editor
-        ? collectDocxThreads(
-            state,
-            current.initialComments,
-            deps.commentAnchorsRef?.current ?? [],
-            current.activeTabId,
-          )
-        : [];
-    const title =
-      name ||
-      extractTitleFromContent(
-        editor.getJSON() as unknown as { content: JSONContent },
-      ) ||
-      'Untitled';
-    const { downloadDocx } = await import('../extensions/docx-export');
-    if (editor.isDestroyed) return;
-    const inputs = getPrintInputs(editor);
-    const docStyle = getComputedStyle(editor.view.dom);
-    await downloadDocx([{ doc: state.doc, threads }], title, {
-      fontFamily: inputs?.fontFamily ?? docStyle.fontFamily,
-      fontSize: docStyle.fontSize,
-      paper: inputs?.pageSetup?.paper,
-      orientation: inputs?.orientation,
-      ipfsImageFetchFn: inputs?.ipfsImageFetchFn ?? ipfsImageFetchFn,
-      fetchV1ImageFn: inputs?.fetchV1ImageFn ?? fetchV1ImageFn,
-    });
-  };
-
-  const exportOptions: Array<IEditorToolElement | null> = [
+  const exportOptions: Array<EditorExportOption | null> = [
     {
       icon: 'FileText',
       title: 'Microsoft Word (.docx)',
-      onClick: exportTabAsDocx,
       isActive: false,
     },
     {

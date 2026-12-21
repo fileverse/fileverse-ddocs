@@ -5,6 +5,7 @@ import { renderHook, act } from '@testing-library/react';
 import { Editor } from '@tiptap/react';
 import * as Y from 'yjs';
 import { getHeadlessExtensions } from '../hooks/use-headless-editor';
+import { useDdocExport } from '../hooks/use-ddoc-export';
 import { createCommentAnchorFromEditor } from '../extensions/comment/comment-decoration-plugin';
 import { AllSelection, NodeSelection } from '@tiptap/pm/state';
 import { makeEditor } from '../utils/make-editor';
@@ -147,7 +148,17 @@ describe('Word toolbar export', () => {
           vi.useFakeTimers();
         });
       try {
-        const { result } = renderHook(() => useEditorToolbar({ editor }), {
+        const useWordExport = () => {
+          const { exportOptions } = useEditorToolbar({ editor });
+          const { handleExportAsync } = useDdocExport({
+            editor,
+            ydoc,
+            tabs: [{ id: 'default', name: 'First tab', emoji: null }],
+            exportOptions,
+          });
+          return { exportOptions, handleExportAsync };
+        };
+        const { result } = renderHook(useWordExport, {
           wrapper: ({ children }) => (
             <CommentStoreProvider
               editor={editor}
@@ -182,7 +193,11 @@ describe('Word toolbar export', () => {
           'Microsoft Word (.docx)',
         ]);
         expect(options[0]?.subtitle).toBeUndefined();
-        await options[0]!.onClick('Example');
+        await result.current.handleExportAsync({
+          format: 'docx',
+          tab: 'current',
+          name: 'Example',
+        });
         vi.runOnlyPendingTimers();
         vi.useRealTimers();
         expect(click).toHaveBeenCalledOnce();
@@ -269,7 +284,7 @@ describe('Copy HTML export', () => {
 
     expect(option).toBeDefined();
     await act(async () => {
-      await option!.onClick();
+      await option!.onClick!();
     });
 
     expect(writeText).toHaveBeenCalledOnce();
@@ -308,7 +323,7 @@ describe('Copy HTML export', () => {
     );
 
     await act(async () => {
-      await option!.onClick('Chapter one');
+      await option!.onClick!('Chapter one');
     });
 
     expect(createObjectURL).toHaveBeenCalledOnce();
@@ -345,7 +360,7 @@ describe('Copy HTML export', () => {
     const { option, onError } = renderToolbar();
 
     await act(async () => {
-      await option!.onClick();
+      await option!.onClick!();
     });
 
     expect(copy).toHaveBeenCalledOnce();
@@ -404,7 +419,7 @@ describe('Print and PDF export through the layout', () => {
     const pdf = result.current.exportOptions.find(
       (item) => item?.title === 'PDF document (.pdf)',
     );
-    await run(() => pdf!.onClick());
+    await run(() => pdf!.onClick!());
     expect(printTabThroughLayout).toHaveBeenCalledTimes(1);
     expect(printTabThroughLayout).toHaveBeenCalledWith(editor, {
       format: 'pdf',

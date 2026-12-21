@@ -1,3 +1,4 @@
+import type { Node as ProseMirrorNode } from '@tiptap/pm/model';
 import type { EditorState } from '@tiptap/pm/state';
 import { initProseMirrorDoc } from '@tiptap/y-tiptap';
 import * as Y from 'yjs';
@@ -8,7 +9,7 @@ import {
 } from '../../components/tabs/utils/tab-utils';
 import { normalizeTabTitle } from '../../export-stage/print-all-tabs';
 import { nameFormatter } from '../../utils/helpers';
-import { getCommentMarkRange, type IComment } from '../comment/comment';
+import type { IComment } from '../comment/comment';
 import {
   resolveCommentAnchorRangeInState,
   resolveCommentAnchorRange,
@@ -24,29 +25,51 @@ const author = (comment: IComment) =>
 const posted = (comment: IComment) =>
   !comment.deleted && !comment.isSuggestion && comment.commentIndex != null;
 
+function indexLegacyCommentRanges(doc: ProseMirrorNode) {
+  const ranges = new Map<string, DocxThread['range']>();
+  doc.descendants((node, from) => {
+    for (const mark of node.marks) {
+      if (mark.type.name !== 'comment') continue;
+      const id = mark.attrs.commentId;
+      if (typeof id !== 'string' || !id) continue;
+      const to = from + node.nodeSize;
+      const previous = ranges.get(id);
+      if (previous) {
+        previous.from = Math.min(previous.from, from);
+        previous.to = Math.max(previous.to, to);
+      } else {
+        ranges.set(id, { from, to });
+      }
+    }
+  });
+  return ranges;
+}
+
 export function collectDocxThreads(
   state: EditorState,
   comments: IComment[],
   anchors: CommentAnchor[],
   activeTabId: string,
 ): DocxThread[] {
-  return collectThreads(state, comments, anchors, activeTabId, (anchor) =>
+  return collectThreads(state.doc, comments, anchors, activeTabId, (anchor) =>
     resolveCommentAnchorRangeInState(anchor, state),
   );
 }
 
 function collectThreads(
-  state: Pick<EditorState, 'doc'>,
+  doc: ProseMirrorNode,
   comments: IComment[],
   anchors: CommentAnchor[],
   activeTabId: string,
   resolveAnchor: (anchor: CommentAnchor) => DocxThread['range'] | null,
 ): DocxThread[] {
   const byId = new Map(anchors.map((anchor) => [anchor.id, anchor]));
+  let legacyRanges: ReturnType<typeof indexLegacyCommentRanges> | undefined;
   return comments.flatMap((comment) => {
     if (
       !comment.id ||
       !posted(comment) ||
+      comment.resolved ||
       (comment.tabId || DEFAULT_TAB_ID) !== activeTabId
     ) {
       return [];
@@ -55,7 +78,7 @@ function collectThreads(
     const range = anchor
       ? !anchor.deleted && !anchor.isDraft && resolveAnchor(anchor)
       : comment.selectedContent
-        ? getCommentMarkRange(state, comment.id)
+        ? (legacyRanges ??= indexLegacyCommentRanges(doc)).get(comment.id)
         : null;
     if (!range) return [];
     return [
@@ -66,7 +89,6 @@ function collectThreads(
           author: author(reply),
           text: reply.content ?? '',
         })),
-        resolved: comment.resolved,
         range,
       },
     ];
@@ -103,7 +125,7 @@ export function collectDocxTabs(
       return {
         doc,
         heading,
-        threads: collectThreads({ doc }, comments, anchors, tab.id, (anchor) =>
+        threads: collectThreads(doc, comments, anchors, tab.id, (anchor) =>
           resolveCommentAnchorRange(
             anchor,
             snapshot,

@@ -11,7 +11,11 @@ import {
   DropdownMenuItem,
 } from '@fileverse/ui';
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { CopyAo3Html, IEditorToolElement } from './editor-utils';
+import type {
+  CopyAo3Html,
+  EditorExportOption,
+  IEditorToolElement,
+} from './editor-utils';
 import { DdocExportModal } from './export-modal';
 import { Editor } from '@tiptap/react';
 import { Tab } from './tabs/utils/tab-utils';
@@ -36,7 +40,7 @@ const ImportExportButton = ({
 }: {
   fileExportsOpen: boolean;
   setFileExportsOpen: React.Dispatch<React.SetStateAction<boolean>>;
-  exportOptions: (IEditorToolElement | null)[];
+  exportOptions: (EditorExportOption | null)[];
   importOptions: (IEditorToolElement | null)[];
   editor: Editor | null;
   tabs: Tab[];

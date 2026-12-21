@@ -1,5 +1,6 @@
 import type { Node as ProseMirrorNode } from '@tiptap/pm/model';
 import { ImageRun, type IImageOptions } from 'docx';
+import { readSecureImage } from '../../utils/read-secure-image';
 
 const IMAGE_TIMEOUT_MS = 15_000;
 
@@ -25,25 +26,28 @@ type ImageBytes = {
 
 async function readImage(src: string): Promise<ImageBytes | undefined> {
   if (!/^(?:https?:|blob:|data:image\/)/i.test(src)) return;
-  let blob: Blob;
   if (/^data:image\//i.test(src)) {
-    // Secure media is already decrypted into a base64 data URL. Decode it
-    // locally: an ordinary fetch would be rejected by the host connect-src.
+    // Decode embedded data URLs locally, outside the host's fetch policy.
     const header = /^data:(image\/[^;,]+);base64,/i.exec(src);
     if (!header) return;
     const data = Uint8Array.from(atob(src.slice(header[0].length)), (byte) =>
       byte.charCodeAt(0),
     );
-    blob = new Blob([data], { type: header[1] });
-  } else {
-    const response = await fetch(src, {
-      credentials: 'omit',
-      referrerPolicy: 'no-referrer',
-      signal: AbortSignal.timeout(IMAGE_TIMEOUT_MS),
-    });
-    if (!response.ok) return;
-    blob = await response.blob();
+    return decodeImage(new Blob([data], { type: header[1] }), data.buffer);
   }
+  const response = await fetch(src, {
+    credentials: 'omit',
+    referrerPolicy: 'no-referrer',
+    signal: AbortSignal.timeout(IMAGE_TIMEOUT_MS),
+  });
+  if (!response.ok) return;
+  return decodeImage(await response.blob());
+}
+
+async function decodeImage(
+  blob: Blob,
+  data?: ArrayBuffer,
+): Promise<ImageBytes | undefined> {
   if (!blob.type.startsWith('image/')) return;
   const url = URL.createObjectURL(blob);
   try {
@@ -55,7 +59,8 @@ async function readImage(src: string): Promise<ImageBytes | undefined> {
     const type = rasterTypes[blob.type as keyof typeof rasterTypes] as
       | RasterType
       | undefined;
-    if (type) return { data: await blob.arrayBuffer(), type, width, height };
+    if (type)
+      return { data: data ?? (await blob.arrayBuffer()), type, width, height };
 
     // Word/Google Docs cannot reliably display browser-only formats such
     // as WebP. Rasterize those locally rather than linking to the source.
@@ -111,36 +116,54 @@ export function imageRunFor(
 
 export async function collectDocxImages(
   docs: readonly ProseMirrorNode[],
-  read: (src: string) => Promise<ImageBytes | undefined> = readImage,
+  {
+    read = readImage,
+    ...fetchers
+  }: Parameters<typeof readSecureImage>[1] & { read?: typeof readImage } = {},
 ) {
   const embedded = new Map<ProseMirrorNode, ImageBytes>();
   const sources = new Map<string, ProseMirrorNode[]>();
+  const jobs: {
+    nodes: ProseMirrorNode[];
+    read: () => Promise<ImageBytes | undefined>;
+  }[] = [];
   for (const doc of docs) {
     doc.descendants((node) => {
+      if (!isDocxImage(node)) return;
       const src = node.attrs.src;
-      if (!isDocxImage(node) || typeof src !== 'string' || !src) return;
-      // Only the existing secure-media resolver may read private images.
       if (
         node.attrs['media-type'] === 'secure-img' &&
-        !src.startsWith('data:image/')
-      )
+        !(typeof src === 'string' && src.startsWith('data:image/'))
+      ) {
+        jobs.push({
+          nodes: [node],
+          read: async () => {
+            const image = await readSecureImage(node.attrs, fetchers);
+            if (!image) return;
+            const { data, mimeType } = image;
+            return decodeImage(new Blob([data], { type: mimeType }), data);
+          },
+        });
         return;
+      }
+      if (typeof src !== 'string' || !src) return;
       const nodes = sources.get(src);
       if (nodes) nodes.push(node);
       else sources.set(src, [node]);
     });
   }
+  for (const [src, nodes] of sources) {
+    jobs.push({ nodes, read: async () => read(src) });
+  }
 
   // Avoid opening every image in a large export at once.
-  const queue = sources.entries();
+  const queue = jobs.values();
   const loadNext = async () => {
-    for (const [src, nodes] of queue) {
-      const image = await read(src).catch(() => undefined);
-      if (image) for (const node of nodes) embedded.set(node, image);
+    for (const job of queue) {
+      const image = await job.read().catch(() => undefined);
+      if (image) for (const node of job.nodes) embedded.set(node, image);
     }
   };
-  await Promise.all(
-    Array.from({ length: Math.min(4, sources.size) }, loadNext),
-  );
+  await Promise.all(Array.from({ length: Math.min(4, jobs.length) }, loadNext));
   return embedded;
 }
