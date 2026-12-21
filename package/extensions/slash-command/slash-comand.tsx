@@ -70,6 +70,9 @@ const SlashCommand = (
 ) =>
   Extension.create({
     name: 'slash-command',
+    // Above dBlock (1000) and suggestion tracking (1001), so the open menu
+    // gets Enter before v1's dBlock Enter splits the block.
+    priority: 1100,
     addProseMirrorPlugins() {
       return [
         Suggestion<SlashItem, SlashItem>({
