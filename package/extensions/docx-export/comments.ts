@@ -85,9 +85,11 @@ function collectThreads(
       {
         author: author(comment),
         text: comment.content ?? '',
+        createdAt: comment.createdAt,
         replies: (comment.replies ?? []).filter(posted).map((reply) => ({
           author: author(reply),
           text: reply.content ?? '',
+          createdAt: reply.createdAt,
         })),
         range,
       },

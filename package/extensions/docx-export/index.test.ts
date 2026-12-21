@@ -109,11 +109,17 @@ describe("Word export", () => {
       );
       const document = await xml(zip, "word/document.xml");
 
-      expect(
-        [...document.getElementsByTagName("w:p")]
-          .map((p) => p.textContent)
-          .filter(Boolean),
-      ).toEqual(["☑ Done", "☐ Pending"]);
+      const paragraphs = [...document.getElementsByTagName('w:p')].filter(
+        (p) => p.textContent?.trim(),
+      );
+      expect(paragraphs.map((p) => p.textContent?.trim())).toEqual([
+        'Done',
+        'Pending',
+      ]);
+      expect(paragraphs.map((p) =>
+        p.getElementsByTagName('w14:checkbox')[0]
+          ?.getElementsByTagName('w14:checked')[0]?.getAttribute('w14:val'),
+      )).toEqual(['1', '0']);
       expect(document.getElementsByTagName("w:numPr")).toHaveLength(0);
     },
   );
@@ -183,12 +189,14 @@ describe("Word export", () => {
             commentIndex: 0,
             displayName: 'Alex',
             content: 'Check & confirm',
+            createdAt: new Date('2023-01-02T09:12:34Z'),
             selectedContent: 'apple pie',
             replies: [
               {
                 commentIndex: 0,
                 displayName: 'Sam',
                 content: 'Confirmed\nSecond line',
+                createdAt: new Date('2023-01-03T16:37:45Z'),
               },
               { commentIndex: 2, displayName: 'Lee', content: 'Agreed' },
               { content: 'local draft reply' },
@@ -285,6 +293,12 @@ describe("Word export", () => {
         ['Sam', 'ConfirmedSecond line'],
         ['Lee', 'Agreed'],
       ]);
+      expect(entries[0].getAttribute('w:date')).toBe(
+        '2023-01-02T09:12:34.000Z',
+      );
+      expect(entries[1].getAttribute('w:date')).toBe(
+        '2023-01-03T16:37:45.000Z',
+      );
       const paragraphIds = entries.map((entry) =>
         Array.from(entry.getElementsByTagName('w:p'))
           .at(-1)
@@ -767,6 +781,113 @@ describe("Word export", () => {
       ['First note', 'apple pie'],
       ['Second note', 'Other phrase'],
     ]);
+  });
+
+it("keeps quote and code block formatting distinct from body text", async () => {
+  const { state } = makeEditor(
+    2,
+    "<blockquote><p>Quoted text</p></blockquote><pre><code>print(x)</code></pre><p>Body</p>",
+  );
+  const zip = await JSZip.loadAsync(
+    await Packer.toBuffer(buildDocx(state.doc, "Formatting")),
+  );
+  const document = await xml(zip, "word/document.xml");
+  const [quote, code, body] = document.getElementsByTagName("w:p");
+  expect(quote.textContent).toBe("Quoted text");
+  expect(quote.getElementsByTagName("w:pBdr")).toHaveLength(1);
+  expect(code.textContent).toBe("print(x)");
+  expect(code.getElementsByTagName("w:rFonts")[0].getAttribute("w:ascii")).toBe(
+    "Consolas",
+  );
+  expect(code.getElementsByTagName("w:shd")).toHaveLength(1);
+  expect(body.getElementsByTagName("w:pBdr")).toHaveLength(0);
+  expect(body.getElementsByTagName("w:shd")).toHaveLength(0);
+});
+
+it.each([1, 2] as const)(
+  "keeps start=0 and independent nested list sequences (schema %s)",
+  async (schemaVersion) => {
+    const { state } = makeEditor(
+      schemaVersion,
+      '<ol start="0"><li><p>Zero</p><ol start="4"><li><p>First nested</p></li></ol></li>' +
+        '<li><p>One</p><ol start="4"><li><p>Second nested</p></li></ol></li></ol>',
+    );
+    const zip = await JSZip.loadAsync(
+      await Packer.toBuffer(buildDocx(state.doc, "Numbering")),
+    );
+    const document = await xml(zip, "word/document.xml");
+    const numbering = await xml(zip, "word/numbering.xml");
+    const markers = [...document.getElementsByTagName("w:numPr")];
+    expect(
+      markers.map((marker) => marker.parentElement?.parentElement?.textContent),
+    ).toEqual(["Zero", "First nested", "One", "Second nested"]);
+    expect(
+      markers.map((marker) =>
+        marker.getElementsByTagName("w:ilvl")[0].getAttribute("w:val"),
+      ),
+    ).toEqual(["0", "1", "0", "1"]);
+
+    const lists = new Map(
+      [...numbering.getElementsByTagName("w:num")].map((entry) => [
+        entry.getAttribute("w:numId"),
+        entry,
+      ]),
+    );
+    const [outer, nested, nextOuter, nextNested] = markers.map((marker) =>
+      marker.getElementsByTagName("w:numId")[0].getAttribute("w:val"),
+    );
+    expect(nextOuter).toBe(outer);
+    expect(new Set([outer, nested, nextNested]).size).toBe(3);
+    expect(
+      [outer, nested, nextNested].map((id) =>
+        lists
+          .get(id)
+          ?.getElementsByTagName("w:startOverride")[0]
+          ?.getAttribute("w:val"),
+      ),
+    ).toEqual(["0", "4", "4"]);
+    expect(
+      lists
+        .get(nested)
+        ?.getElementsByTagName("w:abstractNumId")[0]
+        .getAttribute("w:val"),
+    ).toBe(
+      lists
+        .get(nextNested)
+        ?.getElementsByTagName("w:abstractNumId")[0]
+        .getAttribute("w:val"),
+    );
+    const nestedDefinition = [...numbering.getElementsByTagName("w:lvl")].find(
+      (level) =>
+        level.getElementsByTagName("w:start")[0]?.getAttribute("w:val") === "4",
+    );
+    expect(
+      nestedDefinition
+        ?.getElementsByTagName("w:lvlText")[0]
+        .getAttribute("w:val"),
+    ).toBe("%2.");
+  },
+);
+
+  it('writes alphabetic and Roman nested list markers', async () => {
+    const { state } = makeEditor(
+      2,
+      '<ol start="0"><li><p>Zero</p><ol><li><p>Alpha</p><ol><li><p>Roman</p></li></ol></li></ol></li></ol>',
+    );
+    const zip = await JSZip.loadAsync(await Packer.toBuffer(buildDocx(state.doc, 'Parity')));
+    const numbering = await xml(zip, 'word/numbering.xml');
+    const formats = [...numbering.getElementsByTagName('w:lvl')].reduce(
+      (found, level) => {
+        found[level.getAttribute('w:ilvl')!] ??= [];
+        found[level.getAttribute('w:ilvl')!].push(
+          level.getElementsByTagName('w:numFmt')[0]?.getAttribute('w:val'),
+        );
+        return found;
+      }, {} as Record<string, (string | null | undefined)[]>,
+    );
+    expect(formats['0']).toContain('decimal');
+    expect(formats['1']).toContain('lowerLetter');
+    expect(formats['2']).toContain('lowerRoman');
   });
 
   it('exports editable heading, list and link without including comments by default', async () => {

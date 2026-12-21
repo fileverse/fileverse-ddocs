@@ -1,6 +1,8 @@
 import type { Node as ProseMirrorNode } from '@tiptap/pm/model';
 import {
   AlignmentType,
+  BorderStyle,
+  CheckBox,
   CommentRangeEnd,
   CommentRangeStart,
   CommentReference,
@@ -45,10 +47,14 @@ type DocxOptions = {
 };
 
 type Range = { from: number; to: number };
-export type DocxThread = {
+type DocxComment = {
   author: string;
   text: string;
-  replies: { author: string; text: string }[];
+  createdAt?: Date;
+};
+
+export type DocxThread = DocxComment & {
+  replies: DocxComment[];
   range: Range;
 };
 
@@ -109,7 +115,10 @@ function mapComments(
       spans[firstMatching(spans, (span) => span.from >= range.to) - 1];
     if (!first || !last || first.from > last.from) return;
 
-    const addComment = (author: string, text: string, parentId?: number) => {
+    const addComment = (
+      { author, text, createdAt }: DocxComment,
+      parentId?: number,
+    ) => {
       const id = offset + comments.length;
       const addBoundary = (span: Range, pos: number, start: boolean) => {
         const boundary = { pos, id, start };
@@ -119,19 +128,21 @@ function mapComments(
       };
       addBoundary(first, Math.max(first.from, range.from), true);
       addBoundary(last, Math.min(last.to, range.to), false);
+      const date = createdAt == null ? undefined : new Date(createdAt);
       comments.push({
         id,
         author,
+        date: date && Number.isFinite(date.getTime()) ? date : undefined,
         parentId,
         children: commentParagraphs(text),
       });
       return id;
     };
-    const parentId = addComment(thread.author, thread.text);
+    const parentId = addComment(thread);
     // Word-compatible exports anchor each reply to the same range as its root.
     // parentId writes the separate metadata that links them as one thread.
     for (const reply of thread.replies) {
-      addComment(reply.author, reply.text, parentId);
+      addComment(reply, parentId);
     }
   });
 
@@ -266,19 +277,26 @@ const inlinePlaceholder = (node: ProseMirrorNode) =>
   );
 
 type BlockOptions = {
-  list?: IParagraphOptions['numbering'] | '☑' | '☐';
+  checked?: boolean;
+  list?: IParagraphOptions['numbering'];
   depth?: number;
   parentFont?: string;
   parentAlignment?: unknown;
   gapAfter?: number;
   itemAttrs?: Record<string, unknown>;
+  quoted?: boolean;
 };
+
+type ListDefinitions = Map<
+  string,
+  { definition: INumberingOptions['config'][number]; nextInstance: number }
+>;
 
 function writeDocxTab(
   doc: ProseMirrorNode,
   boundaries: Map<number, Boundary[]>,
   blocks: WordBlock[],
-  numbering: INumberingOptions['config'][number][],
+  numbering: ListDefinitions,
   images: Awaited<ReturnType<typeof collectDocxImages>>,
   contentWidth: number,
   defaultFont?: string,
@@ -295,10 +313,15 @@ function writeDocxTab(
       parentAlignment,
       gapAfter = blockGapPoints,
       itemAttrs,
+      quoted = false,
+      checked,
     }: BlockOptions,
   ) {
     const type = node.type.name;
-    const font = firstFont(node.attrs.fontFamily) ?? parentFont;
+    const isCodeBlock = type === 'codeBlock';
+    const font = isCodeBlock
+      ? 'Consolas'
+      : (firstFont(node.attrs.fontFamily) ?? parentFont);
     const align = node.attrs.textAlign || parentAlignment;
     if (isDocxImage(node)) {
       const image = images.get(node);
@@ -321,6 +344,8 @@ function writeDocxTab(
           parentFont: font,
           parentAlignment: align,
           gapAfter,
+          quoted,
+          checked,
         }),
       );
       return;
@@ -333,10 +358,10 @@ function writeDocxTab(
         (headingIndex >= 0 ? headingSizes[headingIndex] : undefined) ??
         (type === 'mediaCaption' ? 18 : defaultSize);
       const spacing = docxSpacing({ ...node.attrs, ...itemAttrs }, gapAfter);
-      const checkbox = typeof list === 'string' ? list : undefined;
-      const children: ParagraphChild[] = checkbox
-        ? [new TextRun(`${checkbox} `)]
-        : [];
+      const children: ParagraphChild[] =
+        checked === undefined
+          ? []
+          : [new CheckBox({ checked }), new TextRun(' ')];
       node.forEach((inline, offset) => {
         const start = pos + 1 + offset;
         if (inline.isText) {
@@ -365,8 +390,35 @@ function writeDocxTab(
         new Paragraph({
           children,
           heading: headings[headingIndex],
-          numbering: typeof list === 'string' ? undefined : list,
-          indent: checkbox ? { left: 360 * depth } : undefined,
+          style: isCodeBlock
+            ? 'DdocsCode'
+            : quoted && !list && headingIndex < 0 && checked === undefined
+              ? 'DdocsQuote'
+              : checked === undefined
+                ? undefined
+                : checked
+                  ? 'DdocsTaskChecked'
+                  : 'DdocsTaskUnchecked',
+          numbering: list,
+          indent:
+            checked !== undefined
+              ? { left: 360 * depth }
+              : quoted && !list
+                ? { left: 360 }
+                : undefined,
+          border: quoted
+            ? {
+                left: {
+                  style: BorderStyle.SINGLE,
+                  size: 12,
+                  color: 'B7B7B7',
+                  space: 8,
+                },
+              }
+            : undefined,
+          shading: isCodeBlock
+            ? { type: ShadingType.CLEAR, fill: 'F3F4F6' }
+            : undefined,
           alignment: paragraphAlignment(align),
           spacing,
           run: { size, font },
@@ -380,31 +432,50 @@ function writeDocxTab(
       type === 'bulletList' ||
       type === 'taskList'
     ) {
-      const ordered = type === 'orderedList';
       const isTaskList = type === 'taskList';
-      const reference = `list-${numbering.length}`;
+      let listNumbering: IParagraphOptions['numbering'];
       if (!isTaskList) {
-        numbering.push({
-          reference,
-          levels: [
-            {
-              level: 0,
-              format: ordered ? LevelFormat.DECIMAL : LevelFormat.BULLET,
-              text: ordered ? '%1.' : '•',
-              alignment: AlignmentType.LEFT,
-              start: Number(node.attrs.start) || 1,
-              style: {
-                paragraph: {
-                  indent: { left: 720 + depth * 360, hanging: 360 },
+        const ordered = type === 'orderedList';
+        const requestedStart = Number(node.attrs.start ?? 1);
+        const start =
+          ordered && Number.isInteger(requestedStart) ? requestedStart : 1;
+        const level = Math.min(depth, 8); // Word supports nine levels.
+        const format = !ordered
+          ? LevelFormat.BULLET
+          : level === 0
+            ? LevelFormat.DECIMAL
+            : level === 1
+              ? LevelFormat.LOWER_LETTER
+              : LevelFormat.LOWER_ROMAN;
+        const reference = `list-${format}-${level}-${start}`;
+        let entry = numbering.get(reference);
+        if (!entry) {
+          entry = {
+            definition: {
+              reference,
+              levels: [
+                {
+                  level,
+                  format,
+                  text: ordered ? `%${level + 1}.` : '•',
+                  alignment: AlignmentType.LEFT,
+                  start,
+                  style: {
+                    paragraph: {
+                      indent: { left: 720 + level * 360, hanging: 360 },
+                    },
+                  },
                 },
-              },
+              ],
             },
-          ],
-        });
+            nextInstance: 0,
+          };
+          numbering.set(reference, entry);
+        }
+        // Each source list starts its own sequence, even when the style matches.
+        listNumbering = { reference, level, instance: entry.nextInstance++ };
       }
       node.forEach((item, offset, itemIndex) => {
-        const checkbox = item.attrs.checked ? '☑' : '☐';
-        const marker = isTaskList ? checkbox : { reference, level: 0 };
         item.forEach((child, itemOffset, index) => {
           const last = index === item.childCount - 1;
           const itemGap =
@@ -418,12 +489,17 @@ function writeDocxTab(
               : {}),
           };
           writeBlock(output, child, pos + 2 + offset + itemOffset, {
-            list: index === 0 ? marker : undefined,
+            list: index === 0 ? listNumbering : undefined,
+            checked:
+              isTaskList && index === 0
+                ? Boolean(item.attrs.checked)
+                : undefined,
             depth: depth + 1,
             parentFont: font,
             parentAlignment: align,
             gapAfter: last ? itemGap : nestedGapPoints,
             itemAttrs: spacing,
+            quoted,
           });
         });
       });
@@ -442,6 +518,7 @@ function writeDocxTab(
             writeBlock(children, child, cellContentStart + offset, {
               parentFont: font,
               parentAlignment: align,
+              quoted,
               gapAfter: index === cell.childCount - 1 ? 0 : nestedGapPoints,
             });
           });
@@ -477,6 +554,7 @@ function writeDocxTab(
             ? gapAfter
             : nestedGapPoints,
         itemAttrs,
+        quoted: quoted || type === 'blockquote',
       });
     });
   }
@@ -504,7 +582,7 @@ export function buildDocxFromTabs(
     (orientation === 'landscape' ? page.height : page.width) - 2 * PAGE_MARGIN;
   const defaultSize = fontSizeInHalfPoints(fontSize) ?? 24;
   const blocks: WordBlock[] = [];
-  const numbering: INumberingOptions['config'][number][] = [];
+  const numbering: ListDefinitions = new Map();
   const comments: ICommentOptions[] = [];
 
   for (const { doc, heading, threads = [] } of tabs) {
@@ -545,9 +623,25 @@ export function buildDocxFromTabs(
       default: {
         document: { run: { font: firstFont(fontFamily), size: defaultSize } },
       },
+      paragraphStyles: [
+        { id: 'DdocsCode', name: 'dDocs Code', basedOn: 'Normal' },
+        { id: 'DdocsQuote', name: 'dDocs Quote', basedOn: 'Normal' },
+        {
+          id: 'DdocsTaskChecked',
+          name: 'dDocs Task Checked',
+          basedOn: 'Normal',
+        },
+        {
+          id: 'DdocsTaskUnchecked',
+          name: 'dDocs Task Unchecked',
+          basedOn: 'Normal',
+        },
+      ],
     },
     comments: comments.length ? { children: comments } : undefined,
-    numbering: { config: numbering },
+    numbering: {
+      config: Array.from(numbering.values(), ({ definition }) => definition),
+    },
     sections: [
       {
         properties: {
