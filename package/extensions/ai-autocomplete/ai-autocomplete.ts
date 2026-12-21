@@ -4,6 +4,7 @@ import { Extension } from '@tiptap/core';
 import { Plugin, PluginKey } from '@tiptap/pm/state';
 import { Decoration, DecorationSet } from '@tiptap/pm/view';
 import { Ollama } from 'ollama/browser';
+import { SlashCommandPluginKey } from '../slash-command/slash-comand';
 
 export const AiAutocomplete = Extension.create({
   name: 'aiAutocomplete',
@@ -30,7 +31,6 @@ export const AiAutocomplete = Extension.create({
       isEnabled: this.options.isEnabled,
       isFirstCall: true,
       isTyping: false,
-      isSlashCommandActive: false,
     };
   },
 
@@ -50,15 +50,6 @@ export const AiAutocomplete = Extension.create({
     // Listen for toggle events from UI
     window.addEventListener('autocomplete-toggle', ((event: CustomEvent) => {
       extension.storage.isEnabled = event.detail.enabled;
-    }) as EventListener);
-
-    // Listen for slash command state
-    window.addEventListener('slash-command-state', ((event: CustomEvent) => {
-      extension.storage.isSlashCommandActive = event.detail.isActive;
-      // Clear any existing suggestions when slash command becomes active
-      if (event.detail.isActive && this.editor?.view) {
-        clearSuggestion(this.editor.view);
-      }
     }) as EventListener);
 
     const getSuggestion = async (prompt: string): Promise<string | null> => {
@@ -108,7 +99,7 @@ export const AiAutocomplete = Extension.create({
       if (
         !extension.storage.isEnabled ||
         extension.storage.isTyping ||
-        extension.storage.isSlashCommandActive ||
+        SlashCommandPluginKey.getState(view.state)?.active ||
         extension.editor?.storage.pagination?.enabled
       )
         return;

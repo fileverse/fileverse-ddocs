@@ -57,6 +57,7 @@ export interface ModelContextType {
   selectedLLM: string | null;
   setSelectedLLM: (llm: string | null) => void;
   onPromptUsage?: () => void;
+  isAIAgentEnabled?: boolean;
 }
 
 export interface ModelService {
