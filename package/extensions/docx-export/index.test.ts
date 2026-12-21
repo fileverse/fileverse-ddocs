@@ -26,6 +26,7 @@ const makeEditor = (
 ) => {
   ydoc = new Y.Doc();
   editor = new Editor({
+    textDirection: 'auto',
     extensions: getHeadlessExtensions({
       ydoc,
       schemaVersion,
@@ -154,6 +155,15 @@ describe("Word export", () => {
       expect(document.getElementsByTagName("w:tbl")).toHaveLength(1);
       const [header, body] = [...document.getElementsByTagName("w:tr")];
       expect(header.textContent).toBe("Budget");
+      expect(header.getElementsByTagName('w:tblHeader')).toHaveLength(1);
+      expect(
+        header.getElementsByTagName('w:shd')[0]?.getAttribute('w:fill'),
+      ).toBe('F3F4F6');
+      const [bold] = [...header.getElementsByTagName('w:b')];
+      expect(bold).toBeDefined();
+      expect(bold.getAttribute('w:val')).not.toBe('false');
+      expect(body.getElementsByTagName('w:tblHeader')).toHaveLength(0);
+      expect(body.getElementsByTagName('w:shd')).toHaveLength(0);
       expect(
         header.getElementsByTagName("w:gridSpan")[0]?.getAttribute("w:val"),
       ).toBe("2");
@@ -167,6 +177,124 @@ describe("Word export", () => {
       expect(cells[1].getElementsByTagName("w:commentReference")).toHaveLength(
         1,
       );
+    },
+  );
+
+  it.each([1, 2] as const)(
+    'keeps side-by-side columns, a shaded callout and a real divider (schema %s)',
+    async (schemaVersion) => {
+      const { state } = makeEditor(
+        schemaVersion,
+        '<div data-type="columns" data-layout="align-right">' +
+          '<div data-type="column"><p>Wide</p></div>' +
+          '<div data-type="column"><p>Narrow</p></div></div>' +
+          '<div data-type="columns"><div data-type="column"><p>Left</p></div>' +
+          '<div data-type="column"><p>Middle</p><p>Middle again</p></div>' +
+          '<div data-type="column"><p>Right</p></div></div>' +
+          '<aside data-type="callout"><p>Important <em>detail</em></p>' +
+          '<p>Second paragraph</p></aside><hr><p>After divider</p>',
+      );
+      let from = -1;
+      state.doc.descendants((node, pos) => {
+        if (node.text === 'Middle again') from = pos;
+      });
+      expect(from).toBeGreaterThan(0);
+      const zip = await JSZip.loadAsync(
+        await Packer.toBuffer(
+          buildDocx(state.doc, 'Layout', [
+            {
+              author: 'Alex',
+              text: 'Review this column',
+              replies: [],
+              range: { from, to: from + 'Middle again'.length },
+            },
+          ]),
+        ),
+      );
+      const document = await xml(zip, 'word/document.xml');
+      const [wideColumns, columns, callout] = [
+        ...document.getElementsByTagName('w:tbl'),
+      ];
+      expect(
+        [...wideColumns.getElementsByTagName('w:gridCol')].map((cell) =>
+          cell.getAttribute('w:w'),
+        ),
+      ).toEqual(['6240', '3120']);
+      expect(wideColumns.nextElementSibling?.tagName).toBe('w:p');
+      expect(wideColumns.nextElementSibling?.nextElementSibling).toBe(columns);
+      const cells = [...columns.getElementsByTagName('w:tc')];
+      expect(cells.map((cell) => cell.textContent)).toEqual([
+        'Left',
+        'MiddleMiddle again',
+        'Right',
+      ]);
+      expect(
+        [...columns.getElementsByTagName('w:gridCol')].map((cell) =>
+          cell.getAttribute('w:w'),
+        ),
+      ).toEqual(['3120', '3120', '3120']);
+      expect(
+        columns.getElementsByTagName('w:insideV')[0]?.getAttribute('w:val'),
+      ).toBe('nil');
+      const [anchor] = [
+        ...cells[1].getElementsByTagName('w:commentRangeStart'),
+      ];
+      expect(anchor?.nextElementSibling?.textContent).toBe('Middle again');
+      expect(callout.getElementsByTagName('w:tc')).toHaveLength(1);
+      expect(
+        [...callout.getElementsByTagName('w:p')].map(
+          (paragraph) => paragraph.textContent,
+        ),
+      ).toEqual(['Important detail', 'Second paragraph']);
+      expect(
+        callout.getElementsByTagName('w:shd')[0]?.getAttribute('w:fill'),
+      ).toBe('F3F4F6');
+      expect(
+        callout.getElementsByTagName('w:left')[0]?.getAttribute('w:val'),
+      ).toBe('single');
+      const border = document.getElementsByTagName('w:pBdr')[0];
+      expect(
+        border.getElementsByTagName('w:bottom')[0]?.getAttribute('w:val'),
+      ).toBe('single');
+      expect(border.parentElement?.parentElement?.textContent).toBe('');
+      expect(document.documentElement.textContent).not.toContain('────────');
+    },
+  );
+
+  it.each([1, 2] as const)(
+    'writes paragraph direction without reversing a mixed Latin run (schema %s)',
+    async (schemaVersion) => {
+      const { state } = makeEditor(
+        schemaVersion,
+        '<p dir="rtl" style="text-align:right">مرحبا <strong>DOCX</strong> 123</p>' +
+          '<p dir="auto">123 שלום</p><p dir="ltr">مرحبا</p>' +
+          '<p dir="auto">123 Latin שלום</p>',
+      );
+      const zip = await JSZip.loadAsync(
+        await Packer.toBuffer(buildDocx(state.doc, 'RTL')),
+      );
+      const document = await xml(zip, 'word/document.xml');
+      const paragraphs = [...document.getElementsByTagName('w:p')];
+      expect(
+        paragraphs.map(
+          (paragraph) => paragraph.getElementsByTagName('w:bidi').length,
+        ),
+      ).toEqual([1, 1, 0, 0]);
+      expect(
+        paragraphs[0].getElementsByTagName('w:jc')[0]?.getAttribute('w:val'),
+      ).toBe('left'); // With w:bidi, DOCX encodes right alignment as left.
+      const runs = [...paragraphs[0].getElementsByTagName('w:r')];
+      expect(
+        runs
+          .find((run) => run.textContent?.includes('مرحبا'))
+          ?.getElementsByTagName('w:rtl'),
+      ).toHaveLength(1);
+      expect(
+        runs
+          .find((run) => run.textContent === 'DOCX')
+          ?.getElementsByTagName('w:rtl'),
+      ).toHaveLength(0);
+      expect(paragraphs[3].getElementsByTagName('w:rtl')).toHaveLength(0);
     },
   );
 

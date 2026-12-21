@@ -10,6 +10,7 @@ import {
   ExternalHyperlink,
   HeadingLevel,
   LevelFormat,
+  LineRuleType,
   Packer,
   PageBreak,
   PageOrientation,
@@ -17,9 +18,11 @@ import {
   ShadingType,
   Table,
   TableCell,
+  TableLayoutType,
   TableRow,
   Tab,
   TextRun,
+  WidthType,
   type ICommentOptions,
   type INumberingOptions,
   type IParagraphOptions,
@@ -79,6 +82,16 @@ const headings = [
 const headingSizes = [48, 36, 27, 24, 24, 24];
 const blockGapPoints = 18; // editor's 24px gap for top-level blocks
 const nestedGapPoints = 6; // 8px between list items and nested paragraphs
+const neutralFill = 'F3F4F6';
+const noBorder = { style: BorderStyle.NIL };
+const layoutBorders = {
+  top: noBorder,
+  bottom: noBorder,
+  left: noBorder,
+  right: noBorder,
+  insideHorizontal: noBorder,
+  insideVertical: noBorder,
+};
 
 const firstMatching = <T>(items: T[], matches: (value: T) => boolean) => {
   let low = 0;
@@ -172,22 +185,45 @@ const firstFont = (value: unknown) =>
         .replace(/^['"]|['"]$/g, '') || undefined
     : undefined;
 
-const paragraphAlignment = (value: unknown) => {
+const paragraphAlignment = (value: unknown, rtl = false) => {
   switch (value) {
     case 'left':
-    case 'start':
       return AlignmentType.LEFT;
+    case 'start':
+      return rtl ? AlignmentType.RIGHT : AlignmentType.LEFT;
     case 'center':
       return AlignmentType.CENTER;
     case 'right':
-    case 'end':
       return AlignmentType.RIGHT;
+    case 'end':
+      return rtl ? AlignmentType.LEFT : AlignmentType.RIGHT;
     case 'justify':
       return AlignmentType.JUSTIFIED;
     default:
       return undefined;
   }
 };
+
+// The editor uses dir="auto" unless the author sets a direction. Numbers
+// and punctuation aren't strong characters and must not decide direction.
+const strongCharacter = /[\p{L}\u200E\u200F\u061C]/u;
+const strongCharacters = new RegExp(strongCharacter, 'gu');
+const rtlCharacter =
+  /[\u200F\u061C\p{Script=Arabic}\p{Script=Hebrew}\p{Script=Syriac}\p{Script=Thaana}\p{Script=Nko}\p{Script=Adlam}\p{Script=Samaritan}\p{Script=Mandaic}\p{Script=Hanifi_Rohingya}]/u;
+
+function isRtlParagraph(dir: unknown, text: string) {
+  if (dir === 'rtl') return true;
+  if (dir === 'ltr') return false;
+  const firstStrong = text.match(strongCharacter)?.[0];
+  return firstStrong !== undefined && rtlCharacter.test(firstStrong);
+}
+
+function isRtlRun(text: string) {
+  const letters = text.match(strongCharacters);
+  // Word's run-level RTL flag must not be applied to a run with LTR
+  // letters. The paragraph handles those mixed runs via Unicode bidi.
+  return letters?.every((letter) => rtlCharacter.test(letter)) || undefined;
+}
 
 const wordColor = (value: unknown) =>
   typeof value === 'string'
@@ -201,6 +237,7 @@ function textChildren(
   fallbackFont?: string,
   fallbackSize?: number,
   isHeading = false,
+  inHeader = false,
 ) {
   const output: ParagraphChild[] = [];
   const marks = new Map(node.marks.map((mark) => [mark.type.name, mark]));
@@ -216,7 +253,7 @@ function textChildren(
     wordColor(textStyle?.color);
   const background = wordColor(marks.get('highlight')?.attrs.color);
   const formatting = {
-    bold: marks.has('bold') || isHeading,
+    bold: marks.has('bold') || isHeading || inHeader,
     italics: marks.has('italic'),
     underline: marks.has('underline') || link ? {} : undefined,
     strike: marks.has('strike'),
@@ -240,7 +277,11 @@ function textChildren(
         return new TextRun({ ...formatting, children: [new Tab()] });
       if (part === '\r\n' || part === '\n' || part === '\r')
         return new TextRun({ ...formatting, break: 1 });
-      return new TextRun({ ...formatting, text: part });
+      return new TextRun({
+        ...formatting,
+        text: part,
+        rightToLeft: isRtlRun(part),
+      });
     });
     if (link) output.push(new ExternalHyperlink({ link, children: runs }));
     else for (const run of runs) output.push(run);
@@ -264,7 +305,6 @@ function textChildren(
 
 const blockPlaceholder = (node: ProseMirrorNode) => {
   const name = node.type.name;
-  if (name === 'horizontalRule') return '────────';
   const label = node.attrs.alt || node.attrs.title || node.attrs.latex;
   return `[${name === 'resizableMedia' || name === 'image' ? 'Media' : name} not embedded${typeof label === 'string' && label ? `: ${label}` : ''}]`;
 };
@@ -285,6 +325,8 @@ type BlockOptions = {
   gapAfter?: number;
   itemAttrs?: Record<string, unknown>;
   quoted?: boolean;
+  inHeader?: boolean;
+  availableWidth?: number;
 };
 
 type ListDefinitions = Map<
@@ -314,6 +356,8 @@ function writeDocxTab(
       gapAfter = blockGapPoints,
       itemAttrs,
       quoted = false,
+      inHeader = false,
+      availableWidth = contentWidth,
       checked,
     }: BlockOptions,
   ) {
@@ -334,7 +378,7 @@ function writeDocxTab(
                 node.childCount ? 3 : gapAfter,
                 '120%',
               ),
-              children: [imageRunFor(node, image, contentWidth)],
+              children: [imageRunFor(node, image, availableWidth)],
             })
           : new Paragraph(blockPlaceholder(node)),
       );
@@ -345,6 +389,8 @@ function writeDocxTab(
           parentAlignment: align,
           gapAfter,
           quoted,
+          inHeader,
+          availableWidth,
           checked,
         }),
       );
@@ -358,6 +404,7 @@ function writeDocxTab(
         (headingIndex >= 0 ? headingSizes[headingIndex] : undefined) ??
         (type === 'mediaCaption' ? 18 : defaultSize);
       const spacing = docxSpacing({ ...node.attrs, ...itemAttrs }, gapAfter);
+      const rtl = isRtlParagraph(node.attrs.dir, node.textContent);
       const children: ParagraphChild[] =
         checked === undefined
           ? []
@@ -372,6 +419,7 @@ function writeDocxTab(
             font,
             size,
             headingIndex >= 0,
+            inHeader,
           )) {
             children.push(child);
           }
@@ -381,7 +429,7 @@ function writeDocxTab(
           const image = images.get(inline);
           children.push(
             image
-              ? imageRunFor(inline, image, contentWidth)
+              ? imageRunFor(inline, image, availableWidth)
               : inlinePlaceholder(inline),
           );
         }
@@ -419,7 +467,10 @@ function writeDocxTab(
           shading: isCodeBlock
             ? { type: ShadingType.CLEAR, fill: 'F3F4F6' }
             : undefined,
-          alignment: paragraphAlignment(align),
+          bidirectional: rtl || undefined,
+          alignment:
+            paragraphAlignment(align, rtl) ??
+            (rtl ? AlignmentType.RIGHT : undefined),
           spacing,
           run: { size, font },
         }),
@@ -500,17 +551,117 @@ function writeDocxTab(
             gapAfter: last ? itemGap : nestedGapPoints,
             itemAttrs: spacing,
             quoted,
+            inHeader,
+            availableWidth,
           });
         });
       });
       return;
     }
 
+    if (type === 'columns' || type === 'callout') {
+      const isCallout = type === 'callout';
+      const width = pxToTwips(availableWidth);
+      const count = isCallout ? 1 : node.childCount;
+      if (!count) return;
+
+      // Word doesn't have independently editable side-by-side blocks.
+      // Explicit grid widths keep them side by side in Google Docs too.
+      const weights = Array.from({ length: count }, (_, index) =>
+        !isCallout &&
+        ((node.attrs.layout === 'align-right' && index === 0) ||
+          (node.attrs.layout === 'align-left' && index === count - 1))
+          ? 2
+          : 1,
+      );
+      const totalWeight = weights.reduce<number>(
+        (sum, weight) => sum + weight,
+        0,
+      );
+      let columnsEnd = 0;
+      const columnWidths = weights.map((weight) => {
+        const start = columnsEnd;
+        columnsEnd += weight;
+        return (
+          Math.round((width * columnsEnd) / totalWeight) -
+          Math.round((width * start) / totalWeight)
+        );
+      });
+      const horizontalPadding = isCallout ? 16 : 8;
+      const horizontalMargin = pxToTwips(horizontalPadding);
+      const cells: TableCell[] = [];
+      const appendCell = (cell: ProseMirrorNode, cellPos: number) => {
+        const cellWidth = columnWidths[cells.length];
+        const children: WordBlock[] = [];
+        cell.forEach((child, offset, index) => {
+          writeBlock(children, child, cellPos + 1 + offset, {
+            parentFont: font,
+            parentAlignment: align,
+            inHeader,
+            quoted,
+            gapAfter: index === cell.childCount - 1 ? 0 : nestedGapPoints,
+            availableWidth: Math.max(
+              1,
+              (cellWidth * availableWidth) / width - 2 * horizontalPadding,
+            ),
+          });
+        });
+        cells.push(
+          new TableCell({
+            children: children.length ? children : [new Paragraph('')],
+            width: { size: cellWidth, type: WidthType.DXA },
+            shading: isCallout
+              ? { type: ShadingType.CLEAR, fill: neutralFill }
+              : undefined,
+          }),
+        );
+      };
+      if (isCallout) appendCell(node, pos);
+      else
+        node.forEach((column, offset) => appendCell(column, pos + 1 + offset));
+      output.push(
+        new Table({
+          rows: [new TableRow({ children: cells })],
+          width: { size: width, type: WidthType.DXA },
+          columnWidths,
+          layout: TableLayoutType.FIXED,
+          margins: {
+            top: isCallout ? 180 : 60,
+            bottom: isCallout ? 180 : 60,
+            left: horizontalMargin,
+            right: horizontalMargin,
+          },
+          borders: isCallout
+            ? {
+                ...layoutBorders,
+                left: { style: BorderStyle.SINGLE, size: 12, color: 'B7B7B7' },
+              }
+            : layoutBorders,
+        }),
+      );
+      // Adjacent Word tables can combine into one without a separator.
+      output.push(
+        new Paragraph({
+          spacing: {
+            after: gapAfter * 20,
+            line: 20,
+            lineRule: LineRuleType.EXACT,
+          },
+          run: { size: 2 },
+        }),
+      );
+      return;
+    }
+
     if (type === 'table') {
       const rows: TableRow[] = [];
+      let inHeaderRows = true;
       node.forEach((row, rowOffset) => {
         const cells: TableCell[] = [];
+        let allHeaders = row.childCount > 0;
         row.forEach((cell, cellOffset) => {
+          const isHeader = cell.type.name === 'tableHeader';
+          allHeaders &&= isHeader;
           const children: WordBlock[] = [];
           // Include the opening positions of the table, row, and cell.
           const cellContentStart = pos + 3 + rowOffset + cellOffset;
@@ -519,6 +670,8 @@ function writeDocxTab(
               parentFont: font,
               parentAlignment: align,
               quoted,
+              inHeader: isHeader,
+              availableWidth,
               gapAfter: index === cell.childCount - 1 ? 0 : nestedGapPoints,
             });
           });
@@ -527,12 +680,30 @@ function writeDocxTab(
               children,
               columnSpan: cell.attrs.colspan,
               rowSpan: cell.attrs.rowspan,
+              shading: isHeader
+                ? { type: ShadingType.CLEAR, fill: neutralFill }
+                : undefined,
             }),
           );
         });
-        rows.push(new TableRow({ children: cells }));
+        inHeaderRows &&= allHeaders;
+        rows.push(
+          new TableRow({
+            children: cells,
+            tableHeader: inHeaderRows || undefined,
+          }),
+        );
       });
       output.push(new Table({ rows }));
+      return;
+    }
+    if (type === 'horizontalRule') {
+      output.push(
+        new Paragraph({
+          thematicBreak: true,
+          spacing: docxSpacing({}, gapAfter),
+        }),
+      );
       return;
     }
     if (type === 'pageBreak') {
@@ -555,6 +726,8 @@ function writeDocxTab(
             : nestedGapPoints,
         itemAttrs,
         quoted: quoted || type === 'blockquote',
+        inHeader,
+        availableWidth,
       });
     });
   }
