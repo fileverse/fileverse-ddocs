@@ -103,31 +103,40 @@ function mapComments(
       spans[firstMatching(spans, (span) => span.from >= range.to) - 1];
     if (!first || !last || first.from > last.from) return;
 
-    const id = offset + comments.length;
-    const add = (span: Range, pos: number, start: boolean) => {
-      const boundary = { pos, id, start };
-      const list = boundaries.get(span.from);
-      if (list) list.push(boundary);
-      else boundaries.set(span.from, [boundary]);
+    const addComment = (author: string, text: string, parentId?: number) => {
+      const id = offset + comments.length;
+      const addBoundary = (span: Range, pos: number, start: boolean) => {
+        const boundary = { pos, id, start };
+        const list = boundaries.get(span.from);
+        if (list) list.push(boundary);
+        else boundaries.set(span.from, [boundary]);
+      };
+      addBoundary(first, Math.max(first.from, range.from), true);
+      addBoundary(last, Math.min(last.to, range.to), false);
+      comments.push({
+        id,
+        author,
+        parentId,
+        children: commentParagraphs(text),
+      });
+      return id;
     };
-    add(first, Math.max(first.from, range.from), true);
-    add(last, Math.min(last.to, range.to), false);
-    comments.push({
-      id,
-      author: thread.author,
-      children: threadParagraphs(thread),
-    });
+    const parentId = addComment(
+      thread.author,
+      thread.resolved ? `[Resolved]\n${thread.text}` : thread.text,
+    );
+    // Word-compatible exports anchor each reply to the same range as its root.
+    // parentId writes the separate metadata that links them as one thread.
+    for (const reply of thread.replies) {
+      addComment(reply.author, reply.text, parentId);
+    }
   });
 
   return { comments, boundaries };
 }
 
-const threadParagraphs = (thread: DocxThread) =>
-  [
-    ...(thread.resolved ? ['[Resolved]'] : []),
-    thread.text,
-    ...thread.replies.map(({ author, text }) => `${author}: ${text}`),
-  ].flatMap((text) => text.split(/\r?\n/).map((line) => new Paragraph(line)));
+const commentParagraphs = (text: string) =>
+  text.split(/\r?\n/).map((line) => new Paragraph(line));
 
 function safeLink(href: unknown) {
   if (typeof href !== 'string') return null;

@@ -56,7 +56,12 @@ describe('Word export', () => {
             content: 'Check & confirm',
             selectedContent: 'apple pie',
             replies: [
-              { commentIndex: 0, displayName: 'Sam', content: 'Confirmed' },
+              {
+                commentIndex: 0,
+                displayName: 'Sam',
+                content: 'Confirmed\nSecond line',
+              },
+              { commentIndex: 2, displayName: 'Lee', content: 'Agreed' },
               { content: 'local draft reply' },
               { commentIndex: 1, deleted: true, content: 'deleted reply' },
             ],
@@ -100,28 +105,73 @@ describe('Word export', () => {
       );
       const document = await xml(zip, 'word/document.xml');
       const comments = await xml(zip, 'word/comments.xml');
-      const start = document.getElementsByTagName('w:commentRangeStart')[0];
-      const end = document.getElementsByTagName('w:commentRangeEnd')[0];
-      const ranges: Element[] = [];
+      const starts = Array.from(
+        document.getElementsByTagName('w:commentRangeStart'),
+      );
+      const ends = Array.from(
+        document.getElementsByTagName('w:commentRangeEnd'),
+      );
+      const references = Array.from(
+        document.getElementsByTagName('w:commentReference'),
+      );
+      for (const markers of [starts, ends, references]) {
+        expect(markers.map((marker) => marker.getAttribute('w:id'))).toEqual([
+          '0',
+          '1',
+          '2',
+        ]);
+      }
+      const runs: Element[] = [];
       for (
-        let run = start.nextElementSibling;
-        run && run !== end;
+        let run = starts[2].nextElementSibling;
+        run && run !== ends[0];
         run = run.nextElementSibling
       ) {
-        ranges.push(run);
+        runs.push(run);
       }
-      expect(ranges.map((run) => run.textContent)).toEqual(['apple ', 'pie']);
-      expect(ranges[1].getElementsByTagName('w:b')).toHaveLength(1);
-      expect(start.parentElement?.textContent).toBe('Another apple pie here');
-      expect(start.getAttribute('w:id')).toBe(end.getAttribute('w:id'));
-      expect(document.getElementsByTagName('w:commentReference')).toHaveLength(
-        1,
+      expect(runs.map((run) => run.textContent)).toEqual(['apple ', 'pie']);
+      expect(runs[1].getElementsByTagName('w:b')).toHaveLength(1);
+      expect(starts[0].parentElement?.textContent).toBe(
+        'Another apple pie here',
       );
+
+      const entries = Array.from(comments.getElementsByTagName('w:comment'));
       expect(
-        comments.getElementsByTagName('w:comment')[0].getAttribute('w:author'),
-      ).toBe('Alex');
-      expect(comments.documentElement.textContent).toBe(
-        'Check & confirmSam: Confirmed',
+        entries.map((entry) => [
+          entry.getAttribute('w:author'),
+          entry.textContent,
+        ]),
+      ).toEqual([
+        ['Alex', 'Check & confirm'],
+        ['Sam', 'ConfirmedSecond line'],
+        ['Lee', 'Agreed'],
+      ]);
+      const paragraphIds = entries.map((entry) =>
+        Array.from(entry.getElementsByTagName('w:p'))
+          .at(-1)
+          ?.getAttribute('w14:paraId'),
+      );
+      expect(paragraphIds.every((id) => id && /^[0-9A-F]{8}$/i.test(id))).toBe(
+        true,
+      );
+      const extended = await xml(zip, 'word/commentsExtended.xml');
+      expect(
+        Array.from(extended.getElementsByTagName('w15:commentEx')).map(
+          (entry) => [
+            entry.getAttribute('w15:paraId'),
+            entry.getAttribute('w15:paraIdParent'),
+          ],
+        ),
+      ).toEqual([
+        [paragraphIds[0], null],
+        [paragraphIds[1], paragraphIds[0]],
+        [paragraphIds[2], paragraphIds[0]],
+      ]);
+      expect(
+        await zip.file('word/_rels/document.xml.rels')?.async('string'),
+      ).toContain('relationships/commentsExtended');
+      expect(await zip.file('[Content_Types].xml')?.async('string')).toContain(
+        'application/vnd.openxmlformats-officedocument.wordprocessingml.commentsExtended+xml',
       );
       expect(threads).toHaveLength(1);
       expect(document.documentElement.textContent).not.toMatch(
@@ -173,6 +223,7 @@ describe('Word export', () => {
               id: 'first-comment',
               commentIndex: 0,
               content: 'First annotation',
+              replies: [{ commentIndex: 0, content: 'First reply' }],
             },
             {
               id: 'second-comment',
@@ -208,12 +259,19 @@ describe('Word export', () => {
         expect(starts.map((start) => start.getAttribute('w:id'))).toEqual([
           '0',
           '1',
+          '2',
         ]);
         expect(starts.map((start) => start.parentElement?.textContent)).toEqual(
-          ['First repeated phrase', 'Second repeated phrase'],
+          [
+            'First repeated phrase',
+            'First repeated phrase',
+            'Second repeated phrase',
+          ],
         );
         expect(
-          starts.map((start) => start.nextElementSibling?.textContent),
+          [starts[1], starts[2]].map(
+            (start) => start.nextElementSibling?.textContent,
+          ),
         ).toEqual(['repeated phrase', 'repeated phrase']);
         expect(
           [...comments.getElementsByTagName('w:comment')].map((comment) => [
@@ -222,7 +280,8 @@ describe('Word export', () => {
           ]),
         ).toEqual([
           ['0', 'First annotation'],
-          ['1', 'Second annotation'],
+          ['1', 'First reply'],
+          ['2', 'Second annotation'],
         ]);
         expect(
           [...document.getElementsByTagName('w:pStyle')].map((style) =>
