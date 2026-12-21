@@ -1,12 +1,17 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
-import { Extension } from '@tiptap/core';
-import { inlineLoader } from '../../utils/inline-loader';
-import { IpfsImageUploadResponse } from '../../types';
-import { handleMarkdownContent } from '../mardown-paste-handler';
-import { readDocxSpacingFromArchive } from './docx-spacing';
+import { Extension, type Editor } from "@tiptap/core";
+import { ySyncPluginKey } from "@tiptap/y-tiptap";
+import { fromUint8Array } from "js-base64";
+import { encodeRelativePosition } from "yjs";
+import { createCommentAnchorFromEditor } from "../comment/comment-decoration-plugin";
+import type { DocxImportCallback, DocxSkippedContent } from "./docx-comments";
+import { inlineLoader } from "../../utils/inline-loader";
+import { IpfsImageUploadResponse } from "../../types";
+import { handleMarkdownContent } from "../mardown-paste-handler";
+import { readDocxSpacingFromArchive } from "./docx-spacing";
 
 export const DOCX_STYLE_MAP = [
-  'u => u',
+  "u => u",
   "highlight[color='yellow'] => mark[data-color='#FFFF00']",
   "highlight[color='green'] => mark[data-color='#00FF00']",
   "highlight[color='cyan'] => mark[data-color='#00FFFF']",
@@ -22,10 +27,10 @@ export const DOCX_STYLE_MAP = [
   "highlight[color='darkGray'] => mark[data-color='#A9A9A9']",
   "highlight[color='lightGray'] => mark[data-color='#D3D3D3']",
   "highlight[color='black'] => mark[data-color='#000000']",
-  'highlight => mark',
+  "highlight => mark",
 ];
 
-declare module '@tiptap/core' {
+declare module "@tiptap/core" {
   interface Commands {
     uploadDocxFile: {
       /**
@@ -35,14 +40,15 @@ declare module '@tiptap/core' {
       uploadDocxFile: (
         ipfsImageUploadFn?: (file: File) => Promise<IpfsImageUploadResponse>,
         onError?: (error: string) => void,
-        onDocxImport?: () => void,
+        onDocxImport?: DocxImportCallback,
+        resolveEditor?: () => Editor | null | undefined,
       ) => any;
     };
   }
 }
 
 export const DocxFileHandler = Extension.create({
-  name: 'docxFileHandler',
+  name: "docxFileHandler",
 
   addCommands() {
     return {
@@ -50,13 +56,28 @@ export const DocxFileHandler = Extension.create({
         (
           ipfsImageUploadFn?: (file: File) => Promise<IpfsImageUploadResponse>,
           onError?: (error: string) => void,
-          onDocxImport?: () => void,
+          onDocxImport?: DocxImportCallback,
+          resolveEditor?: () => Editor | null | undefined,
         ) =>
         async ({ view }: { view: any }) => {
-          const input = document.createElement('input');
-          input.type = 'file';
+          const originalEditor = this.editor;
+          const originalTab = ySyncPluginKey.getState(view.state)?.type;
+          const getTarget = () => {
+            const candidate = resolveEditor ? resolveEditor() : originalEditor;
+            if (!candidate || candidate.isDestroyed || !candidate.isEditable)
+              return null;
+            return candidate === originalEditor ||
+              (originalTab &&
+                ySyncPluginKey.getState(candidate.state)?.type === originalTab)
+              ? candidate
+              : null;
+          };
+          const unavailable =
+            "The destination tab changed. Open it and try importing again.";
+          const input = document.createElement("input");
+          input.type = "file";
           input.accept =
-            '.docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+            ".docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document";
 
           input.onchange = async (event: any) => {
             const files = event.target.files;
@@ -67,8 +88,8 @@ export const DocxFileHandler = Extension.create({
             // Validate extension
             const isDocx =
               file.type ===
-                'application/vnd.openxmlformats-officedocument.wordprocessingml.document' ||
-              file.name.endsWith('.docx');
+                "application/vnd.openxmlformats-officedocument.wordprocessingml.document" ||
+              file.name.endsWith(".docx");
 
             if (!isDocx) {
               const errMsg = `Oops! That file type isn't supported. Give it another go with a .docx file.`;
@@ -76,9 +97,14 @@ export const DocxFileHandler = Extension.create({
               throw new Error(errMsg);
             }
 
+            const loadingEditor = getTarget();
+            if (!loadingEditor) {
+              onError?.(unavailable);
+              return;
+            }
             const { showLoader, removeLoader } = inlineLoader(
-              this.editor,
-              'Importing DOCX file ...',
+              loadingEditor,
+              "Importing DOCX file ...",
             );
             const loader = showLoader();
 
@@ -90,36 +116,69 @@ export const DocxFileHandler = Extension.create({
             if (file.size > 10 * 1024 * 1024) {
               // 10MB in bytes
               const warningLoaderData = inlineLoader(
-                this.editor,
-                'Importing large file… this may take a while',
+                loadingEditor,
+                "Importing large file… this may take a while",
               );
               warningLoader = warningLoaderData.showLoader() as HTMLDivElement;
               removeWarningLoader = warningLoaderData.removeLoader;
             }
 
             try {
-              const arrayBuffer = await file.arrayBuffer();
-              const { default: mammoth } = await import('mammoth');
+              const original = await file.arrayBuffer();
+              const skipped = new Set<DocxSkippedContent>();
+              const archive = onDocxImport
+                ? await (await import("jszip")).default.loadAsync(original)
+                : undefined;
+              if (archive?.file(/^word\/vbaProject\.bin$/i).length)
+                skipped.add("macros");
+              const prepared = onDocxImport
+                ? await (
+                    await import("./docx-comments")
+                  ).prepareDocxComments(original, archive)
+                : null;
+              const arrayBuffer = prepared?.arrayBuffer ?? original;
+              const { default: mammoth } = await import("mammoth");
 
-              const { value: extractedHtml } = await mammoth.convertToHtml(
-                { arrayBuffer },
-                {
-                  styleMap: DOCX_STYLE_MAP,
-                  // Off by default. Empty paragraphs must survive for the
-                  // spacing pass below to line up one-to-one with the w:p
-                  // elements — and a blank line the author typed is content.
-                  ignoreEmptyParagraphs: false,
-                  convertImage: (mammoth as any).images.inline(
-                    async (element: any) => {
-                      const buffer = await element.read('base64');
-                      const contentType = element.contentType;
-                      return {
-                        src: `data:${contentType};base64,${buffer}`,
-                      };
-                    },
-                  ),
-                },
-              );
+              const { value: extractedHtml, messages } =
+                await mammoth.convertToHtml(
+                  { arrayBuffer },
+                  {
+                    styleMap: DOCX_STYLE_MAP,
+                    // Off by default. Empty paragraphs must survive for the
+                    // spacing pass below to line up one-to-one with the w:p
+                    // elements — and a blank line the author typed is content.
+                    ignoreEmptyParagraphs: false,
+                    convertImage: (mammoth as any).images.inline(
+                      async (element: any) => {
+                        try {
+                          const buffer = await element.read("base64");
+                          return {
+                            src: `data:${element.contentType};base64,${buffer}`,
+                          };
+                        } catch (error) {
+                          skipped.add("images");
+                          throw error;
+                        }
+                      },
+                    ),
+                  },
+                );
+              for (const { message } of messages) {
+                // Only surface known omissions, not Mammoth's advisory
+                // messages about styling or content it successfully rendered.
+                if (
+                  /^An unrecognised element was ignored: (?:o:OLEObject|w:altChunk|w:control|a:audioFile|a:videoFile)$/.test(
+                    message,
+                  )
+                )
+                  skipped.add("embedded objects");
+                if (
+                  message === "Could not find image file for a:blip element" ||
+                  message ===
+                    "A v:imagedata element without a relationship ID was ignored"
+                )
+                  skipped.add("images");
+              }
 
               // Mammoth is a semantic converter and drops w:spacing entirely,
               // so the spacing is read from the same buffer and zipped back on.
@@ -135,16 +194,80 @@ export const DocxFileHandler = Extension.create({
               // preserveLiteralText: this is HTML, not markdown. A tilde,
               // caret or asterisk the author typed is text — reinterpreting it
               // is what subscripted whole lines of dialogue.
-              await handleMarkdownContent(view, spacedHtml, ipfsImageUploadFn, {
-                preserveEmptyParagraphs: true,
-                preserveLiteralText: true,
-              });
-              onDocxImport?.();
+              let ranges: ReturnType<
+                NonNullable<typeof prepared>["stripMarkers"]
+              > = [];
+              let target: Editor = loadingEditor;
+              const imported = await handleMarkdownContent(
+                view,
+                spacedHtml,
+                ipfsImageUploadFn,
+                {
+                  resolveView: () => {
+                    const live = getTarget();
+                    if (!live) return null;
+                    target = live;
+                    return live.view;
+                  },
+                  preserveEmptyParagraphs: true,
+                  preserveLiteralText: true,
+                  beforeDispatch: prepared
+                    ? (tr) => {
+                        ranges = prepared.stripMarkers(tr);
+                      }
+                    : undefined,
+                },
+              );
+              if (!imported) {
+                onError?.(
+                  getTarget()
+                    ? "No content could be added from this Word file."
+                    : unavailable,
+                );
+                return;
+              }
+              const type = ranges.length
+                ? ySyncPluginKey.getState(target.state)?.type
+                : undefined;
+              const tabId = type?.doc
+                ? [...type.doc.share.entries()].find(([, fragment]) =>
+                    Object.is(fragment, type),
+                  )?.[0]
+                : undefined;
+              const comments = tabId
+                ? ranges.flatMap(({ from, to, ...comment }) => {
+                    const anchor = createCommentAnchorFromEditor(
+                      target,
+                      from,
+                      to,
+                    );
+                    return anchor
+                      ? [
+                          {
+                            ...comment,
+                            tabId,
+                            anchorFrom: fromUint8Array(
+                              encodeRelativePosition(anchor.anchorFrom),
+                            ),
+                            anchorTo: fromUint8Array(
+                              encodeRelativePosition(anchor.anchorTo),
+                            ),
+                          },
+                        ]
+                      : [];
+                  })
+                : [];
+              if (skipped.size)
+                onDocxImport?.(comments.length ? comments : undefined, [
+                  ...skipped,
+                ]);
+              else if (comments.length) onDocxImport?.(comments);
+              else onDocxImport?.();
             } catch (err: any) {
               console.error(err);
-              onError?.('Error importing DOCX file');
+              onError?.("Error importing DOCX file");
             } finally {
-              removeLoader(loader);
+              if (loader || !loadingEditor.isDestroyed) removeLoader(loader);
               if (warningLoader && removeWarningLoader) {
                 removeWarningLoader(warningLoader);
               }

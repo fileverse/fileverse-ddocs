@@ -79,7 +79,7 @@ const TiptapToolBar = ({
   onTxtExport?: () => void;
   onOdtExport?: () => void;
   onExportError?: ExportErrorHandler;
-  onDocxImport?: () => void;
+  onDocxImport?: import('../extensions/docx/docx-comments').DocxImportCallback;
   fetchV1ImageFn?: (url: string) => Promise<ArrayBuffer | undefined>;
   ipfsImageFetchFn?: (
     _data: IpfsImageFetchPayload,

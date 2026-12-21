@@ -1,14 +1,14 @@
-import { Avatar, Button, cn, TextAreaFieldV2 } from '@fileverse/ui';
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { useCommentStore } from '../../../stores/comment-store';
-import { CommentCard } from '../comment-card';
-import { DeleteConfirmOverlay } from '../delete-confirm-overlay';
-import { resizeInlineCommentTextarea } from '../resize-inline-comment-textarea';
-import { FloatingAuthPrompt } from './floating-auth-prompt';
-import { FloatingCardShell } from './floating-card-shell';
-import type { ThreadFloatingCardProps } from './types';
-import { useEnsStatus } from '../use-ens-status';
-import EnsLogo from '../../../assets/ens.svg';
+import { Avatar, Button, cn, TextAreaFieldV2 } from "@fileverse/ui";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { useCommentStore } from "../../../stores/comment-store";
+import { CommentCard } from "../comment-card";
+import { DeleteConfirmOverlay } from "../delete-confirm-overlay";
+import { resizeInlineCommentTextarea } from "../resize-inline-comment-textarea";
+import { FloatingAuthPrompt } from "./floating-auth-prompt";
+import { FloatingCardShell } from "./floating-card-shell";
+import type { ThreadFloatingCardProps } from "./types";
+import { useEnsStatus } from "../use-ens-status";
+import EnsLogo from "../../../assets/ens.svg";
 
 export const ThreadFloatingCard = ({
   thread,
@@ -86,6 +86,7 @@ export const ThreadFloatingCard = ({
           id={comment?.id}
           username={comment?.username}
           displayName={comment?.displayName}
+          isImported={comment?.isImported}
           selectedContent={comment?.selectedContent || thread.selectedText}
           comment={comment?.content}
           createdAt={comment?.createdAt}
@@ -99,7 +100,7 @@ export const ThreadFloatingCard = ({
           isCommentOwner={isCommentOwner}
           isDisabled={Boolean(
             comment &&
-              !Object.prototype.hasOwnProperty.call(comment, 'commentIndex'),
+              !Object.prototype.hasOwnProperty.call(comment, "commentIndex"),
           )}
           version={comment?.version}
           emptyComment={!comment}
@@ -124,13 +125,12 @@ const InputField = ({
   comment,
   thread,
 }: {
-  comment: ThreadFloatingCardProps['comment'];
-  thread: ThreadFloatingCardProps['thread'];
+  comment: ThreadFloatingCardProps["comment"];
+  thread: ThreadFloatingCardProps["thread"];
 }) => {
   const username = useCommentStore((s) => s.username);
   const [isReplyInputFocused, setIsReplyInputFocused] = useState(false);
   const canReply = !comment?.resolved && Boolean(comment);
-  const setCommentDrawerOpen = useCommentStore((s) => s.setCommentDrawerOpen);
   const handleAddReply = useCommentStore((s) => s.handleAddReply);
   const editRequest = useCommentStore((s) => s.editRequest);
   const clearEditRequest = useCommentStore((s) => s.clearEditRequest);
@@ -141,21 +141,23 @@ const InputField = ({
   const editCommentContent = useCommentStore((s) => s.editCommentContent);
   const editReplyContent = useCommentStore((s) => s.editReplyContent);
   const replyTextareaRef = useRef<HTMLTextAreaElement | null>(null);
-  const [replyText, setReplyText] = useState('');
+  const [replyText, setReplyText] = useState("");
   const isConnected = useCommentStore((s) => s.isConnected);
   const ensStatus = useEnsStatus(username);
+  const unavailable = !canReply
+    ? "Thread resolved"
+    : !isConnected
+      ? "Login to reply"
+      : comment?.isImportPending
+        ? "Available in a moment"
+        : undefined;
   const onReplySubmit = () => {
-    if (!thread.commentId || !replyText.trim()) {
-      return;
-    }
-
-    if (!isConnected) {
-      setCommentDrawerOpen?.(true);
+    if (unavailable || !thread.commentId || !replyText.trim()) {
       return;
     }
 
     if (replyEditTarget?.commentId === thread.commentId) {
-      if (replyEditTarget.kind === 'comment') {
+      if (replyEditTarget.kind === "comment") {
         editCommentContent(replyEditTarget.commentId, replyText);
       } else if (replyEditTarget.replyId) {
         editReplyContent(
@@ -165,24 +167,24 @@ const InputField = ({
         );
       }
 
-      setReplyText('');
+      setReplyText("");
       cancelReplyEdit();
       return;
     }
 
     handleAddReply(thread.commentId, replyText);
-    setReplyText('');
+    setReplyText("");
   };
   const hasUnsentReply = Boolean(replyText.trim());
   const isEditingThisThread = replyEditTarget?.commentId === thread.commentId;
   const isSendDisabled = Boolean(
-    !canReply ||
+    unavailable ||
       !replyText.trim() ||
       (isEditingThisThread &&
-        replyText.trim() === (replyEditTarget?.originalText ?? '').trim()),
+        replyText.trim() === (replyEditTarget?.originalText ?? "").trim()),
   );
   const shouldShowReplyInputField =
-    isConnected && (thread.isFocused || hasUnsentReply);
+    thread.isFocused || (isConnected && hasUnsentReply);
 
   useEffect(() => {
     if (!replyTextareaRef.current) {
@@ -193,7 +195,7 @@ const InputField = ({
   }, [replyText]);
 
   useEffect(() => {
-    if (!editRequest || !thread.commentId) {
+    if (unavailable || !editRequest || !thread.commentId) {
       return;
     }
 
@@ -210,7 +212,13 @@ const InputField = ({
     });
     clearEditRequest(editRequest.requestId);
     replyTextareaRef.current?.focus();
-  }, [clearEditRequest, editRequest, setReplyEditTarget, thread.commentId]);
+  }, [
+    clearEditRequest,
+    editRequest,
+    setReplyEditTarget,
+    thread.commentId,
+    unavailable,
+  ]);
 
   useEffect(() => {
     if (!editCompletion || !thread.commentId) {
@@ -221,7 +229,7 @@ const InputField = ({
       return;
     }
 
-    setReplyText('');
+    setReplyText("");
     cancelReplyEdit();
   }, [cancelReplyEdit, editCompletion, thread.commentId]);
 
@@ -230,8 +238,8 @@ const InputField = ({
     <div className="group">
       <div
         className={cn(
-          'border flex px-[12px] py-[8px] gap-[8px] rounded-[4px]',
-          'color-bg-default',
+          "border flex px-[12px] py-[8px] gap-[8px] rounded-[4px]",
+          "color-bg-default",
         )}
       >
         <Avatar
@@ -246,7 +254,7 @@ const InputField = ({
         />
         <TextAreaFieldV2
           ref={replyTextareaRef}
-          value={replyText}
+          value={unavailable ? "" : replyText}
           onChange={(event) => {
             setReplyText(event.target.value);
             resizeInlineCommentTextarea(event.currentTarget);
@@ -255,20 +263,22 @@ const InputField = ({
           onBlur={() => setIsReplyInputFocused(false)}
           onInput={(event) => resizeInlineCommentTextarea(event.currentTarget)}
           onKeyDown={(event) => {
-            if (event.key === 'Enter' && (!event.shiftKey || event.metaKey)) {
+            if (event.key === "Enter" && (!event.shiftKey || event.metaKey)) {
               event.preventDefault();
               onReplySubmit();
             }
           }}
           className="color-bg-default w-full text-body-sm color-text-default !p-0 !border-none h-[20px] max-h-[296px] overflow-y-auto no-scrollbar whitespace-pre-wrap"
-          placeholder={canReply ? 'Add a reply' : 'Thread resolved'}
-          disabled={!canReply}
+          placeholder={unavailable ?? "Add a reply"}
+          disabled={Boolean(unavailable)}
         />
       </div>
       <div
         className={cn(
-          'items-center justify-end gap-2 pt-2',
-          hasUnsentReply || isReplyInputFocused ? 'flex' : 'hidden',
+          "items-center justify-end gap-2 pt-2",
+          !unavailable && (hasUnsentReply || isReplyInputFocused)
+            ? "flex"
+            : "hidden",
         )}
       >
         <Button
@@ -276,7 +286,7 @@ const InputField = ({
           className="w-20 min-w-20"
           onClick={(event) => {
             event.stopPropagation();
-            setReplyText('');
+            setReplyText("");
             setIsReplyInputFocused(false);
             cancelReplyEdit();
           }}

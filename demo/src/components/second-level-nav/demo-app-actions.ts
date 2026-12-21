@@ -2,6 +2,7 @@ import { Editor } from '@tiptap/react';
 import { generateDocId } from '../../utils';
 import type { ActionRegistry } from './action-registry';
 import type {
+  DocxImportCallback,
   DocumentStyling,
   PageSetup,
 } from '../../../../package/types';
@@ -15,6 +16,7 @@ export type DemoAppActionDeps = {
   exportModal: (format?: string) => void; // editorRef.exportCurrentTabOrOpenExportModal
   exportMarkdown: () => void; // editorRef.exportContentAsMarkDown(title)
   onError: (msg: string) => void;
+  onDocxImport: DocxImportCallback;
   isFocusMode: boolean;
   setIsFocusMode: (v: boolean) => void;
   showTOC: boolean;
@@ -49,7 +51,7 @@ export const createDemoAppActions = (d: DemoAppActionDeps): ActionRegistry => ({
   },
   'file.import.docx': {
     run: () =>
-      d.liveEditor?.commands.uploadDocxFile(undefined, d.onError, () => {}),
+      d.liveEditor?.commands.uploadDocxFile(undefined, d.onError, d.onDocxImport),
   },
   'file.export.pdf': { run: () => d.exportModal('pdf') },
   'file.export.html': { run: () => d.exportModal('html') },

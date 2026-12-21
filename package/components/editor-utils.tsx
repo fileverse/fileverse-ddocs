@@ -8,6 +8,7 @@ import React, {
   useEffect,
   useMemo,
   useState,
+  useRef,
 } from 'react';
 import { List, type RowComponentProps } from 'react-window';
 import { ensureLoaded } from '../utils/font-loader';
@@ -208,7 +209,7 @@ export const useEditorToolbar = ({
   ipfsImageFetchFn?: (
     _data: IpfsImageFetchPayload,
   ) => Promise<{ url: string; file: File }>;
-  onDocxImport?: () => void;
+  onDocxImport?: import('../extensions/docx/docx-comments').DocxImportCallback;
   fetchV1ImageFn?: (url: string) => Promise<ArrayBuffer | undefined>;
   isConnected?: boolean;
 }) => {
@@ -228,6 +229,8 @@ export const useEditorToolbar = ({
   // useEditorCommands), covering mark changes that don't move the selection
   // (toolbar buttons, shortcuts) — which a selectionUpdate listener misses.
   // Only the state side is consumed here; onClick dispatches are unchanged.
+  const liveImportEditor = useRef(editor);
+  liveImportEditor.current = editor;
   const editorCommands = useEditorCommands(editor);
 
   useEffect(() => {
@@ -652,6 +655,7 @@ export const useEditorToolbar = ({
           ipfsImageUploadFn,
           onError,
           onDocxImport,
+          () => liveImportEditor.current,
         );
       },
       isActive: false,

@@ -1,0 +1,340 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { Editor } from "@tiptap/react";
+import {
+  ySyncPluginKey,
+  relativePositionToAbsolutePosition,
+} from "@tiptap/y-tiptap";
+import { Doc } from "yjs";
+import JSZip from "jszip";
+import mammoth from "mammoth";
+import { getHeadlessExtensions } from "../../hooks/use-headless-editor";
+import { createCommentAnchorFromEditor } from "../comment/comment-decoration-plugin";
+import { handleMarkdownContent } from "../mardown-paste-handler";
+import { prepareDocxComments, type DocxImportedComment } from "./docx-comments";
+import { readDocxSpacingFromArchive } from "./docx-spacing";
+
+// Vitest uses Mammoth's Node entry; production uses its browser entry.
+vi.mock("mammoth", async (importOriginal) => {
+  const { default: mammoth } = await importOriginal<typeof import("mammoth")>();
+  return {
+    default: {
+      ...mammoth,
+      convertToHtml: (
+        input: { buffer?: Buffer; arrayBuffer?: ArrayBuffer },
+        options: Parameters<typeof mammoth.convertToHtml>[1],
+      ) =>
+        mammoth.convertToHtml(
+          { buffer: input.buffer ?? Buffer.from(input.arrayBuffer!) },
+          options,
+        ),
+    },
+  };
+});
+
+const w = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
+const w14 = "http://schemas.microsoft.com/office/word/2010/wordml";
+const w15 = "http://schemas.microsoft.com/office/word/2012/wordml";
+const run = (text: string) =>
+  `<w:r><w:t xml:space="preserve">${text}</w:t></w:r>`;
+const range = (id: number, body: string) =>
+  `<w:commentRangeStart w:id="${id}"/>${body}<w:commentRangeEnd w:id="${id}"/>`;
+const comment = (id: number, author: string, paraId: string) =>
+  `<w:comment w:id="${id}" w:author="${author}"><w:p w14:paraId="${paraId}">${run("A note")}</w:p></w:comment>`;
+
+async function fixture(body: string, comments?: string, extended?: string) {
+  const zip = new JSZip();
+  zip.file(
+    "[Content_Types].xml",
+    '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="xml" ContentType="application/xml"/><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>',
+  );
+  zip.file(
+    "_rels/.rels",
+    '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>',
+  );
+  zip.file(
+    "word/document.xml",
+    `<w:document xmlns:w="${w}"><w:body>${body}</w:body></w:document>`,
+  );
+  if (comments)
+    zip.file(
+      "word/comments.xml",
+      `<w:comments xmlns:w="${w}" xmlns:w14="${w14}">${comments}</w:comments>`,
+    );
+  if (extended)
+    zip.file(
+      "word/commentsExtended.xml",
+      `<w15:commentsEx xmlns:w15="${w15}">${extended}</w15:commentsEx>`,
+    );
+  return zip.generateAsync({ type: "arraybuffer" });
+}
+
+const teardown: (() => void)[] = [];
+afterEach(() => teardown.splice(0).forEach((dispose) => dispose()));
+
+function makeEditor(schemaVersion: number) {
+  const ydoc = new Doc();
+  const editor = new Editor({
+    element: document.createElement("div"),
+    extensions: getHeadlessExtensions({
+      schemaVersion,
+      ydoc,
+      field: "tabs_non_default",
+    }),
+  });
+  teardown.push(() => {
+    editor.destroy();
+    ydoc.destroy();
+  });
+  return { editor, ydoc };
+}
+
+async function importWithComments(editor: Editor, data: ArrayBuffer) {
+  const prepared = await prepareDocxComments(data);
+  expect(prepared).not.toBeNull();
+  const { value } = await mammoth.convertToHtml(
+    { buffer: Buffer.from(prepared!.arrayBuffer) },
+    { ignoreEmptyParagraphs: false },
+  );
+  const html = await readDocxSpacingFromArchive(prepared!.arrayBuffer, value);
+  let ranges: ReturnType<NonNullable<typeof prepared>["stripMarkers"]> = [];
+  await handleMarkdownContent(editor.view, html, undefined, {
+    preserveEmptyParagraphs: true,
+    preserveLiteralText: true,
+    beforeDispatch: (tr) => {
+      ranges = prepared!.stripMarkers(tr);
+    },
+  });
+  return ranges;
+}
+
+describe.each([1, 2])("Word comments with dDoc schema v%i", (schemaVersion) => {
+  it("anchors the actual occurrence without putting tokens into Yjs", async () => {
+    const { editor, ydoc } = makeEditor(schemaVersion);
+    const data = await fixture(
+      `<w:p>${run("same phrase, then ")}${range(1, run("same phrase"))}${run(".")}</w:p>`,
+      comment(1, "Alice", "12345678"),
+    );
+    const [imported] = await importWithComments(editor, data);
+    expect(imported).toMatchObject({
+      author: "Alice",
+      selectedContent: "same phrase",
+    });
+    expect(editor.state.doc.textContent).toBe("same phrase, then same phrase.");
+    expect(editor.state.doc.textBetween(0, imported.from)).toBe(
+      "same phrase, then ",
+    );
+    const anchor = createCommentAnchorFromEditor(
+      editor,
+      imported.from,
+      imported.to,
+    );
+    expect(anchor).not.toBeNull();
+    const { type, binding } = ySyncPluginKey.getState(editor.state);
+    expect(type).toBe(ydoc.getXmlFragment("tabs_non_default"));
+    const from = relativePositionToAbsolutePosition(
+      ydoc,
+      type,
+      anchor!.anchorFrom,
+      binding.mapping,
+    );
+    expect(from).toBe(imported.from);
+    expect(type.toString()).not.toMatch(/[\uE000\uE001]/);
+  });
+
+  it("keeps replies on their anchored thread and skips resolved or unanchored threads", async () => {
+    const { editor } = makeEditor(schemaVersion);
+    const data = await fixture(
+      `<w:p>${range(1, run("keep "))}${range(2, run("resolved "))}${range(3, run("reply"))}</w:p>`,
+      [1, 2, 3, 4, 5, 6]
+        .map((i) =>
+          comment(
+            i,
+            i === 3 ? "Bob" : i === 5 ? "Charlie" : "Alice",
+            "1234567" + i,
+          ),
+        )
+        .join(""),
+      '<w15:commentEx w15:paraId="12345672" w15:done="1"/><w15:commentEx w15:paraId="12345673" w15:paraIdParent="12345671"/><w15:commentEx w15:paraId="12345675" w15:paraIdParent="12345673"/><w15:commentEx w15:paraId="12345676" w15:paraIdParent="12345672"/>',
+    );
+    const imported = await importWithComments(editor, data);
+    expect(imported).toHaveLength(1);
+    expect(imported[0]).toMatchObject({
+      selectedContent: "keep ",
+      replies: [
+        { author: "Bob", content: "A note" },
+        { author: "Charlie", content: "A note" },
+      ],
+    });
+    expect(editor.state.doc.textContent).toBe("keep resolved reply");
+  });
+});
+
+it("uses the original import path without a Word comment part", async () => {
+  expect(
+    await prepareDocxComments(
+      await fixture(`<w:p>${run("no comments")}</w:p>`),
+    ),
+  ).toBeNull();
+});
+
+async function runWordImport(
+  editor: Editor,
+  data: ArrayBuffer | Promise<ArrayBuffer>,
+  resolveEditor?: () => Editor,
+) {
+  const file = new File([], "with-comments.docx");
+  Object.defineProperty(file, "arrayBuffer", { value: async () => data });
+  const click = vi
+    .spyOn(HTMLInputElement.prototype, "click")
+    .mockImplementation(function (this: HTMLInputElement) {
+      Object.defineProperty(this, "files", { value: [file] });
+      this.dispatchEvent(new Event("change"));
+    });
+  try {
+    return await new Promise<{
+      comments?: readonly DocxImportedComment[];
+      skipped?: readonly string[];
+    }>((resolve, reject) => {
+      editor.commands.uploadDocxFile(
+        undefined,
+        (error) => reject(new Error(error)),
+        (comments, skipped) => resolve({ comments, skipped }),
+        resolveEditor,
+      );
+    });
+  } finally {
+    click.mockRestore();
+  }
+}
+
+// Exercise the exact command called by both Microsoft Word import menus.
+it("hands anchored Word threads and replies to the host without an omission warning", async () => {
+  const { editor } = makeEditor(2);
+  const data = await fixture(
+    `<w:p>${run("repeat ")}${range(1, run("repeat"))}</w:p>`,
+    comment(1, "Alice", "12345678") + comment(2, "Bob", "23456789"),
+    '<w15:commentEx w15:paraId="23456789" w15:paraIdParent="12345678"/>',
+  );
+  const { comments, skipped } = await runWordImport(editor, data);
+  expect(comments?.[0]).toMatchObject({
+    author: "Alice",
+    content: "A note",
+    replies: [{ author: "Bob", content: "A note" }],
+    tabId: "tabs_non_default",
+    selectedContent: "repeat",
+    anchorFrom: expect.any(String),
+    anchorTo: expect.any(String),
+  });
+  expect(skipped).toBeUndefined();
+  expect(editor.state.doc.textContent).toBe("repeat repeat");
+});
+
+it("inserts into the original tab if its editor remounts while the Word file loads", async () => {
+  const { editor, ydoc } = makeEditor(2);
+  const data = await fixture(
+    `<w:p>${range(1, run("Imported into Tab 2"))}</w:p>`,
+    comment(1, "Alice", "12345678"),
+  );
+  let resolveFile!: (data: ArrayBuffer) => void;
+  let active = editor;
+  const pending = runWordImport(
+    editor,
+    new Promise((resolve) => {
+      resolveFile = resolve;
+    }),
+    () => active,
+  );
+  editor.destroy();
+  active = new Editor({
+    element: document.createElement("div"),
+    extensions: getHeadlessExtensions({
+      schemaVersion: 2,
+      ydoc,
+      field: "tabs_non_default",
+    }),
+  });
+  teardown.push(() => active.destroy());
+  resolveFile(data);
+  const { comments } = await pending;
+  expect(active.getText().trim()).toBe("Imported into Tab 2");
+  expect(comments?.[0]).toMatchObject({
+    tabId: "tabs_non_default",
+    selectedContent: "Imported into Tab 2",
+  });
+});
+
+it("does not insert into another tab or report success if the destination changes", async () => {
+  const { editor, ydoc } = makeEditor(2);
+  const data = await fixture(
+    `<w:p>${range(1, run("Original tab only"))}</w:p>`,
+    comment(1, "Alice", "12345678"),
+  );
+  const other = new Editor({
+    element: document.createElement("div"),
+    extensions: getHeadlessExtensions({
+      schemaVersion: 2,
+      ydoc,
+      field: "other_tab",
+    }),
+  });
+  teardown.push(() => other.destroy());
+  let resolveFile!: (data: ArrayBuffer) => void;
+  let active = editor;
+  const pending = runWordImport(
+    editor,
+    new Promise((resolve) => {
+      resolveFile = resolve;
+    }),
+    () => active,
+  );
+  active = other;
+  resolveFile(data);
+  await expect(pending).rejects.toThrow("The destination tab changed.");
+  expect(editor.getText()).toBe("");
+  expect(other.getText()).toBe("");
+});
+
+it("does not report a successful import if the editor rejects the text transaction", async () => {
+  const { editor } = makeEditor(2);
+  const data = await fixture(
+    `<w:p>${range(1, run("Import rejected by the editor"))}</w:p>`,
+    comment(1, "Alice", "12345678"),
+  );
+  const view = editor.view;
+  const dispatch = view.dispatch.bind(view);
+  const guard = vi.spyOn(view, "dispatch").mockImplementation((tr) => {
+    if (!tr.docChanged) dispatch(tr);
+  });
+  try {
+    await expect(runWordImport(editor, data)).rejects.toThrow(
+      "No content could be added",
+    );
+    expect(editor.getText()).toBe("");
+  } finally {
+    guard.mockRestore();
+  }
+});
+
+it("only reports omissions the importer actually detected", async () => {
+  const { editor } = makeEditor(2);
+  const archive = await JSZip.loadAsync(
+    await fixture(`<w:p>${run("[Media not embedded]")}</w:p><w:altChunk/>`),
+  );
+  archive.file("word/vbaProject.bin", "synthetic test data, not a macro");
+  const { skipped } = await runWordImport(
+    editor,
+    await archive.generateAsync({ type: "arraybuffer" }),
+  );
+  expect(skipped).toEqual(["macros", "embedded objects"]);
+  expect(editor.state.doc.textContent).toBe("[Media not embedded]");
+});
+
+it("does not mistake a source placeholder for skipped media", async () => {
+  const { editor } = makeEditor(2);
+  const result = await runWordImport(
+    editor,
+    await fixture(`<w:p>${run("[Media not embedded]")}</w:p>`),
+  );
+  expect(result.skipped).toBeUndefined();
+  expect(editor.state.doc.textContent).toBe("[Media not embedded]");
+});
