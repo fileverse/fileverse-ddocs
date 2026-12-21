@@ -15,6 +15,7 @@ import {
 } from '../utils/schema-version';
 import { handleMarkdownContent } from '../extensions/mardown-paste-handler';
 import { DOCX_STYLE_MAP } from '../extensions/docx/docx-import';
+import { restoreDocxBlocks } from '../extensions/docx/docx-blocks';
 import { readDocxSpacingFromArchive } from '../extensions/docx/docx-spacing';
 import { IpfsImageUploadResponse } from '../types';
 import { CommentExtension as Comment } from '../extensions/comment';
@@ -396,7 +397,7 @@ export const createHeadlessEditorRuntime = (props?: UseHeadlessEditorProps) => {
         // caret the author typed is text.
         await handleMarkdownContent(
           editor.view,
-          spacedHtml,
+          restoreDocxBlocks(spacedHtml),
           ipfsImageUploadFn,
           { preserveEmptyParagraphs: true, preserveLiteralText: true },
         );

@@ -1,3 +1,4 @@
+import { CheckBox, Document as WordDocument, Packer, Paragraph, TextRun } from "docx";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { Editor } from "@tiptap/react";
 import {
@@ -38,8 +39,8 @@ const run = (text: string) =>
   `<w:r><w:t xml:space="preserve">${text}</w:t></w:r>`;
 const range = (id: number, body: string) =>
   `<w:commentRangeStart w:id="${id}"/>${body}<w:commentRangeEnd w:id="${id}"/>`;
-const comment = (id: number, author: string, paraId: string) =>
-  `<w:comment w:id="${id}" w:author="${author}"><w:p w14:paraId="${paraId}">${run("A note")}</w:p></w:comment>`;
+const comment = (id: number, author: string, paraId: string, date?: string) =>
+  `<w:comment w:id="${id}" w:author="${author}"${date ? ` w:date="${date}"` : ""}><w:p w14:paraId="${paraId}">${run("A note")}</w:p></w:comment>`;
 
 async function fixture(body: string, comments?: string, extended?: string) {
   const zip = new JSZip();
@@ -212,14 +213,16 @@ it("hands anchored Word threads and replies to the host without an omission warn
   const { editor } = makeEditor(2);
   const data = await fixture(
     `<w:p>${run("repeat ")}${range(1, run("repeat"))}</w:p>`,
-    comment(1, "Alice", "12345678") + comment(2, "Bob", "23456789"),
+    comment(1, "Alice", "12345678", "2023-01-02T09:12:34Z") +
+      comment(2, "Bob", "23456789", "2023-01-03T16:37:45Z"),
     '<w15:commentEx w15:paraId="23456789" w15:paraIdParent="12345678"/>',
   );
   const { comments, skipped } = await runWordImport(editor, data);
   expect(comments?.[0]).toMatchObject({
     author: "Alice",
     content: "A note",
-    replies: [{ author: "Bob", content: "A note" }],
+    createdAt: 1672650754000,
+    replies: [{ author: "Bob", content: "A note", createdAt: 1672763865000 }],
     tabId: "tabs_non_default",
     selectedContent: "repeat",
     anchorFrom: expect.any(String),
@@ -337,4 +340,35 @@ it("does not mistake a source placeholder for skipped media", async () => {
   );
   expect(result.skipped).toBeUndefined();
   expect(editor.state.doc.textContent).toBe("[Media not embedded]");
+});
+
+
+it.each([1, 2])("imports editable Word task items, code and quotes in schema %s", async (schemaVersion) => {
+  const { editor } = makeEditor(schemaVersion);
+  const data = await Packer.toArrayBuffer(new WordDocument({
+    styles: { paragraphStyles: [
+      { id: "DdocsCode", name: "dDocs Code" },
+      { id: "Quote", name: "Quote" },
+    ] },
+    sections: [{ children: [
+      new Paragraph({ children: [new CheckBox({ checked: true }), new TextRun(" Finished")] }),
+      new Paragraph({ children: [new CheckBox({ checked: false }), new TextRun(" Pending")] }),
+      new Paragraph({ style: "DdocsCode", children: [new TextRun("def f():"), new TextRun({ break: 1, text: "  return 1" })] }),
+      new Paragraph({ style: "Quote", text: "Quoted text" }),
+      new Paragraph("☐ Ordinary text"),
+    ] }],
+  }));
+  await runWordImport(editor, data);
+  const result: unknown[] = [];
+  editor.state.doc.descendants((node) => {
+    if (node.type.name === "taskItem") result.push([node.attrs.checked, node.textContent]);
+    if (node.type.name === "codeBlock" || node.type.name === "blockquote")
+      result.push([node.type.name, node.textContent]);
+  });
+  expect(result).toEqual([
+    [true, "Finished"], [false, "Pending"],
+    ["codeBlock", "def f():\n  return 1"],
+    ["blockquote", "Quoted text"],
+  ]);
+  expect(editor.state.doc.textContent).toContain("☐ Ordinary text");
 });

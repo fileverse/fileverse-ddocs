@@ -1,7 +1,7 @@
 import JSZip from "jszip";
 import type { Transaction } from "@tiptap/pm/state";
 
-type WordMessage = { author: string; content: string };
+type WordMessage = { author: string; content: string; createdAt?: number };
 type WordComment = WordMessage & { replies?: WordMessage[] };
 type Marker = { id: string; edge: "start" | "end" };
 const word = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
@@ -80,8 +80,13 @@ function readComments(commentsDoc: Document, extendedDoc: Document | null) {
       )
       .join("\n");
     if (!content.trim()) continue;
+    const createdAt = Date.parse(el.getAttributeNS(word, "date") ?? "");
     records.set(id, {
-      message: { author, content },
+      message: {
+        author,
+        content,
+        ...(Number.isFinite(createdAt) && { createdAt }),
+      },
       parent,
       resolved: done === "1" || done === "true",
     });

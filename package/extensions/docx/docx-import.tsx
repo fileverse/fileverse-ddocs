@@ -9,8 +9,10 @@ import { inlineLoader } from "../../utils/inline-loader";
 import { IpfsImageUploadResponse } from "../../types";
 import { handleMarkdownContent } from "../mardown-paste-handler";
 import { readDocxSpacingFromArchive } from "./docx-spacing";
+import { DOCX_BLOCK_STYLE_MAP, restoreDocxBlocks } from './docx-blocks';
 
 export const DOCX_STYLE_MAP = [
+  ...DOCX_BLOCK_STYLE_MAP,
   "u => u",
   "highlight[color='yellow'] => mark[data-color='#FFFF00']",
   "highlight[color='green'] => mark[data-color='#00FF00']",
@@ -200,7 +202,7 @@ export const DocxFileHandler = Extension.create({
               let target: Editor = loadingEditor;
               const imported = await handleMarkdownContent(
                 view,
-                spacedHtml,
+                restoreDocxBlocks(spacedHtml),
                 ipfsImageUploadFn,
                 {
                   resolveView: () => {
