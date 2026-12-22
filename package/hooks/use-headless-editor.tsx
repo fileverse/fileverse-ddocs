@@ -15,7 +15,10 @@ import {
 } from '../utils/schema-version';
 import { handleMarkdownContent } from '../extensions/mardown-paste-handler';
 import { DOCX_STYLE_MAP } from '../extensions/docx/docx-import';
-import { restoreDocxBlocks } from '../extensions/docx/docx-blocks';
+import {
+  removeDisabledDocxTableHeaders,
+  restoreDocxBlocks,
+} from '../extensions/docx/docx-blocks';
 import { readDocxSpacingFromArchive } from '../extensions/docx/docx-spacing';
 import { IpfsImageUploadResponse } from '../types';
 import { CommentExtension as Comment } from '../extensions/comment';
@@ -356,7 +359,16 @@ export const createHeadlessEditorRuntime = (props?: UseHeadlessEditorProps) => {
       file.name.endsWith('.docx')
     ) {
       try {
-        const arrayBuffer = await file.arrayBuffer();
+        const original = await file.arrayBuffer();
+        const archive = await (await import('jszip')).default.loadAsync(
+          original,
+        );
+        const arrayBuffer = (await removeDisabledDocxTableHeaders(archive))
+          ? await archive.generateAsync({
+              type: 'arraybuffer',
+              compression: 'DEFLATE',
+            })
+          : original;
         const { default: mammoth } = await import('mammoth');
 
         // Same mammoth configuration as the in-editor import

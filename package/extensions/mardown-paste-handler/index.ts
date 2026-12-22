@@ -1591,7 +1591,11 @@ export async function handleMarkdownContent(
   let convertedHtml: string;
   try {
     if (options?.breaks) markdownIt.set({ breaks: true });
-    convertedHtml = markdownIt.render(cleanMarkdown);
+    // DOCX already supplies HTML. Markdown parsing can split a <pre>
+    // after a blank code line when it follows other HTML on the same line.
+    convertedHtml = options?.preserveLiteralText
+      ? cleanMarkdown
+      : markdownIt.render(cleanMarkdown);
   } finally {
     if (options?.breaks) markdownIt.set({ breaks: false });
   }

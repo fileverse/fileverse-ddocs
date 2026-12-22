@@ -9,7 +9,11 @@ import { inlineLoader } from "../../utils/inline-loader";
 import { IpfsImageUploadResponse } from "../../types";
 import { handleMarkdownContent } from "../mardown-paste-handler";
 import { readDocxSpacingFromArchive } from "./docx-spacing";
-import { DOCX_BLOCK_STYLE_MAP, restoreDocxBlocks } from './docx-blocks';
+import {
+  DOCX_BLOCK_STYLE_MAP,
+  removeDisabledDocxTableHeaders,
+  restoreDocxBlocks,
+} from "./docx-blocks";
 
 export const DOCX_STYLE_MAP = [
   ...DOCX_BLOCK_STYLE_MAP,
@@ -128,17 +132,28 @@ export const DocxFileHandler = Extension.create({
             try {
               const original = await file.arrayBuffer();
               const skipped = new Set<DocxSkippedContent>();
-              const archive = onDocxImport
-                ? await (await import("jszip")).default.loadAsync(original)
-                : undefined;
-              if (archive?.file(/^word\/vbaProject\.bin$/i).length)
+              const archive = await (await import("jszip")).default.loadAsync(
+                original,
+              );
+              const headersChanged =
+                await removeDisabledDocxTableHeaders(archive);
+              if (
+                onDocxImport && archive.file(/^word\/vbaProject\.bin$/i).length
+              )
                 skipped.add("macros");
               const prepared = onDocxImport
                 ? await (
                     await import("./docx-comments")
                   ).prepareDocxComments(original, archive)
                 : null;
-              const arrayBuffer = prepared?.arrayBuffer ?? original;
+              const arrayBuffer =
+                prepared?.arrayBuffer ??
+                (headersChanged
+                  ? await archive.generateAsync({
+                      type: "arraybuffer",
+                      compression: "DEFLATE",
+                    })
+                  : original);
               const { default: mammoth } = await import("mammoth");
 
               const { value: extractedHtml, messages } =
