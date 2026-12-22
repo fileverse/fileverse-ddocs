@@ -328,6 +328,8 @@ export interface DdocProps extends CommentAccountProps {
   ipfsImageUploadFn?: (file: File) => Promise<IpfsImageUploadResponse>;
   enableIndexeddbSync?: boolean;
   ddocId?: string;
+  /** Host document title used for Word downloads. */
+  documentTitle?: string;
   initialContent?: JSONContent | string | string[] | null;
   /**
    * Schema for newly created docs only: 1 = dBlock (default), 2 = flat.

@@ -25,6 +25,7 @@ export type DocxSkippedContent =
   | "macros"
   | "embedded objects"
   | "images"
+  | "unsupported fonts"
   | "unsupported page layout"
   | "revision history (final text kept)";
 

@@ -467,3 +467,36 @@ it("parses the main Word XML once outside Mammoth", async () => {
     parser.mockRestore();
   }
 });
+
+const fontRun = (font: string, text: string) =>
+  `<w:r><w:rPr><w:rFonts w:ascii="${font}" w:hAnsi="${font}"/></w:rPr><w:t>${text}</w:t></w:r>`;
+
+it("warns about an unavailable Word font without changing its name or text", async () => {
+  const { editor } = makeEditor(2);
+  const data = await fixture(`<w:p>${fontRun("Unavailable QA Family", "Keep me")}</w:p>`);
+  const { skipped } = await runWordImport(editor, data);
+  expect(skipped).toEqual(["unsupported fonts"]);
+  expect(editor.getHTML()).toContain("Unavailable QA Family");
+  expect(editor.state.doc.textContent).toBe("Keep me");
+});
+
+it("recognizes known and consumer-provided fonts in the headless path", async () => {
+  const data = await fixture(`<w:p>${fontRun("Arial", "Baseline")}${fontRun("Consumer QA Font", "Custom")}</w:p>`);
+  const file = new File([], "fonts.docx");
+  Object.defineProperty(file, "arrayBuffer", { value: async () => data });
+  const runtime = createHeadlessEditorRuntime();
+  const upload = vi.fn();
+  const result = await runtime.getDocxImportResult(file, upload, {
+    fonts: [{ family: "Consumer QA Font, sans-serif" }],
+  });
+  expect(result?.skipped).toEqual([]);
+  expect((await runtime.getDocxImportResult(file, upload))?.skipped).toEqual(["unsupported fonts"]);
+});
+
+it("does not warn about a source font replaced by the editor's code-block styling", async () => {
+  const { editor } = makeEditor(2);
+  const data = await fixture(`<w:p>${fontRun("Unavailable QA Code Face", "\uEC03hello")}</w:p><w:p>${run("\uEC02")}</w:p>`);
+  const { skipped } = await runWordImport(editor, data);
+  expect(skipped).toBeUndefined();
+  expect(editor.getHTML()).toContain("<pre");
+});

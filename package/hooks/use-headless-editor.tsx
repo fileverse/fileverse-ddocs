@@ -15,7 +15,7 @@ import {
 } from '../utils/schema-version';
 import { handleMarkdownContent } from '../extensions/mardown-paste-handler';
 import { applyDocxImport, prepareDocxImport } from '../extensions/docx/docx-import';
-import { IpfsImageUploadResponse } from '../types';
+import { IpfsImageUploadResponse, type FontDescriptor } from '../types';
 import { CommentExtension as Comment } from '../extensions/comment';
 import {
   ACTIVE_TAB_STATE_KEY,
@@ -346,7 +346,7 @@ export const createHeadlessEditorRuntime = (props?: UseHeadlessEditorProps) => {
   async function getDocxImportResult(
     file: File,
     ipfsImageUploadFn: (file: File) => Promise<IpfsImageUploadResponse>,
-    options?: { schemaVersion?: number },
+    options?: { schemaVersion?: number; fonts?: readonly Pick<FontDescriptor, 'family'>[] },
   ) {
     if (
       file.type !==
@@ -355,7 +355,7 @@ export const createHeadlessEditorRuntime = (props?: UseHeadlessEditorProps) => {
     ) return null;
 
     try {
-      const prepared = await prepareDocxImport(await file.arrayBuffer());
+      const prepared = await prepareDocxImport(await file.arrayBuffer(), true, options?.fonts);
       const { editor, ydoc } = getEditor(options);
       try {
         const result = await applyDocxImport(editor, prepared, ipfsImageUploadFn);

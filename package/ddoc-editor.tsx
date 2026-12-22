@@ -166,6 +166,7 @@ const DdocEditor = forwardRef(
       inlineCommentData,
       enableIndexeddbSync,
       ddocId,
+      documentTitle,
       zoomLevel: zoomLevelProp,
       setZoomLevel: setZoomLevelProp,
       onZoomLevelChange,
@@ -1053,6 +1054,7 @@ const DdocEditor = forwardRef(
           >
             <div className="justify-center items-center grow relative color-text-default">
               <EditorToolBar
+                documentTitle={documentTitle}
                 isPresentationMode={isPresentationMode}
                 setIsPresentationMode={handlePresentationMode}
                 enableCollaboration={isLiveCollabSession(collaboration)}
@@ -1144,6 +1146,7 @@ const DdocEditor = forwardRef(
                 exportCurrentTabOrOpenExportModal ref keeps working. */}
             {(isPreviewMode || isSplitViewActive) && editor && (
               <PreviewModeExportTrigger
+                documentTitle={documentTitle}
                 editor={editor}
                 ydoc={ydoc}
                 tabs={tabs}

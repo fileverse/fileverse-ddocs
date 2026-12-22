@@ -27,6 +27,7 @@ const PRINT_ITEM_CLASS =
   'appearance-none bg-transparent hover:color-bg-default-hover h-8 rounded gap-2 p-2 w-full text-left flex items-center justify-start transition text-body-sm';
 
 const ImportExportButton = ({
+  documentTitle,
   fileExportsOpen,
   setFileExportsOpen,
   exportOptions,
@@ -38,6 +39,7 @@ const ImportExportButton = ({
   onRegisterExportTrigger,
   onExportError,
 }: {
+  documentTitle?: string;
   fileExportsOpen: boolean;
   setFileExportsOpen: React.Dispatch<React.SetStateAction<boolean>>;
   exportOptions: (EditorExportOption | null)[];
@@ -69,6 +71,7 @@ const ImportExportButton = ({
     ydoc,
     exportOptions,
     copyAo3Html,
+    documentTitle,
     onExportError,
   });
 

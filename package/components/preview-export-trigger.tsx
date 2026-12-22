@@ -8,6 +8,7 @@ import { DdocProps } from '../types';
 
 interface PreviewModeExportTriggerProps {
   editor: Editor | null;
+  documentTitle?: string;
   ydoc: Y.Doc;
   tabs: Tab[];
   onRegisterExportTrigger?: (
@@ -30,6 +31,7 @@ interface PreviewModeExportTriggerProps {
 
 const PreviewModeExportTrigger = ({
   editor,
+  documentTitle,
   ydoc,
   tabs,
   onRegisterExportTrigger,
@@ -69,6 +71,7 @@ const PreviewModeExportTrigger = ({
   return (
     <div className="hidden">
       <ImportExportButton
+        documentTitle={documentTitle}
         fileExportsOpen={fileExportsOpen}
         setFileExportsOpen={setFileExportsOpen}
         exportOptions={exportOptions}

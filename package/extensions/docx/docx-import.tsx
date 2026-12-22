@@ -6,7 +6,9 @@ import { encodeRelativePosition } from "yjs";
 import { createCommentAnchorFromEditor } from "../comment/comment-decoration-plugin";
 import type { DocxImportCallback, DocxSkippedContent } from "./docx-comments";
 import { inlineLoader } from "../../utils/inline-loader";
-import { IpfsImageUploadResponse } from "../../types";
+import { IpfsImageUploadResponse, type FontDescriptor } from "../../types";
+import { getRegisteredFonts, primaryToken } from "../../utils/font-loader";
+import { FONT_STACK } from "../../utils/typography";
 import { handleMarkdownContent } from "../mardown-paste-handler";
 import { readDocxSpacingFromArchive } from "./docx-spacing";
 import { DOCX_BLOCK_STYLE_MAP } from "./docx-blocks";
@@ -33,7 +35,29 @@ export const DOCX_STYLE_MAP = [
   "highlight => mark",
 ];
 
-export async function prepareDocxImport(original: ArrayBuffer, withComments = true) {
+// Compare with the editor's supported font catalog, not document.fonts.check
+// (which also returns true when the requested font silently falls back).
+function hasUnsupportedFont(html: string, fonts: readonly Pick<FontDescriptor, "family">[]) {
+  if (!html.includes("font-family:")) return false;
+  const normalize = (value: string) => primaryToken(value).toLowerCase();
+  const supported = new Set([
+    ...Object.keys(FONT_STACK),
+    ...Object.values(FONT_STACK).flatMap((stack) => stack.split(",")),
+    ...fonts.map(({ family }) => family),
+  ].map(normalize));
+  const doc = new DOMParser().parseFromString(html, "text/html");
+  return Array.from(doc.querySelectorAll<HTMLElement>('[style*="font-family"]'))
+    .some((element) => {
+      const family = normalize(element.style.fontFamily);
+      return Boolean(family && element.textContent?.trim() && !supported.has(family));
+    });
+}
+
+export async function prepareDocxImport(
+  original: ArrayBuffer,
+  withComments = true,
+  fonts: readonly Pick<FontDescriptor, "family">[] = getRegisteredFonts(),
+) {
   const skipped = new Set<DocxSkippedContent>();
   const archive = await (await import("jszip")).default.loadAsync(
     original,
@@ -112,7 +136,9 @@ export async function prepareDocxImport(original: ArrayBuffer, withComments = tr
     document,
   );
 
-  return { html: fidelity.restoreHtml(spacedHtml), prepared, skipped };
+  const html = fidelity.restoreHtml(spacedHtml);
+  if (hasUnsupportedFont(html, fonts)) skipped.add("unsupported fonts");
+  return { html, prepared, skipped };
 }
 
 export async function applyDocxImport(

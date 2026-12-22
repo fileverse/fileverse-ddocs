@@ -118,3 +118,99 @@ it('includes posted comments when the active tab changes during a Word export', 
     vi.unstubAllGlobals();
   }
 });
+
+it.each([
+  {
+    tab: 'current',
+    title: 'TEST EXPORT',
+    name: undefined,
+    expected: 'TEST EXPORT.docx',
+  },
+  {
+    tab: 'all',
+    title: 'TEST EXPORT',
+    name: undefined,
+    expected: 'TEST EXPORT.docx',
+  },
+  {
+    tab: 'current',
+    title: 'Renamed document',
+    name: undefined,
+    expected: 'Renamed document.docx',
+  },
+  {
+    tab: 'current',
+    title: 'TEST EXPORT',
+    name: 'Explicit name',
+    expected: 'Explicit name.docx',
+  },
+  {
+    tab: 'current',
+    title: undefined,
+    name: undefined,
+    expected: 'First heading.docx',
+  },
+])(
+  'uses $expected for a $tab Word export',
+  async ({ tab, title, name, expected }) => {
+    const ydoc = new Y.Doc();
+    const editor = new Editor({
+      extensions: getHeadlessExtensions({ ydoc, schemaVersion: 2 }),
+    });
+    const files: string[] = [];
+    const click = vi
+      .spyOn(HTMLAnchorElement.prototype, 'click')
+      .mockImplementation(function (this: HTMLAnchorElement) {
+        files.push(this.download);
+      });
+    const NativeURL = URL;
+    vi.stubGlobal(
+      'URL',
+      Object.assign(class extends NativeURL {}, {
+        createObjectURL: () => 'blob:word-export',
+        revokeObjectURL: () => {},
+      }),
+    );
+    let unmount: (() => void) | undefined;
+    try {
+      editor.commands.setContent('<h1>First heading</h1><p>Body text</p>');
+      const hook = renderHook(
+        ({ documentTitle }) =>
+          useDdocExport({
+            editor,
+            ydoc,
+            tabs: [{ id: 'default', name: 'First tab', emoji: null }],
+            documentTitle,
+            exportOptions: [
+              {
+                icon: 'FileText',
+                title: 'Microsoft Word (.docx)',
+                isActive: false,
+              },
+            ],
+          }),
+        {
+          initialProps: {
+            documentTitle: 'Original title' as string | undefined,
+          },
+        },
+      );
+      unmount = hook.unmount;
+      hook.rerender({ documentTitle: title });
+      await act(async () => {
+        await hook.result.current.handleExportAsync({
+          format: 'docx',
+          tab,
+          name,
+        });
+      });
+      expect(files).toEqual([expected]);
+    } finally {
+      unmount?.();
+      editor.destroy();
+      ydoc.destroy();
+      click.mockRestore();
+      vi.unstubAllGlobals();
+    }
+  },
+);

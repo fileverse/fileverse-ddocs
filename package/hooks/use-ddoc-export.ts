@@ -40,6 +40,7 @@ interface UseDdocExportArgs {
   headlessPdf?: () => { contentDoc: Y.Doc; stageSource: StagePrintSource };
   exportOptions: (EditorExportOption | null)[];
   copyAo3Html?: CopyAo3Html;
+  documentTitle?: string;
   onExportError?: ExportErrorHandler;
   signal?: AbortSignal;
 }
@@ -51,6 +52,7 @@ const useDdocExport = ({
   headlessPdf,
   exportOptions,
   copyAo3Html,
+  documentTitle,
   onExportError,
   signal: jobSignal,
 }: UseDdocExportArgs) => {
@@ -161,7 +163,7 @@ const useDdocExport = ({
       const mediaOptions = editor.extensionManager.extensions.find(
         ({ name }) => name === 'resizableMedia',
       )?.options;
-      const title = name || getTitle();
+      const title = name?.trim() || documentTitle?.trim() || getTitle();
       const options = {
         fontFamily: inputs?.fontFamily ?? docStyle.fontFamily,
         fontSize: docStyle.fontSize,
@@ -175,7 +177,7 @@ const useDdocExport = ({
       if (editor.isDestroyed || jobSignal?.aborted) return;
       await downloadDocx(documents, title, options);
     },
-    [commentStore, editor, getTitle, jobSignal, tabs, ydoc],
+    [commentStore, documentTitle, editor, getTitle, jobSignal, tabs, ydoc],
   );
 
   const runAllTabsJob = useCallback(
