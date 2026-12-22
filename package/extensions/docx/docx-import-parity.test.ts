@@ -106,7 +106,7 @@ describe('DOCX Import Parity End-to-End', () => {
   });
 });
 
-it('retains Google run shading without highlighting neighboring text', async () => {
+it('retains run shading without highlighting neighboring text', async () => {
   const zip = await createDocxArchive(
     `<w:document xmlns:w="${W}"><w:body><w:p>
       <w:r><w:t xml:space="preserve">before </w:t></w:r>

@@ -25,7 +25,7 @@ function child(
 
 // Only use the existing binary float attribute when the horizontal anchor
 // has an actual side. dDocs does not position arbitrary floating objects.
-// Google Docs writes near-edge anchors as EMU offsets (including rounding).
+// Treat near-edge EMU offsets (including rounding) as left alignment.
 const EDGE_OFFSET_EMU = 3 * 9525;
 
 function readFloatSide(anchor: Element): FloatSide | null {

@@ -1,5 +1,5 @@
 import { readFile } from "node:fs/promises";
-import { CheckBox, Document as WordDocument, Packer, Paragraph, TextRun } from "docx";
+import { CheckBox, Document as WordDocument, ImageRun, Packer, Paragraph, TextRun } from "docx";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { Editor } from "@tiptap/react";
 import {
@@ -345,11 +345,35 @@ it("does not mistake a source placeholder for skipped media", async () => {
 });
 
 
-it.each([1, 2])("imports editable Word task items, code and quotes in schema %s", async (schemaVersion) => {
+it.each(['Code Block', 'dDocs Code'])('keeps images alongside text styled as %s', async (name) => {
+  const { editor } = makeEditor(2);
+  const image = new ImageRun({
+    type: 'png',
+    data: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=', 'base64'),
+    transformation: { width: 80, height: 80 },
+    altText: { name: 'Output', title: 'Output', description: 'Console output' },
+  });
+  const data = await Packer.toArrayBuffer(new WordDocument({
+    styles: { paragraphStyles: [{ id: 'Code', name }] },
+    sections: [{ children: [
+      new Paragraph({ style: 'Code', children: [new TextRun('Screenshot'), image] }),
+    ] }],
+  }));
+  await runWordImport(editor, data);
+  expect(editor.getText()).toContain('Screenshot');
+  expect(editor.getHTML()).toContain('alt="Console output"');
+});
+
+it.each([
+  [1, "dDocs Code"],
+  [1, "Code Block"],
+  [2, "dDocs Code"],
+  [2, "Code Block"],
+] as const)("imports editable Word task items, %s schema code (%s) and quotes", async (schemaVersion, codeStyle) => {
   const { editor } = makeEditor(schemaVersion);
   const data = await Packer.toArrayBuffer(new WordDocument({
     styles: { paragraphStyles: [
-      { id: "DdocsCode", name: "dDocs Code" },
+      { id: "DdocsCode", name: codeStyle },
       { id: "Quote", name: "Quote" },
     ] },
     sections: [{ children: [

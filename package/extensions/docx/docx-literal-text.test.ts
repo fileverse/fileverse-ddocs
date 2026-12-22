@@ -219,7 +219,7 @@ describe('markdown tilde shorthand', () => {
   });
 });
 
-describe('DOCX file command restores Google Docs code and table cells', () => {
+describe('DOCX file command restores marker-delimited code and table cells', () => {
   it.each([1, 2])(
     'imports both fixes with editor schema v%i',
     async (schemaVersion) => {

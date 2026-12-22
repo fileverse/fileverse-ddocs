@@ -1,6 +1,6 @@
 const WORD_NS = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
-const GOOGLE_CODE_START = "\uEC03";
-const GOOGLE_CODE_END = "\uEC02";
+const CODE_BLOCK_START_MARKER = "\uEC03";
+const CODE_BLOCK_END_MARKER = "\uEC02";
 
 // Mammoth tests for the presence of tblHeader, ignoring an explicit off value.
 export function removeDisabledDocxTableHeaders(doc: Document): boolean {
@@ -38,13 +38,14 @@ function replaceWithCodeBlock(paragraphs: Element[], text: string) {
   paragraphs.slice(1).forEach((paragraph) => paragraph.remove());
 }
 
-// Google Docs wraps exported code lines in private-use start/end markers.
-function restoreGoogleCodeBlocks(doc: Document) {
+// Some DOCX exporters (including Google Docs) delimit code using private-use
+// characters rather than a paragraph style. Recognize the marker pair, not the producer.
+function restoreMarkerDelimitedCodeBlocks(doc: Document) {
   for (const first of doc.querySelectorAll("p")) {
     if (
       !first.isConnected ||
       first.querySelector("img, input") ||
-      !first.textContent?.startsWith(GOOGLE_CODE_START)
+      !first.textContent?.startsWith(CODE_BLOCK_START_MARKER)
     )
       continue;
 
@@ -55,13 +56,13 @@ function restoreGoogleCodeBlocks(doc: Document) {
       !end.querySelector("img, input")
     ) {
       const text = end.textContent ?? "";
-      if (text === GOOGLE_CODE_END) {
+      if (text === CODE_BLOCK_END_MARKER) {
         const content = lines.map(paragraphText);
-        content[0] = content[0].slice(GOOGLE_CODE_START.length);
+        content[0] = content[0].slice(CODE_BLOCK_START_MARKER.length);
         replaceWithCodeBlock([...lines, end], content.join("\n"));
         break;
       }
-      if (text.includes(GOOGLE_CODE_START) || text.includes(GOOGLE_CODE_END))
+      if (text.includes(CODE_BLOCK_START_MARKER) || text.includes(CODE_BLOCK_END_MARKER))
         break;
       lines.push(end);
       end = end.nextElementSibling;
@@ -84,13 +85,14 @@ export function restoreDocxBlocks(html: string): string {
   if (
     !html.includes("ddoc-word-") &&
     !html.includes('type="checkbox"') &&
-    !html.includes(GOOGLE_CODE_START)
+    !html.includes(CODE_BLOCK_START_MARKER)
   )
     return html;
 
   const doc = new DOMParser().parseFromString(html, "text/html");
-  restoreGoogleCodeBlocks(doc);
+  restoreMarkerDelimitedCodeBlocks(doc);
   for (const paragraph of doc.querySelectorAll("p.ddoc-word-code")) {
+    if (paragraph.querySelector('img, input')) continue;
     replaceWithCodeBlock([paragraph], paragraphText(paragraph));
   }
 

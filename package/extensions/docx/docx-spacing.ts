@@ -183,7 +183,7 @@ const readRunPropertiesElement = (
     fontEl?.getAttribute('w:cs') ||
     undefined;
 
-  // Google Docs exports text highlight as run shading, not w:highlight.
+  // Preserve run shading as a text highlight when w:highlight is absent.
   const shade = ownChild(rPr, 'shd');
   const fill = shade?.getAttribute('w:fill');
   const highlight =
