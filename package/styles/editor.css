@@ -184,12 +184,19 @@
     touch-action: pan-y;
     user-select: none;
 
+    &:is(.f-left, .f-right) {
+      width: fit-content;
+      max-width: 100%;
+    }
+
     &.f-left {
       float: left;
+      margin-right: 0.75rem;
     }
 
     &.f-right {
       float: right;
+      margin-left: 0.75rem;
     }
 
     &.align-left {

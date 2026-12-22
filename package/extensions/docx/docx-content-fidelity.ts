@@ -3,6 +3,57 @@ import { v4 as uuid } from "uuid";
 const WORD = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
 const MATH = "http://schemas.openxmlformats.org/officeDocument/2006/math";
 
+function mathLatex(node: Element): string | null {
+  if (node.namespaceURI !== MATH || node.localName.endsWith("Pr")) return "";
+  if (node.localName === "t") {
+    const text = node.textContent ?? "";
+    // Do not pass arbitrary Word text through as LaTeX commands.
+    return /^[a-zA-Z0-9 +−=<>*/().,:|!?-]*$/.test(text) ? text : null;
+  }
+  const children = Array.from(node.children);
+  const part = (name: string) => {
+    const child = children.find(
+      (el) => el.namespaceURI === MATH && el.localName === name,
+    );
+    return child ? mathLatex(child) : "";
+  };
+  const parts = (...names: string[]) => {
+    const values = names.map(part);
+    return values.some((value) => value === null)
+      ? null
+      : (values as string[]);
+  };
+  switch (node.localName) {
+    case "f": {
+      const v = parts("num", "den");
+      return v && `\\frac{${v[0]}}{${v[1]}}`;
+    }
+    case "sSup":
+    case "sSub":
+    case "sSubSup": {
+      const v = parts("e", "sub", "sup");
+      return v && `${v[0]}${v[1] ? `_{${v[1]}}` : ""}${v[2] ? `^{${v[2]}}` : ""}`;
+    }
+    case "rad": {
+      const v = parts("deg", "e");
+      return v && `\\sqrt${v[0] ? `[${v[0]}]` : ""}{${v[1]}}`;
+    }
+    case "oMath":
+    case "r":
+    case "e":
+    case "num":
+    case "den":
+    case "sub":
+    case "sup":
+    case "deg": {
+      const values = children.map(mathLatex);
+      return values.some((value) => value === null) ? null : values.join("");
+    }
+    default:
+      return null;
+  }
+}
+
 function mathText(node: Element): string {
   if (node.namespaceURI !== MATH || node.localName.endsWith("Pr")) return "";
   const children = Array.from(node.children);
@@ -33,7 +84,11 @@ function mathText(node: Element): string {
 }
 
 /** Mammoth ignores OMML. Preserve it as readable text in the same paragraph. */
-export function preserveDocxMath(xml: string): string {
+export function preserveDocxMath(
+  xml: string,
+  toMarker: (latex: string, fallback: string) => string = (_, fallback) =>
+    fallback,
+): string {
   const doc = new DOMParser().parseFromString(xml, "application/xml");
   if (doc.documentElement.namespaceURI !== WORD) return xml;
   let changed = false;
@@ -61,12 +116,40 @@ export function preserveDocxMath(xml: string): string {
       "xml:space",
       "preserve",
     );
-    text.textContent = value;
+    const latex = mathLatex(eq);
+    text.textContent = latex ? toMarker(latex, value) : value;
     run.append(text);
     target.replaceWith(run);
     changed = true;
   }
   return changed ? new XMLSerializer().serializeToString(doc) : xml;
+}
+
+export function restoreDocxMath(
+  html: string,
+  formulas: ReadonlyMap<string, { latex: string; fallback: string }>,
+): string {
+  if (!formulas.size) return html;
+  const doc = new DOMParser().parseFromString(html, "text/html");
+  const walker = doc.createTreeWalker(doc.body, NodeFilter.SHOW_TEXT);
+  const matches: Text[] = [];
+  let node: Node | null;
+  while ((node = walker.nextNode())) {
+    if (/\uE000docxmath/.test(node.nodeValue ?? "")) matches.push(node as Text);
+  }
+  for (const text of matches) {
+    const pieces = text.data.split(/(\uE000docxmath[0-9a-f-]+:\d+\uE001)/);
+    text.replaceWith(...pieces.map((piece) => {
+      const formula = formulas.get(piece);
+      if (!formula) return doc.createTextNode(piece);
+      const span = doc.createElement("span");
+      span.setAttribute("data-type", "inlineMath");
+      span.setAttribute("data-latex", formula.latex);
+      span.textContent = formula.fallback;
+      return span;
+    }));
+  }
+  return doc.body.innerHTML;
 }
 
 /** Empty bookmark elements do not survive the editor schema. Move linked

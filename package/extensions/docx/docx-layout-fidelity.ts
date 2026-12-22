@@ -25,6 +25,9 @@ function child(
 
 // Only use the existing binary float attribute when the horizontal anchor
 // has an actual side. dDocs does not position arbitrary floating objects.
+// Google Docs writes near-edge anchors as EMU offsets (including rounding).
+const EDGE_OFFSET_EMU = 3 * 9525;
+
 function readFloatSide(anchor: Element): FloatSide | null {
   if (
     anchor.getAttribute('behindDoc') === '1' ||
@@ -43,7 +46,8 @@ function readFloatSide(anchor: Element): FloatSide | null {
   const side =
     align === 'right'
       ? 'right'
-      : align === 'left' || (!align && offset === '0')
+      : align === 'left' ||
+          (!align && offset && Math.abs(Number(offset)) <= EDGE_OFFSET_EMU)
         ? 'left'
         : null;
   const wrap = square.getAttribute('wrapText');
@@ -205,6 +209,16 @@ export async function prepareDocxLayout(zip: JSZip): Promise<{
         else image.setAttribute('alt', layout.alt);
         if (layout.width) image.setAttribute('width', layout.width);
         image.setAttribute('datafloat', layout.side);
+        // A Word anchor belongs to its paragraph. A CSS float must precede
+        // that text to let it wrap, regardless of the drawing run's position.
+        const paragraph = image.parentElement;
+        if (
+          paragraph?.tagName === 'P' &&
+          paragraph.parentElement === htmlDoc.body &&
+          paragraph.textContent?.trim()
+        ) {
+          paragraph.before(image);
+        }
       }
       return htmlDoc.body.innerHTML;
     },

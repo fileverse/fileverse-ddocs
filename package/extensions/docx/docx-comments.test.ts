@@ -1,3 +1,4 @@
+import { readFile } from "node:fs/promises";
 import { CheckBox, Document as WordDocument, Packer, Paragraph, TextRun } from "docx";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { Editor } from "@tiptap/react";
@@ -372,3 +373,31 @@ it.each([1, 2])("imports editable Word task items, code and quotes in schema %s"
   ]);
   expect(editor.state.doc.textContent).toContain("☐ Ordinary text");
 });
+
+const fullQaPath = process.env.DOCX_LAYOUT_QA_FIXTURE;
+it.runIf(Boolean(fullQaPath)).each([1, 2])(
+  "imports the full attached Word fixture into schema %i",
+  async (schemaVersion) => {
+    const { editor } = makeEditor(schemaVersion);
+    const data = Uint8Array.from(await readFile(fullQaPath!)).buffer;
+    const { comments, skipped } = await runWordImport(editor, data);
+    const nodes: Array<{ type: string; attrs: Record<string, unknown>; text: string }> = [];
+    editor.state.doc.descendants((node) => {
+      nodes.push({ type: node.type.name, attrs: node.attrs, text: node.textContent });
+    });
+    const math = nodes.find(({ type }) => type === "inlineMath");
+    expect(math?.attrs.latex).toBe("x=2+3");
+    const image = nodes.findIndex(({ attrs }) => String(attrs.alt ?? "").startsWith("QA-ALT:"));
+    expect(nodes[image]?.attrs).toMatchObject({ dataFloat: "left", width: 180 });
+    const wrapText = nodes.findIndex(({ type, text }) => type === "paragraph" && text.startsWith("QA-WRAP:"));
+    expect(wrapText).toBeGreaterThan(image);
+    expect(nodes.some(({ type }) => type === "pageBreak")).toBe(true);
+    expect(nodes.some(({ type, attrs }) => type === "orderedList" && attrs.start === 5)).toBe(true);
+    expect(nodes.some(({ attrs }) => attrs.rowspan === 2)).toBe(true);
+    expect(editor.getHTML()).toContain("Imported headers and footers (text only)");
+    expect(editor.getHTML()).toMatch(/<mark[^>]*>yellow highlight<\/mark>/);
+    expect(comments).toHaveLength(2);
+    expect(comments?.flatMap(({ replies }) => replies ?? [])).toHaveLength(1);
+    expect(skipped).toEqual(expect.arrayContaining(["unsupported page layout", "revision history (final text kept)"]));
+  },
+);
