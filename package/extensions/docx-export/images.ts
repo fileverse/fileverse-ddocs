@@ -1,6 +1,7 @@
 import type { Node as ProseMirrorNode } from '@tiptap/pm/model';
 import { ImageRun, type IImageOptions } from 'docx';
 import { readSecureImage } from '../../utils/read-secure-image';
+import { renderMermaid } from '../code-block/render-mermaid-html';
 
 const IMAGE_TIMEOUT_MS = 15_000;
 
@@ -8,6 +9,9 @@ export const isDocxImage = (node: ProseMirrorNode) =>
   node.type.name === 'image' ||
   (node.type.name === 'resizableMedia' &&
     ['img', 'secure-img'].includes(node.attrs['media-type']));
+
+export const isDocxMermaid = (node: ProseMirrorNode) =>
+  node.type.name === 'codeBlock' && node.attrs.language === 'mermaid';
 
 const rasterTypes = {
   'image/png': 'png',
@@ -47,9 +51,10 @@ async function readImage(src: string): Promise<ImageBytes | undefined> {
 async function decodeImage(
   blob: Blob,
   data?: ArrayBuffer,
+  source?: string,
 ): Promise<ImageBytes | undefined> {
   if (!blob.type.startsWith('image/')) return;
-  const url = URL.createObjectURL(blob);
+  const url = source ?? URL.createObjectURL(blob);
   try {
     const image = new Image();
     image.src = url;
@@ -77,8 +82,39 @@ async function decodeImage(
     if (png)
       return { data: await png.arrayBuffer(), type: 'png', width, height };
   } finally {
-    URL.revokeObjectURL(url);
+    if (!source) URL.revokeObjectURL(url);
   }
+}
+
+async function renderDiagram(source: string): Promise<ImageBytes | undefined> {
+  const { svg } = await renderMermaid(
+    `mermaid-docx-${crypto.randomUUID()}`,
+    source,
+  );
+  const root = new DOMParser().parseFromString(svg, 'image/svg+xml')
+    .documentElement as unknown as SVGSVGElement;
+  if (root.localName !== 'svg') return;
+  const [, , width, height] = (root.getAttribute('viewBox') ?? '')
+    .trim()
+    .split(/[\s,]+/)
+    .map(Number);
+  if (![width, height].every((value) => Number.isFinite(value) && value > 0))
+    return;
+
+  // Mermaid's SVG uses percentage sizing and may contain HTML labels.
+  // A self-contained data URL keeps those labels origin-clean on canvas.
+  const scale = Math.min(2, 2048 / Math.max(width, height));
+  root.setAttribute('width', String(Math.max(1, Math.round(width * scale))));
+  root.setAttribute('height', String(Math.max(1, Math.round(height * scale))));
+  root.style.removeProperty('max-width');
+  const markup = new XMLSerializer().serializeToString(root);
+  const blob = new Blob([markup], { type: 'image/svg+xml' });
+  const image = await decodeImage(
+    blob,
+    undefined,
+    `data:image/svg+xml;charset=utf-8,${encodeURIComponent(markup)}`,
+  );
+  return image && { ...image, width, height };
 }
 
 export function imageRunFor(
@@ -102,7 +138,9 @@ export function imageRunFor(
         : image.width,
     ),
   );
-  const alt = String(node.attrs.alt || '');
+  const alt = String(
+    node.attrs.alt || (isDocxMermaid(node) ? 'Mermaid diagram' : ''),
+  );
   return new ImageRun({
     type: image.type,
     data: image.data,
@@ -123,12 +161,21 @@ export async function collectDocxImages(
 ) {
   const embedded = new Map<ProseMirrorNode, ImageBytes>();
   const sources = new Map<string, ProseMirrorNode[]>();
+  const diagrams = new Map<string, ProseMirrorNode[]>();
   const jobs: {
     nodes: ProseMirrorNode[];
     read: () => Promise<ImageBytes | undefined>;
   }[] = [];
   for (const doc of docs) {
     doc.descendants((node) => {
+      if (isDocxMermaid(node)) {
+        const source = node.textContent;
+        if (!source.trim()) return;
+        const nodes = diagrams.get(source);
+        if (nodes) nodes.push(node);
+        else diagrams.set(source, [node]);
+        return;
+      }
       if (!isDocxImage(node)) return;
       const src = node.attrs.src;
       if (
@@ -154,6 +201,10 @@ export async function collectDocxImages(
   }
   for (const [src, nodes] of sources) {
     jobs.push({ nodes, read: async () => read(src) });
+  }
+
+  for (const [source, nodes] of diagrams) {
+    jobs.push({ nodes, read: () => renderDiagram(source) });
   }
 
   // Avoid opening every image in a large export at once.

@@ -9,6 +9,9 @@ import { createCommentAnchorFromEditor } from '../comment/comment-decoration-plu
 import { collectDocxTabs, collectDocxThreads } from './comments';
 import { buildDocx, buildDocxFromTabs, prepareDocx } from './index';
 import { collectDocxImages } from './images';
+import { renderMermaid } from '../code-block/render-mermaid-html';
+
+vi.mock('../code-block/render-mermaid-html', () => ({ renderMermaid: vi.fn() }));
 
 let editor: Editor | undefined;
 let ydoc: Y.Doc | undefined;
@@ -44,6 +47,99 @@ const xml = async (zip: JSZip, path: string) => {
 };
 
 describe("Word export", () => {
+  it.each([1, 2] as const)(
+    'embeds Mermaid previews without losing source, comments or normal code (schema %s)',
+    async (schemaVersion) => {
+      const { state } = makeEditor(
+        schemaVersion,
+        '<pre data-language="mermaid"><code>graph LR; A--&gt;B</code></pre>' +
+          '<pre data-language="mermaid"><code>invalid diagram</code></pre>' +
+          '<pre data-language="javascript"><code>const x = 1;</code></pre>',
+      );
+      const bytes = Uint8Array.from(
+        Buffer.from(
+          'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAACklEQVR4nGNgAAIAAAUAAY5sPOUAAAAASUVORK5CYII=',
+          'base64',
+        ),
+      );
+      vi.mocked(renderMermaid).mockImplementation(async (_id, source) => {
+        if (source === 'invalid diagram') throw new Error('Invalid Mermaid');
+        return {
+          diagramType: 'flowchart',
+          svg: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 80"><rect width="160" height="80"/></svg>',
+        };
+      });
+      vi.stubGlobal('Blob', NodeBlob);
+      vi.stubGlobal(
+        'Image',
+        class {
+          naturalWidth = 320;
+          naturalHeight = 160;
+          async decode() {}
+        },
+      );
+      const context = vi
+        .spyOn(HTMLCanvasElement.prototype, 'getContext')
+        .mockImplementation(
+          () => ({ drawImage: vi.fn() }) as unknown as CanvasRenderingContext2D,
+        );
+      const toBlob = vi
+        .spyOn(HTMLCanvasElement.prototype, 'toBlob')
+        .mockImplementation((callback) =>
+          callback(
+            new NodeBlob([bytes], { type: 'image/png' }) as unknown as Blob,
+          ),
+        );
+      let from = 0;
+      state.doc.descendants((node, pos) => {
+        if (node.isText && node.text?.includes('graph LR')) from = pos;
+      });
+      try {
+        const word = await prepareDocx(
+          [
+            {
+              doc: state.doc,
+              threads: [
+                {
+                  author: 'Alex',
+                  text: 'Diagram source',
+                  replies: [],
+                  range: { from, to: from + 8 },
+                },
+              ],
+            },
+          ],
+          'Mermaid',
+        );
+        const zip = await JSZip.loadAsync(await Packer.toBuffer(word));
+        const document = await xml(zip, 'word/document.xml');
+        const parts = zip.file(/^word\/media\/.+\.png$/);
+        expect(parts).toHaveLength(1);
+        expect(await parts[0].async('uint8array')).toEqual(bytes);
+        expect(document.getElementsByTagName('w:drawing')).toHaveLength(1);
+        const [anchor] = [
+          ...document.getElementsByTagName('w:commentRangeStart'),
+        ];
+        expect(anchor.nextElementSibling?.textContent).toBe('graph LR');
+        const paragraphs = [...document.getElementsByTagName('w:p')];
+        expect(paragraphs.map((p) => p.textContent)).toEqual([
+          '',
+          'graph LR; A-->B',
+          'invalid diagram',
+          'const x = 1;',
+          '',
+        ]);
+        expect(
+          document.getElementsByTagName('wp:extent')[0].getAttribute('cx'),
+        ).toBe('1524000');
+      } finally {
+        context.mockRestore();
+        toBlob.mockRestore();
+        vi.mocked(renderMermaid).mockReset();
+      }
+    },
+  );
+
   it.each([1, 2] as const)(
     'keeps code line breaks, tabs, and an explicit page break (schema %s)',
     async (schemaVersion) => {

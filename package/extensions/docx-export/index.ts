@@ -38,7 +38,12 @@ import {
   PAGE_MARGIN,
   type Orientation,
 } from '../pagination/page-grid';
-import { collectDocxImages, imageRunFor, isDocxImage } from './images';
+import {
+  collectDocxImages,
+  imageRunFor,
+  isDocxImage,
+  isDocxMermaid,
+} from './images';
 import { docxSpacing, fontSizeInHalfPoints, pxToTwips } from './formatting';
 
 type DocxOptions = {
@@ -445,6 +450,16 @@ function writeDocxTab(
       return;
     }
     if (node.isTextblock) {
+      const diagram = isDocxMermaid(node) ? images.get(node) : undefined;
+      if (diagram) {
+        // Keep the editable source below, including its comment anchors.
+        output.push(
+          new Paragraph({
+            spacing: docxSpacing({}, nestedGapPoints),
+            children: [imageRunFor(node, diagram, availableWidth)],
+          }),
+        );
+      }
       const headingIndex =
         type === 'heading' ? Number(node.attrs.level) - 1 : -1;
       const size =
