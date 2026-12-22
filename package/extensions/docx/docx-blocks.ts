@@ -1,17 +1,9 @@
-import type JSZip from "jszip";
-
 const WORD_NS = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
 const GOOGLE_CODE_START = "\uEC03";
 const GOOGLE_CODE_END = "\uEC02";
 
 // Mammoth tests for the presence of tblHeader, ignoring an explicit off value.
-export async function removeDisabledDocxTableHeaders(
-  zip: JSZip,
-): Promise<boolean> {
-  const xml = await zip.file("word/document.xml")?.async("string");
-  if (!xml?.includes("tblHeader")) return false;
-
-  const doc = new DOMParser().parseFromString(xml, "application/xml");
+export function removeDisabledDocxTableHeaders(doc: Document): boolean {
   const disabled = Array.from(
     doc.getElementsByTagNameNS(WORD_NS, "tblHeader"),
   ).filter((header) => {
@@ -26,7 +18,6 @@ export async function removeDisabledDocxTableHeaders(
   });
   if (!disabled.length) return false;
   disabled.forEach((header) => header.remove());
-  zip.file("word/document.xml", new XMLSerializer().serializeToString(doc));
   return true;
 }
 

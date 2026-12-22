@@ -33,6 +33,153 @@ export const DOCX_STYLE_MAP = [
   "highlight => mark",
 ];
 
+export async function prepareDocxImport(original: ArrayBuffer, withComments = true) {
+  const skipped = new Set<DocxSkippedContent>();
+  const archive = await (await import("jszip")).default.loadAsync(
+    original,
+  );
+  const documentXml = await archive.file("word/document.xml")?.async("string");
+  if (!documentXml) throw new Error("Missing Word document body");
+  const document = new DOMParser().parseFromString(documentXml, "application/xml");
+  if (document.getElementsByTagName("parsererror").length)
+    throw new Error("Invalid Word document body");
+  const fidelity = await prepareDocxFidelity(archive, document);
+  if (fidelity.layoutLimited) skipped.add("unsupported page layout");
+  if (fidelity.trackedChanges) skipped.add("revision history (final text kept)");
+  if (
+    withComments && archive.file(/^word\/vbaProject\.bin$/i).length
+  )
+    skipped.add("macros");
+  const prepared = withComments
+    ? await (
+        await import("./docx-comments")
+      ).prepareDocxCommentMarkers(archive, document)
+    : null;
+  let arrayBuffer = original;
+  if (prepared || fidelity.changed) {
+    archive.file("word/document.xml", new XMLSerializer().serializeToString(document), { compression: "STORE" });
+    arrayBuffer = await archive.generateAsync({ type: "arraybuffer", compression: "DEFLATE", compressionOptions: { level: 1 } });
+  }
+  const { default: mammoth } = await import("mammoth");
+
+  const { value: extractedHtml, messages } =
+    await mammoth.convertToHtml(
+      { arrayBuffer },
+      {
+        styleMap: DOCX_STYLE_MAP,
+        // Off by default. Empty paragraphs must survive for the
+        // spacing pass below to line up one-to-one with the w:p
+        // elements — and a blank line the author typed is content.
+        ignoreEmptyParagraphs: false,
+        convertImage: (mammoth as any).images.inline(
+          async (element: any) => {
+            try {
+              const buffer = await element.read("base64");
+              return {
+                src: `data:${element.contentType};base64,${buffer}`,
+              };
+            } catch (error) {
+              skipped.add("images");
+              throw error;
+            }
+          },
+        ),
+      },
+    );
+  for (const { message } of messages) {
+    // Only surface known omissions, not Mammoth's advisory
+    // messages about styling or content it successfully rendered.
+    if (
+      /^An unrecognised element was ignored: (?:o:OLEObject|w:altChunk|w:control|a:audioFile|a:videoFile)$/.test(
+        message,
+      )
+    )
+      skipped.add("embedded objects");
+    if (
+      message === "Could not find image file for a:blip element" ||
+      message ===
+        "A v:imagedata element without a relationship ID was ignored"
+    )
+      skipped.add("images");
+  }
+
+  // Mammoth is a semantic converter and drops w:spacing entirely,
+  // so the spacing is read from the same buffer and zipped back on.
+  const spacedHtml = await readDocxSpacingFromArchive(
+    arrayBuffer,
+    extractedHtml,
+    archive,
+    document,
+  );
+
+  return { html: fidelity.restoreHtml(spacedHtml), prepared, skipped };
+}
+
+export async function applyDocxImport(
+  editor: Editor,
+  { html, prepared, skipped }: Awaited<ReturnType<typeof prepareDocxImport>>,
+  ipfsImageUploadFn?: (file: File) => Promise<IpfsImageUploadResponse>,
+  getTarget = (): Editor | null => editor,
+) {
+  let ranges: ReturnType<
+    NonNullable<typeof prepared>["stripMarkers"]
+  > = [];
+  let target: Editor = editor;
+  const imported = await handleMarkdownContent(
+    editor.view,
+    html,
+    ipfsImageUploadFn,
+    {
+      resolveView: () => {
+        const live = getTarget();
+        if (!live) return null;
+        target = live;
+        return live.view;
+      },
+      preserveEmptyParagraphs: true,
+      preserveLiteralText: true,
+      beforeDispatch: prepared
+        ? (tr) => {
+            ranges = prepared.stripMarkers(tr);
+          }
+        : undefined,
+    },
+  );
+  if (!imported) return null;
+  const type = ranges.length
+    ? ySyncPluginKey.getState(target.state)?.type
+    : undefined;
+  const tabId = type?.doc
+    ? [...type.doc.share.entries()].find(([, fragment]) =>
+        Object.is(fragment, type),
+      )?.[0]
+    : undefined;
+  const comments = tabId
+    ? ranges.flatMap(({ from, to, ...comment }) => {
+        const anchor = createCommentAnchorFromEditor(
+          target,
+          from,
+          to,
+        );
+        return anchor
+          ? [
+              {
+                ...comment,
+                tabId,
+                anchorFrom: fromUint8Array(
+                  encodeRelativePosition(anchor.anchorFrom),
+                ),
+                anchorTo: fromUint8Array(
+                  encodeRelativePosition(anchor.anchorTo),
+                ),
+              },
+            ]
+          : [];
+      })
+    : [];
+  return { comments, skipped: [...skipped] };
+}
+
 declare module "@tiptap/core" {
   interface Commands {
     uploadDocxFile: {
@@ -128,113 +275,13 @@ export const DocxFileHandler = Extension.create({
 
             try {
               const original = await file.arrayBuffer();
-              const skipped = new Set<DocxSkippedContent>();
-              const archive = await (await import("jszip")).default.loadAsync(
-                original,
-              );
-              const fidelity = await prepareDocxFidelity(archive);
-              if (fidelity.layoutLimited) skipped.add("unsupported page layout");
-              if (fidelity.trackedChanges) skipped.add("revision history (final text kept)");
-              if (
-                onDocxImport && archive.file(/^word\/vbaProject\.bin$/i).length
-              )
-                skipped.add("macros");
-              const prepared = onDocxImport
-                ? await (
-                    await import("./docx-comments")
-                  ).prepareDocxComments(original, archive)
-                : null;
-              const arrayBuffer =
-                prepared?.arrayBuffer ??
-                (fidelity.changed
-                  ? await archive.generateAsync({
-                      type: "arraybuffer",
-                      compression: "DEFLATE",
-                    })
-                  : original);
-              const { default: mammoth } = await import("mammoth");
-
-              const { value: extractedHtml, messages } =
-                await mammoth.convertToHtml(
-                  { arrayBuffer },
-                  {
-                    styleMap: DOCX_STYLE_MAP,
-                    // Off by default. Empty paragraphs must survive for the
-                    // spacing pass below to line up one-to-one with the w:p
-                    // elements — and a blank line the author typed is content.
-                    ignoreEmptyParagraphs: false,
-                    convertImage: (mammoth as any).images.inline(
-                      async (element: any) => {
-                        try {
-                          const buffer = await element.read("base64");
-                          return {
-                            src: `data:${element.contentType};base64,${buffer}`,
-                          };
-                        } catch (error) {
-                          skipped.add("images");
-                          throw error;
-                        }
-                      },
-                    ),
-                  },
-                );
-              for (const { message } of messages) {
-                // Only surface known omissions, not Mammoth's advisory
-                // messages about styling or content it successfully rendered.
-                if (
-                  /^An unrecognised element was ignored: (?:o:OLEObject|w:altChunk|w:control|a:audioFile|a:videoFile)$/.test(
-                    message,
-                  )
-                )
-                  skipped.add("embedded objects");
-                if (
-                  message === "Could not find image file for a:blip element" ||
-                  message ===
-                    "A v:imagedata element without a relationship ID was ignored"
-                )
-                  skipped.add("images");
-              }
-
-              // Mammoth is a semantic converter and drops w:spacing entirely,
-              // so the spacing is read from the same buffer and zipped back on.
-              const spacedHtml = await readDocxSpacingFromArchive(
-                arrayBuffer,
-                extractedHtml,
-                archive,
-              );
-
-              // A blank line the author typed is content — which is why
-              // mammoth is asked for them above. handleMarkdownContent strips
-              // empty paragraphs by default (markdown-it invents its own), so
-              // opt out here or the whole ignoreEmptyParagraphs pass is undone.
-              // preserveLiteralText: this is HTML, not markdown. A tilde,
-              // caret or asterisk the author typed is text — reinterpreting it
-              // is what subscripted whole lines of dialogue.
-              let ranges: ReturnType<
-                NonNullable<typeof prepared>["stripMarkers"]
-              > = [];
-              let target: Editor = loadingEditor;
-              const imported = await handleMarkdownContent(
-                view,
-                fidelity.restoreHtml(spacedHtml),
+              const result = await applyDocxImport(
+                loadingEditor,
+                await prepareDocxImport(original, Boolean(onDocxImport)),
                 ipfsImageUploadFn,
-                {
-                  resolveView: () => {
-                    const live = getTarget();
-                    if (!live) return null;
-                    target = live;
-                    return live.view;
-                  },
-                  preserveEmptyParagraphs: true,
-                  preserveLiteralText: true,
-                  beforeDispatch: prepared
-                    ? (tr) => {
-                        ranges = prepared.stripMarkers(tr);
-                      }
-                    : undefined,
-                },
+                getTarget,
               );
-              if (!imported) {
+              if (!result) {
                 onError?.(
                   getTarget()
                     ? "No content could be added from this Word file."
@@ -242,41 +289,9 @@ export const DocxFileHandler = Extension.create({
                 );
                 return;
               }
-              const type = ranges.length
-                ? ySyncPluginKey.getState(target.state)?.type
-                : undefined;
-              const tabId = type?.doc
-                ? [...type.doc.share.entries()].find(([, fragment]) =>
-                    Object.is(fragment, type),
-                  )?.[0]
-                : undefined;
-              const comments = tabId
-                ? ranges.flatMap(({ from, to, ...comment }) => {
-                    const anchor = createCommentAnchorFromEditor(
-                      target,
-                      from,
-                      to,
-                    );
-                    return anchor
-                      ? [
-                          {
-                            ...comment,
-                            tabId,
-                            anchorFrom: fromUint8Array(
-                              encodeRelativePosition(anchor.anchorFrom),
-                            ),
-                            anchorTo: fromUint8Array(
-                              encodeRelativePosition(anchor.anchorTo),
-                            ),
-                          },
-                        ]
-                      : [];
-                  })
-                : [];
-              if (skipped.size)
-                onDocxImport?.(comments.length ? comments : undefined, [
-                  ...skipped,
-                ]);
+              const { comments, skipped } = result;
+              if (skipped.length)
+                onDocxImport?.(comments.length ? comments : undefined, skipped);
               else if (comments.length) onDocxImport?.(comments);
               else onDocxImport?.();
             } catch (err: any) {

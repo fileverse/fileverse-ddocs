@@ -119,20 +119,27 @@ function restoreBreaks(doc: Document, marker: string) {
   }
 }
 
-export async function prepareDocxLayout(zip: JSZip): Promise<{
+export async function prepareDocxLayout(zip: JSZip) {
+  const xml = await zip.file('word/document.xml')?.async('string');
+  const doc = xml ? new DOMParser().parseFromString(xml, 'application/xml') : null;
+  const layout = prepareDocxLayoutInDocument(doc);
+  if (layout.changed && doc) {
+    zip.file('word/document.xml', new XMLSerializer().serializeToString(doc));
+  }
+  return layout;
+}
+
+export function prepareDocxLayoutInDocument(doc: Document | null): {
   changed: boolean;
   limited: boolean;
   restoreHtml: (html: string) => string;
-}> {
+} {
   const unchanged = {
     changed: false,
     limited: false,
     restoreHtml: (html: string) => html,
   };
-  const xml = await zip.file('word/document.xml')?.async('string');
-  if (!xml || !/(?:\bbr|\banchor|\bcols)\b/.test(xml)) return unchanged;
-  const doc = new DOMParser().parseFromString(xml, 'application/xml');
-  if (doc.getElementsByTagName('parsererror').length) return unchanged;
+  if (!doc || doc.getElementsByTagName('parsererror').length) return unchanged;
 
   const prefix = `\uE000layout${crypto.randomUUID().replace(/-/g, '')}:`;
   const breakMarker = `${prefix}page\uE001`;
@@ -195,7 +202,6 @@ export async function prepareDocxLayout(zip: JSZip): Promise<{
   }
 
   if (!hasPageBreak && !images.size) return { ...unchanged, limited };
-  zip.file('word/document.xml', new XMLSerializer().serializeToString(doc));
   return {
     changed: true,
     limited,

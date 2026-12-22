@@ -4,31 +4,31 @@ import {
   restoreDocxBlocks,
 } from './docx-blocks';
 import {
-  preserveDocxMath,
+  preserveDocxMathInDocument,
   restoreDocxHeadingLinks,
   restoreDocxMath,
 } from './docx-content-fidelity';
-import { prepareDocxLayout } from './docx-layout-fidelity';
+import { prepareDocxLayoutInDocument } from './docx-layout-fidelity';
 import { readDocxRunningText } from './docx-running-text';
 
 /** Prepare only an in-memory copy before Mammoth reads it. */
-export async function prepareDocxFidelity(archive: JSZip) {
-  const headersChanged = await removeDisabledDocxTableHeaders(archive);
-  const original = await archive.file('word/document.xml')?.async('string');
+export async function prepareDocxFidelity(archive: JSZip, document: Document) {
+  const headersChanged = removeDisabledDocxTableHeaders(document);
   const formulas = new Map<string, { latex: string; fallback: string }>();
   const key = crypto.randomUUID();
-  const math = original && preserveDocxMath(original, (latex, fallback) => {
+  const mathChanged = preserveDocxMathInDocument(document, (latex, fallback) => {
     const marker = `\uE000docxmath${key}:${formulas.size}\uE001`;
     formulas.set(marker, { latex, fallback });
     return marker;
   });
-  const mathChanged = math !== undefined && math !== original;
-  if (mathChanged) archive.file('word/document.xml', math);
-  const layout = await prepareDocxLayout(archive);
-  const runningText = original?.match(/(?:header|footer)Reference\b/)
-    ? await readDocxRunningText(archive)
+  const layout = prepareDocxLayoutInDocument(document);
+  const ns = document.documentElement.namespaceURI;
+  const hasWordElement = (name: string) =>
+    document.getElementsByTagNameNS(ns, name).length > 0;
+  const runningText = hasWordElement('headerReference') || hasWordElement('footerReference')
+    ? await readDocxRunningText(archive, document)
     : '';
-  const trackedChanges = /<w:(?:ins|del)(?=[\s>])/.test(original ?? '');
+  const trackedChanges = hasWordElement('ins') || hasWordElement('del');
   return {
     trackedChanges,
     layoutLimited: layout.limited,

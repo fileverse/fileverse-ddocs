@@ -64,13 +64,13 @@ function readParagraphs(root: Element): string[] {
 }
 
 /** Read only referenced, internal Word headers/footers; return labeled body HTML. */
-export async function readDocxRunningText(zip: JSZip): Promise<string> {
+export async function readDocxRunningText(zip: JSZip, documentDom?: Document): Promise<string> {
   const parser = new DOMParser();
   const read = async (path: string) => {
     const xml = await zip.file(path)?.async('string');
     return xml ? parser.parseFromString(xml, 'application/xml') : null;
   };
-  const source = await read('word/document.xml');
+  const source = documentDom ?? await read('word/document.xml');
   if (!source) return '';
   const sections = Array.from(source.getElementsByTagNameNS(WORD, 'sectPr'));
   if (!sections.length) return '';

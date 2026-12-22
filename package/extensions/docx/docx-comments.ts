@@ -135,19 +135,28 @@ export async function prepareDocxComments(
   archive?: JSZip,
 ) {
   const zip = archive ?? (await JSZip.loadAsync(arrayBuffer));
-  const commentsFile = zip.file("word/comments.xml");
-  const documentFile = zip.file("word/document.xml");
-  if (!commentsFile || !documentFile) return null;
+  const documentXml = await zip.file("word/document.xml")?.async("string");
+  const doc = documentXml && parseXml(documentXml);
+  if (!doc) return null;
+  const prepared = await prepareDocxCommentMarkers(zip, doc);
+  if (!prepared) return null;
+  zip.file("word/document.xml", new XMLSerializer().serializeToString(doc), { compression: "STORE" });
+  return {
+    arrayBuffer: await zip.generateAsync({ type: "arraybuffer", compression: "DEFLATE", compressionOptions: { level: 1 } }),
+    ...prepared,
+  };
+}
 
-  const [commentsXml, documentXml, extendedXml] = await Promise.all([
+export async function prepareDocxCommentMarkers(zip: JSZip, doc: Document) {
+  const commentsFile = zip.file("word/comments.xml");
+  if (!commentsFile) return null;
+  const [commentsXml, extendedXml] = await Promise.all([
     commentsFile.async("string"),
-    documentFile.async("string"),
     zip.file("word/commentsExtended.xml")?.async("string"),
   ]);
   const commentsDoc = parseXml(commentsXml);
-  const doc = parseXml(documentXml);
   const extendedDoc = extendedXml ? parseXml(extendedXml) : null;
-  if (!doc || !commentsDoc || (extendedXml && !extendedDoc)) return null;
+  if (!commentsDoc || (extendedXml && !extendedDoc)) return null;
   const comments = readComments(commentsDoc, extendedDoc);
   if (!comments.size) return null;
 
@@ -174,12 +183,7 @@ export async function prepareDocxComments(
     markers.push({ id, edge });
   }
   if (!markers.length) return null;
-  zip.file("word/document.xml", new XMLSerializer().serializeToString(doc));
   return {
-    arrayBuffer: await zip.generateAsync({
-      type: "arraybuffer",
-      compression: "DEFLATE",
-    }),
     stripMarkers(transaction: Transaction) {
       return stripDocxCommentMarkers(transaction, prefix, markers, comments);
     },
@@ -213,17 +217,18 @@ export function stripDocxCommentMarkers(
 
   // Remove markers before dispatch so they never reach Yjs, editor content,
   // autosave, collaborators, or a separate undo step.
-  const stepCount = transaction.steps.length;
   for (const { from, to } of found.slice().reverse())
     transaction.delete(from, to);
   if (transaction.doc.textContent.includes(prefix)) {
     throw new Error("DOCX comment markers could not be removed");
   }
-  const mapping = transaction.mapping.slice(stepCount);
   const positions = new Map<string, { start: number[]; end: number[] }>();
-  for (const { marker, from } of found) {
+  // Descendants yields markers in document order; only previous removals affect an offset.
+  let removed = 0;
+  for (const { marker, from, to } of found) {
     const range = positions.get(marker.id) ?? { start: [], end: [] };
-    range[marker.edge].push(mapping.map(from));
+    range[marker.edge].push(from - removed);
+    removed += to - from;
     positions.set(marker.id, range);
   }
   return Array.from(positions).flatMap(([id, { start, end }]) => {

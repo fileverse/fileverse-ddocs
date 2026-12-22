@@ -436,12 +436,12 @@ function readOrderedListStarts(xml?: string): Map<string, number> {
  * blocks in, which is what makes them zippable.
  */
 export const readDocxSpacing = (
-  documentXml: string,
+  documentXml: string | Document,
   stylesXml: string,
   numberingXml?: string,
 ): DocxParagraphSpacing[] => {
   const styles = readStyles(stylesXml);
-  const doc = parseXml(documentXml);
+  const doc = typeof documentXml === "string" ? parseXml(documentXml) : documentXml;
   const starts = readOrderedListStarts(numberingXml);
 
   return Array.from(doc.getElementsByTagName('w:p'))
@@ -749,11 +749,12 @@ export const readDocxSpacingFromArchive = async (
   arrayBuffer: ArrayBuffer,
   html: string,
   archive?: JSZip,
+  document?: Document,
 ): Promise<string> => {
   try {
     const zip = archive ?? (await JSZip.loadAsync(arrayBuffer));
 
-    const documentXml = await zip.file('word/document.xml')?.async('string');
+    const documentXml = document ?? await zip.file('word/document.xml')?.async('string');
     if (!documentXml) return html;
 
     // styles.xml is optional — a document can carry direct formatting only.

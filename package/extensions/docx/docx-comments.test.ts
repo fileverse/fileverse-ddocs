@@ -6,10 +6,11 @@ import {
   ySyncPluginKey,
   relativePositionToAbsolutePosition,
 } from "@tiptap/y-tiptap";
-import { Doc } from "yjs";
+import { applyUpdate, decodeRelativePosition, Doc } from "yjs";
+import { toUint8Array } from "js-base64";
 import JSZip from "jszip";
 import mammoth from "mammoth";
-import { getHeadlessExtensions } from "../../hooks/use-headless-editor";
+import { createHeadlessEditorRuntime, getHeadlessExtensions } from "../../hooks/use-headless-editor";
 import { createCommentAnchorFromEditor } from "../comment/comment-decoration-plugin";
 import { handleMarkdownContent } from "../mardown-paste-handler";
 import { prepareDocxComments, type DocxImportedComment } from "./docx-comments";
@@ -401,3 +402,68 @@ it.runIf(Boolean(fullQaPath)).each([1, 2])(
     expect(skipped).toEqual(expect.arrayContaining(["unsupported page layout", "revision history (final text kept)"]));
   },
 );
+
+it.each([1, 2])("returns durable default-tab anchors and warnings from headless DOCX schema %i", async (schemaVersion) => {
+  const data = await fixture(
+    `<w:p>${run("same phrase, then ")}${range(1, run("same phrase"))}</w:p><w:sectPr><w:cols w:num="2"/></w:sectPr>`,
+    comment(1, "Alice", "12345678") +
+      comment(2, "Bob", "23456789"),
+    '<w15:commentEx w15:paraId="23456789" w15:paraIdParent="12345678"/>',
+  );
+  const file = new File([], "comment.docx");
+  Object.defineProperty(file, "arrayBuffer", { value: async () => data });
+  const runtime = createHeadlessEditorRuntime();
+  const upload = vi.fn();
+  const result = await runtime.getDocxImportResult(file, upload, { schemaVersion });
+  expect(result?.skipped).toContain("unsupported page layout");
+  expect(result?.comments).toHaveLength(1);
+  const [thread] = result!.comments;
+  expect(thread).toMatchObject({ author: "Alice", selectedContent: "same phrase", tabId: "default", replies: [{ author: "Bob", content: "A note" }] });
+
+  const ydoc = new Doc();
+  applyUpdate(ydoc, toUint8Array(result!.content));
+  const editor = new Editor({ extensions: getHeadlessExtensions({ ydoc, schemaVersion, field: "default" }) });
+  teardown.push(() => { editor.destroy(); ydoc.destroy(); });
+  const { type, binding } = ySyncPluginKey.getState(editor.state);
+  const resolve = (anchor: string) => relativePositionToAbsolutePosition(
+    ydoc, type, decodeRelativePosition(toUint8Array(anchor)), binding.mapping,
+  );
+  expect(editor.state.doc.textContent).toBe("same phrase, then same phrase");
+  expect(editor.state.doc.textBetween(0, resolve(thread.anchorFrom)!)).toBe("same phrase, then ");
+  expect(editor.state.doc.textBetween(resolve(thread.anchorFrom)!, resolve(thread.anchorTo)!)).toBe("same phrase");
+
+  const legacy = await runtime.getYjsContentFromDocx(file, upload, { schemaVersion });
+  expect(typeof legacy).toBe("string");
+});
+
+it("preserves nested and adjacent comment positions in document order", async () => {
+  const { editor } = makeEditor(2);
+  const data = await fixture(
+    `<w:p>${run("prefix ")}${range(1, run("alpha ") + range(2, run("beta")) + run(" gamma"))}${range(3, run(" delta"))}</w:p>`,
+    comment(1, "Alice", "12345678") + comment(2, "Bob", "ABCDEF12") + comment(3, "Carol", "ABCDEF34"),
+  );
+  const imports = await importWithComments(editor, data);
+  expect(imports.map(({ author, from, to }) => [author, editor.state.doc.textBetween(0, from), editor.state.doc.textBetween(from, to)])).toEqual([
+    ["Alice", "prefix ", "alpha beta gamma"],
+    ["Bob", "prefix alpha ", "beta"],
+    ["Carol", "prefix alpha beta gamma", " delta"],
+  ]);
+});
+
+it("parses the main Word XML once outside Mammoth", async () => {
+  const data = await fixture(
+    `<w:p>${range(1, run("anchor"))}</w:p><w:sectPr><w:cols w:num="2"/></w:sectPr>`,
+    comment(1, "Alice", "12345678"),
+  );
+  const parser = vi.spyOn(DOMParser.prototype, "parseFromString");
+  try {
+    const { editor } = makeEditor(2);
+    await runWordImport(editor, data);
+    const mainDocumentParses = parser.mock.calls.filter(([xml, type]) =>
+      type === "application/xml" && xml.includes("<w:document"),
+    );
+    expect(mainDocumentParses).toHaveLength(1);
+  } finally {
+    parser.mockRestore();
+  }
+});

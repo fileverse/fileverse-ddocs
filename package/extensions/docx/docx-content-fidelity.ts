@@ -90,7 +90,16 @@ export function preserveDocxMath(
     fallback,
 ): string {
   const doc = new DOMParser().parseFromString(xml, "application/xml");
-  if (doc.documentElement.namespaceURI !== WORD) return xml;
+  return preserveDocxMathInDocument(doc, toMarker)
+    ? new XMLSerializer().serializeToString(doc)
+    : xml;
+}
+
+export function preserveDocxMathInDocument(
+  doc: Document,
+  toMarker: (latex: string, fallback: string) => string,
+): boolean {
+  if (doc.documentElement.namespaceURI !== WORD) return false;
   let changed = false;
   for (const eq of Array.from(doc.getElementsByTagNameNS(MATH, "oMath"))) {
     const outer = eq.parentElement;
@@ -122,7 +131,7 @@ export function preserveDocxMath(
     target.replaceWith(run);
     changed = true;
   }
-  return changed ? new XMLSerializer().serializeToString(doc) : xml;
+  return changed;
 }
 
 export function restoreDocxMath(
