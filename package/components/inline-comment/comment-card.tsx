@@ -68,6 +68,17 @@ const UserDisplay = ({
   );
 };
 
+const ImportedCommentLabel = ({ hasNextReply = false }) => (
+  <p
+    className={cn(
+      'border-t custom-border pt-2 text-helper-text-sm italic color-text-secondary',
+      hasNextReply && 'pb-2',
+    )}
+  >
+    From imported document
+  </p>
+);
+
 export const CommentReply = ({
   commentId,
   replyId,
@@ -76,8 +87,8 @@ export const CommentReply = ({
   displayName,
   createdAt,
   isThreadResolved,
-  // isCommentDrawerContext,
-  // isLast,
+  isImported,
+  isLast,
 }: CommentReplyProps) => {
   // const dropdownRef = useRef<HTMLDivElement>(null);
   const [isCommentExpanded, setIsCommentExpanded] = useState(false);
@@ -210,6 +221,7 @@ export const CommentReply = ({
           </button>
         )}
       </div>
+      {isImported && <ImportedCommentLabel hasNextReply={!isLast} />}
       <DeleteConfirmOverlay
         isVisible={isDeleteOverlayVisible}
         title="Delete this reply ?"
@@ -311,6 +323,7 @@ export const CommentRepliesThread = ({
             reply={reply.content || ''}
             username={reply.username || ''}
             displayName={reply.displayName}
+            isImported={reply.isImported}
             createdAt={reply.createdAt || new Date()}
             isLast={index === displayedReplies.length - 1}
             isThreadResolved={isResolved}
@@ -341,6 +354,7 @@ export const CommentCard = (props: CommentCardProps) => {
     suggestionType,
     originalContent,
     suggestedContent,
+    isImported,
   } = props;
   // eslint-disable-next-line @typescript-eslint/no-unused-vars
   const { onDelete: _onDelete } = props;
@@ -556,6 +570,11 @@ export const CommentCard = (props: CommentCardProps) => {
             )
           )}
         </div>
+        {isImported && (
+          <ImportedCommentLabel
+            hasNextReply={shouldShowReplyThread && displayedReplies.length > 0}
+          />
+        )}
       </div>
 
       <CommentRepliesThread

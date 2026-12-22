@@ -72,6 +72,7 @@ export interface CommentReplyProps {
   displayName?: string;
   createdAt: Date;
   isLast: boolean;
+  isImported?: boolean;
   isThreadResolved?: boolean;
   isCommentDrawerContext?: boolean;
 }

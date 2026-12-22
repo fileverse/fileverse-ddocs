@@ -1,11 +1,16 @@
+export type {
+  DocxImportedComment,
+  DocxImportCallback,
+  DocxSkippedContent,
+} from "./extensions/docx/docx-comments";
 /* eslint-disable @typescript-eslint/no-explicit-any */
-import { TagType } from '@fileverse/ui';
-import { Extension, JSONContent } from '@tiptap/core';
-import { EditorProps } from '@tiptap/pm/view';
-import { Editor } from '@tiptap/react';
-import React, { SetStateAction } from 'react';
-import { IComment } from './extensions/comment';
-import { CollaborationProps } from './sync-local/types';
+import { TagType } from "@fileverse/ui";
+import { Extension, JSONContent } from "@tiptap/core";
+import { EditorProps } from "@tiptap/pm/view";
+import { Editor } from "@tiptap/react";
+import React, { SetStateAction } from "react";
+import { IComment } from "./extensions/comment";
+import { CollaborationProps } from "./sync-local/types";
 
 // Re-export collaboration types for consumer access via @fileverse-dev/ddoc/types
 export type {
@@ -18,13 +23,13 @@ export type {
   CollabError,
   CollabErrorCode,
   CollabStatus,
-} from './sync-local/types';
+} from "./sync-local/types";
 
 export const DdocEditorProps: EditorProps = {
   attributes: {
     class: `prose-lg prose-headings:font-display prose prose-p:my-2 prose-h1:my-2 prose-h2:my-2 prose-h3:my-2 prose-ul:my-2 prose-ol:my-2 max-w-none focus:outline-none w-full main-doc-editor`,
-    spellcheck: 'true',
-    suppressContentEditableWarning: 'true',
+    spellcheck: "true",
+    suppressContentEditableWarning: "true",
   },
 };
 
@@ -43,15 +48,15 @@ export type InlineCommentData = {
 };
 
 export type CommentMutationType =
-  | 'create'
-  | 'edit'
-  | 'resolve'
-  | 'unresolve'
-  | 'delete';
+  | "create"
+  | "edit"
+  | "resolve"
+  | "unresolve"
+  | "delete";
 
-export type SuggestionType = 'add' | 'replace' | 'delete' | 'link';
+export type SuggestionType = "add" | "replace" | "delete" | "link";
 
-export type SuggestionStructureType = 'block' | 'listItem' | 'soft' | 'text';
+export type SuggestionStructureType = "block" | "listItem" | "soft" | "text";
 
 export interface SuggestionMultilineStructure {
   version: 1;
@@ -106,14 +111,14 @@ export interface CustomModel {
 }
 
 export type ThemeKey =
-  | 'light'
-  | 'dark'
-  | 'theme-sepia'
-  | 'theme-pink'
-  | 'theme-green'
-  | 'theme-palm'
-  | 'theme-ultra-dark'
-  | 'theme-blue';
+  | "light"
+  | "dark"
+  | "theme-sepia"
+  | "theme-pink"
+  | "theme-green"
+  | "theme-palm"
+  | "theme-ultra-dark"
+  | "theme-blue";
 
 export interface ThemeVariantValue {
   light: string;
@@ -163,7 +168,7 @@ export interface DocumentStyling {
    * @default "portrait"
    * @example "portrait" | "landscape"
    */
-  orientation?: 'portrait' | 'landscape';
+  orientation?: "portrait" | "landscape";
 
   /**
    * Page setup
@@ -186,8 +191,8 @@ export interface DocumentStyling {
   customCSS?: string;
 }
 export type PageSetup = {
-  mode: 'pages' | 'pageless';
-  paper: 'a4' | 'letter';
+  mode: "pages" | "pageless";
+  paper: "a4" | "letter";
 };
 
 export type DdocEditorPrintHandle = {
@@ -307,9 +312,9 @@ export interface DdocProps extends CommentAccountProps {
   editorCanvasClassNames?: string;
   isCommentSectionOpen?: boolean;
   isPreviewMode?: boolean;
-  viewerMode?: 'suggest' | 'view-only';
+  viewerMode?: "suggest" | "view-only";
   /** Omit to hide the owner mode menu, or pass null for a blank draft that cannot suggest yet. */
-  onOwnerModeChange?: ((mode: 'edit' | 'suggest') => void) | null;
+  onOwnerModeChange?: ((mode: "edit" | "suggest") => void) | null;
   ensResolutionUrl?: string;
   /**
    * Storage-agnostic image upload function. Encrypts and stores the file on
@@ -423,7 +428,7 @@ export interface DdocProps extends CommentAccountProps {
   onTxtExport?: () => void;
   onOdtExport?: () => void;
   onExportError?: (error: unknown, context: ExportErrorContext) => void;
-  onDocxImport?: () => void;
+  onDocxImport?: import("./extensions/docx/docx-comments").DocxImportCallback;
   sharedSlidesLink?: string;
   documentName?: string;
   onInvalidContentError?: (e: unknown) => void;
@@ -460,11 +465,11 @@ export interface DdocProps extends CommentAccountProps {
 }
 
 export type SchemaStampGuardEvent =
-  | { kind: 'blocked'; preferredSchemaVersion: number }
-  | { kind: 'reverted'; preferredSchemaVersion: number }
+  | { kind: "blocked"; preferredSchemaVersion: number }
+  | { kind: "reverted"; preferredSchemaVersion: number }
   // Mounted as "owner, no collab, no body" without isNewDocument: the old
   // inference would have stamped; now the doc opens unstamped (TEC-3272).
-  | { kind: 'unasserted-new'; preferredSchemaVersion: number };
+  | { kind: "unasserted-new"; preferredSchemaVersion: number };
 
 export interface IEditorSelectionData {
   from: number;

@@ -1,7 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { Editor, Extension, InputRule } from '@tiptap/core';
 import MarkdownIt from 'markdown-it';
-import { Plugin, TextSelection } from 'prosemirror-state';
+import { Plugin, TextSelection, type Transaction } from 'prosemirror-state';
 import DOMPurify from 'dompurify';
 import {
   Fragment,
@@ -1541,6 +1541,8 @@ export async function handleMarkdownContent(
      *  literal `*`, `^` and `~` survive. DOCX import sets this: a tilde the
      *  author typed is text, not formatting. */
     preserveLiteralText?: boolean;
+    resolveView?: () => typeof view | null;
+    beforeDispatch?: (transaction: Transaction) => void;
   },
 ) {
   // Remove YAML frontmatter before parsing
@@ -1589,7 +1591,11 @@ export async function handleMarkdownContent(
   let convertedHtml: string;
   try {
     if (options?.breaks) markdownIt.set({ breaks: true });
-    convertedHtml = markdownIt.render(cleanMarkdown);
+    // DOCX already supplies HTML. Markdown parsing can split a <pre>
+    // after a blank code line when it follows other HTML on the same line.
+    convertedHtml = options?.preserveLiteralText
+      ? cleanMarkdown
+      : markdownIt.render(cleanMarkdown);
   } finally {
     if (options?.breaks) markdownIt.set({ breaks: false });
   }
@@ -1808,6 +1814,14 @@ export async function handleMarkdownContent(
   // Parse the sanitized HTML string into DOM nodes
   const domContent = parser.parseFromString(convertedHtml, 'text/html').body;
 
+  // File conversion can await uploads while the active tab's editor remounts.
+  // Resolve its live view before parsing nodes against that editor's schema.
+  if (options?.resolveView) {
+    const target = options.resolveView();
+    if (!target) return false;
+    view = target;
+  }
+
   // Convert the DOM nodes to ProseMirror nodes using ProseMirror's DOMParser
   const proseMirrorNodes = ProseMirrorDOMParser.fromSchema(
     view.state.schema,
@@ -1863,6 +1877,7 @@ export async function handleMarkdownContent(
   const finalDoc = proseMirrorNodes.copy(Fragment.fromArray(newChildren));
 
   // Insert the content and apply the transaction.
+  const previousDoc = view.state.doc;
   const transaction = view.state.tr;
   if (options?.replaceAll) {
     // Replace the WHOLE document, addressed by range — not by selection.
@@ -1873,7 +1888,9 @@ export async function handleMarkdownContent(
   } else {
     transaction.replaceSelectionWith(finalDoc, false);
   }
+  options?.beforeDispatch?.(transaction);
   view.dispatch(transaction);
+  return !view.state.doc.eq(previousDoc);
 }
 
 export default MarkdownPasteHandler;

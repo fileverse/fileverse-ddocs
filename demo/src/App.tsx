@@ -56,6 +56,7 @@ import {
   CollabState,
   SerializedCommentAnchor,
   CommentMutationMeta,
+  DocxImportCallback,
 } from '../../package/types';
 import {
   getKeyFromURLParams,
@@ -536,6 +537,30 @@ function App() {
       setInitialCommentAnchors((prev) => [...prev, anchor]);
     }
   };
+  const handleDocxImport: DocxImportCallback = (comments) => {
+    for (const comment of comments ?? []) {
+      const { author, anchorFrom, anchorTo, replies, ...data } = comment;
+      handleNewComment(
+        {
+          ...data,
+          id: generateDocId(),
+          username,
+          displayName: author,
+          isImported: true,
+          replies: replies?.map(({ author: displayName, content }) => ({
+            id: generateDocId(),
+            username,
+            displayName,
+            isImported: true,
+            content,
+            createdAt: new Date(),
+          })),
+          createdAt: new Date(),
+        },
+        { type: 'create', anchorFrom, anchorTo },
+      );
+    }
+  };
   const handleResolveComment = (commentId: string) => {
     setInitialComment(
       initialComments.map((comment) =>
@@ -671,6 +696,7 @@ function App() {
           editorRef.current?.exportCurrentTabOrOpenExportModal(format),
         exportMarkdown: () =>
           editorRef.current?.exportContentAsMarkDown(title || 'Untitled'),
+        onDocxImport: handleDocxImport,
         onError: (msg) =>
           toast({
             title: 'Error',
@@ -1081,7 +1107,7 @@ function App() {
           onPdfExport={(): void => {}}
           onHtmlExport={(): void => {}}
           onTxtExport={(): void => {}}
-          onDocxImport={(): void => {}}
+          onDocxImport={handleDocxImport}
           initialComments={initialComments}
           onCommentReply={handleReplyOnComment}
           onNewComment={handleNewComment}

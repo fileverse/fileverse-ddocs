@@ -14,8 +14,7 @@ import {
   SCHEMA_VERSION_META_KEY,
 } from '../utils/schema-version';
 import { handleMarkdownContent } from '../extensions/mardown-paste-handler';
-import { DOCX_STYLE_MAP } from '../extensions/docx/docx-import';
-import { readDocxSpacingFromArchive } from '../extensions/docx/docx-spacing';
+import { applyDocxImport, prepareDocxImport } from '../extensions/docx/docx-import';
 import { IpfsImageUploadResponse } from '../types';
 import { CommentExtension as Comment } from '../extensions/comment';
 import {
@@ -344,76 +343,41 @@ export const createHeadlessEditorRuntime = (props?: UseHeadlessEditorProps) => {
     return null;
   }
 
+  async function getDocxImportResult(
+    file: File,
+    ipfsImageUploadFn: (file: File) => Promise<IpfsImageUploadResponse>,
+    options?: { schemaVersion?: number },
+  ) {
+    if (
+      file.type !==
+        'application/vnd.openxmlformats-officedocument.wordprocessingml.document' &&
+      !file.name.endsWith('.docx')
+    ) return null;
+
+    try {
+      const prepared = await prepareDocxImport(await file.arrayBuffer());
+      const { editor, ydoc } = getEditor(options);
+      try {
+        const result = await applyDocxImport(editor, prepared, ipfsImageUploadFn);
+        return result
+          ? { content: fromUint8Array(Y.encodeStateAsUpdate(ydoc)), ...result }
+          : null;
+      } finally {
+        editor.destroy();
+        if (!ydoc.isDestroyed) ydoc.destroy();
+      }
+    } catch (err) {
+      console.error('Error processing DOCX file:', err);
+      return null;
+    }
+  }
+
   async function getYjsContentFromDocx(
     file: File,
     ipfsImageUploadFn: (file: File) => Promise<IpfsImageUploadResponse>,
     options?: { schemaVersion?: number },
   ): Promise<string | null> {
-    if (
-      file.type ===
-        'application/vnd.openxmlformats-officedocument.wordprocessingml.document' ||
-      file.name.endsWith('.docx')
-    ) {
-      try {
-        const arrayBuffer = await file.arrayBuffer();
-        const { default: mammoth } = await import('mammoth');
-
-        // Same mammoth configuration as the in-editor import
-        // (extensions/docx/docx-import.tsx): the style map is what carries
-        // underline and highlight, and empty paragraphs must survive so the
-        // spacing pass can pair 1:1 with the w:p elements.
-        const { value: extractedHtml } = await mammoth.convertToHtml(
-          { arrayBuffer },
-          {
-            styleMap: DOCX_STYLE_MAP,
-            ignoreEmptyParagraphs: false,
-            // eslint-disable-next-line @typescript-eslint/no-explicit-any
-            convertImage: (mammoth as any).images.inline(
-              // eslint-disable-next-line @typescript-eslint/no-explicit-any
-              async (element: any) => {
-                const buffer = await element.read('base64');
-                const contentType = element.contentType; // e.g., "image/png"
-                return {
-                  src: `data:${contentType};base64,${buffer}`,
-                };
-              },
-            ),
-          },
-        );
-
-        // Mammoth is a semantic converter and drops every presentation
-        // attribute, so spacing, alignment, font and colour are read off the
-        // same buffer and zipped back on.
-        const spacedHtml = await readDocxSpacingFromArchive(
-          arrayBuffer,
-          extractedHtml,
-        );
-
-        const { editor, ydoc } = getEditor(options);
-
-        // Feed extracted HTML into your existing import pipeline. It is HTML,
-        // so markdown shorthand must not be rewritten over it — a tilde or
-        // caret the author typed is text.
-        await handleMarkdownContent(
-          editor.view,
-          spacedHtml,
-          ipfsImageUploadFn,
-          { preserveEmptyParagraphs: true, preserveLiteralText: true },
-        );
-
-        const yjsContent = Y.encodeStateAsUpdate(ydoc);
-        const result = fromUint8Array(yjsContent);
-
-        editor.destroy();
-        !ydoc.isDestroyed && ydoc.destroy();
-        return result;
-      } catch (err) {
-        console.error('Error processing DOCX file:', err);
-        return null;
-      }
-    }
-
-    return null;
+    return (await getDocxImportResult(file, ipfsImageUploadFn, options))?.content ?? null;
   }
 
   return {
@@ -427,6 +391,7 @@ export const createHeadlessEditorRuntime = (props?: UseHeadlessEditorProps) => {
     handleMarkdownContent,
     getYjsContentFromMarkdown,
     getYjsContentFromDocx,
+    getDocxImportResult,
   };
 };
 

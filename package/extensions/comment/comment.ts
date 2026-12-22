@@ -426,6 +426,10 @@ export interface IComment {
   resolved?: boolean;
   deleted?: boolean;
   commentIndex?: number;
+  /** Local Word import is still syncing; the thread cannot accept replies yet. */
+  isImportPending?: boolean;
+  /** Whether this individual comment or reply came from a Word document. */
+  isImported?: boolean;
   version?: string;
   isSuggestion?: boolean;
   suggestionType?: SuggestionType;

@@ -52,4 +52,19 @@ describe('TableCellNodeView menu trigger', () => {
     const container = await renderAndHover(true, true);
     expect(container.querySelector('.trigger-button')).toBeNull();
   });
+
+  it('renders imported span attributes on the live table cell and header', async () => {
+    const container = await renderAndHover(false);
+    act(() => {
+      editor.commands.setContent(
+        '<table><tbody><tr><td rowspan="2"><p>Vertical</p></td><th colspan="2"><p>Horizontal</p></th></tr><tr><td><p>A</p></td><td><p>B</p></td></tr></tbody></table>',
+      );
+    });
+    expect(container.querySelector('td[rowspan="2"]')?.textContent).toContain(
+      'Vertical',
+    );
+    expect(container.querySelector('th[colspan="2"]')?.textContent).toContain(
+      'Horizontal',
+    );
+  });
 });
