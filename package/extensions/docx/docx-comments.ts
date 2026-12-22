@@ -21,7 +21,12 @@ export type DocxImportCallback = (
   skipped?: readonly DocxSkippedContent[],
 ) => void;
 
-export type DocxSkippedContent = "macros" | "embedded objects" | "images";
+export type DocxSkippedContent =
+  | "macros"
+  | "embedded objects"
+  | "images"
+  | "unsupported page layout"
+  | "revision history (final text kept)";
 
 function parseXml(xml: string) {
   const doc = new DOMParser().parseFromString(xml, "application/xml");

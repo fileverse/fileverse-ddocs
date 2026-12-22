@@ -15,10 +15,7 @@ import {
 } from '../utils/schema-version';
 import { handleMarkdownContent } from '../extensions/mardown-paste-handler';
 import { DOCX_STYLE_MAP } from '../extensions/docx/docx-import';
-import {
-  removeDisabledDocxTableHeaders,
-  restoreDocxBlocks,
-} from '../extensions/docx/docx-blocks';
+import { prepareDocxFidelity } from '../extensions/docx/docx-fidelity';
 import { readDocxSpacingFromArchive } from '../extensions/docx/docx-spacing';
 import { IpfsImageUploadResponse } from '../types';
 import { CommentExtension as Comment } from '../extensions/comment';
@@ -363,7 +360,8 @@ export const createHeadlessEditorRuntime = (props?: UseHeadlessEditorProps) => {
         const archive = await (await import('jszip')).default.loadAsync(
           original,
         );
-        const arrayBuffer = (await removeDisabledDocxTableHeaders(archive))
+        const fidelity = await prepareDocxFidelity(archive);
+        const arrayBuffer = fidelity.changed
           ? await archive.generateAsync({
               type: 'arraybuffer',
               compression: 'DEFLATE',
@@ -400,6 +398,7 @@ export const createHeadlessEditorRuntime = (props?: UseHeadlessEditorProps) => {
         const spacedHtml = await readDocxSpacingFromArchive(
           arrayBuffer,
           extractedHtml,
+          archive,
         );
 
         const { editor, ydoc } = getEditor(options);
@@ -409,7 +408,7 @@ export const createHeadlessEditorRuntime = (props?: UseHeadlessEditorProps) => {
         // caret the author typed is text.
         await handleMarkdownContent(
           editor.view,
-          restoreDocxBlocks(spacedHtml),
+          fidelity.restoreHtml(spacedHtml),
           ipfsImageUploadFn,
           { preserveEmptyParagraphs: true, preserveLiteralText: true },
         );

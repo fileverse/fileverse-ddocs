@@ -9,11 +9,8 @@ import { inlineLoader } from "../../utils/inline-loader";
 import { IpfsImageUploadResponse } from "../../types";
 import { handleMarkdownContent } from "../mardown-paste-handler";
 import { readDocxSpacingFromArchive } from "./docx-spacing";
-import {
-  DOCX_BLOCK_STYLE_MAP,
-  removeDisabledDocxTableHeaders,
-  restoreDocxBlocks,
-} from "./docx-blocks";
+import { DOCX_BLOCK_STYLE_MAP } from "./docx-blocks";
+import { prepareDocxFidelity } from "./docx-fidelity";
 
 export const DOCX_STYLE_MAP = [
   ...DOCX_BLOCK_STYLE_MAP,
@@ -135,8 +132,9 @@ export const DocxFileHandler = Extension.create({
               const archive = await (await import("jszip")).default.loadAsync(
                 original,
               );
-              const headersChanged =
-                await removeDisabledDocxTableHeaders(archive);
+              const fidelity = await prepareDocxFidelity(archive);
+              if (fidelity.layoutLimited) skipped.add("unsupported page layout");
+              if (fidelity.trackedChanges) skipped.add("revision history (final text kept)");
               if (
                 onDocxImport && archive.file(/^word\/vbaProject\.bin$/i).length
               )
@@ -148,7 +146,7 @@ export const DocxFileHandler = Extension.create({
                 : null;
               const arrayBuffer =
                 prepared?.arrayBuffer ??
-                (headersChanged
+                (fidelity.changed
                   ? await archive.generateAsync({
                       type: "arraybuffer",
                       compression: "DEFLATE",
@@ -202,6 +200,7 @@ export const DocxFileHandler = Extension.create({
               const spacedHtml = await readDocxSpacingFromArchive(
                 arrayBuffer,
                 extractedHtml,
+                archive,
               );
 
               // A blank line the author typed is content — which is why
@@ -217,7 +216,7 @@ export const DocxFileHandler = Extension.create({
               let target: Editor = loadingEditor;
               const imported = await handleMarkdownContent(
                 view,
-                restoreDocxBlocks(spacedHtml),
+                fidelity.restoreHtml(spacedHtml),
                 ipfsImageUploadFn,
                 {
                   resolveView: () => {

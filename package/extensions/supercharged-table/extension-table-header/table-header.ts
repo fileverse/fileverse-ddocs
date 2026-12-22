@@ -58,6 +58,11 @@ export const TableHeader = Node.create<TableHeaderOptions>({
     return CoverSelectionNodeViewRenderer(TableCellNodeView, {
       as: 'th',
       className: 'relative',
+      // React owns this outer td/th, so HTML serialization alone isn't enough.
+      attrs: ({ node }) => ({
+        colspan: String(node.attrs.colspan),
+        rowspan: String(node.attrs.rowspan),
+      }),
     });
   },
 });
