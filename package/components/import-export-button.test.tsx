@@ -44,12 +44,17 @@ vi.mock('../hooks/use-ddoc-export', () => ({
     formatSelectOptions: [
       { id: 'html', label: 'Web page (.html)' },
       { id: 'ao3-html', label: 'Copy HTML' },
+      { id: 'docx', label: 'Microsoft Word (.docx)' },
     ],
     handleExport: mocks.handleExport,
     printCurrentTab: mocks.printCurrentTab,
     printAllTabs: mocks.printAllTabs,
     getOptionFormat: (title: string) =>
-      title === 'Copy HTML' ? 'ao3-html' : 'html',
+      title === 'Copy HTML'
+        ? 'ao3-html'
+        : title === 'Microsoft Word (.docx)'
+          ? 'docx'
+          : 'html',
   }),
 }));
 
@@ -95,6 +100,12 @@ describe('ImportExportButton AO3 modal routing', () => {
             onClick: vi.fn(),
             isActive: false,
           },
+          {
+            icon: 'FileText',
+            title: 'Microsoft Word (.docx)',
+            onClick: vi.fn(),
+            isActive: false,
+          },
         ]}
         importOptions={[]}
         editor={{} as Editor}
@@ -122,12 +133,40 @@ describe('ImportExportButton AO3 modal routing', () => {
 
     const modal = screen.getByTestId('export-modal');
     expect(modal.getAttribute('data-format')).toBe('ao3-html');
-    expect(modal.getAttribute('data-options')).toBe('html,ao3-html');
+    expect(modal.getAttribute('data-options')).toBe('html,ao3-html,docx');
 
     fireEvent.click(modal);
     expect(mocks.handleExport).toHaveBeenCalledWith({
       format: 'ao3-html',
       tab: 'all',
+      name: undefined,
+    });
+  });
+
+  it('offers tab scope in the existing modal for a multi-tab Word export', () => {
+    renderButton(2);
+    expect(
+      screen.getAllByRole('button', { name: /Microsoft Word/i }),
+    ).toHaveLength(1);
+    fireEvent.click(screen.getByTestId('export-docx'));
+    const modal = screen.getByTestId('export-modal');
+    expect(modal.getAttribute('data-format')).toBe('docx');
+    expect(mocks.handleExport).not.toHaveBeenCalled();
+    fireEvent.click(modal);
+    expect(mocks.handleExport).toHaveBeenCalledWith({
+      format: 'docx',
+      tab: 'all',
+      name: undefined,
+    });
+  });
+
+  it('exports directly to Word when there is only one tab', () => {
+    renderButton(1);
+    fireEvent.click(screen.getByTestId('export-docx'));
+    expect(screen.queryByTestId('export-modal')).toBeNull();
+    expect(mocks.handleExport).toHaveBeenCalledWith({
+      format: 'docx',
+      tab: 'current',
       name: undefined,
     });
   });

@@ -225,7 +225,7 @@ export const getCommentMarkAtPosition = (
 };
 
 export const getCommentMarkRange = (
-  state: EditorState,
+  state: Pick<EditorState, 'doc'>,
   commentId: string,
 ): Range | null => {
   if (!commentId) {

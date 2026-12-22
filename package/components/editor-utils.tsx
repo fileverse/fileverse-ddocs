@@ -70,6 +70,10 @@ export interface IEditorToolElement {
 
 export type CopyAo3Html = (getHtml: () => Promise<string>) => Promise<boolean>;
 
+export type EditorExportOption = Omit<IEditorToolElement, 'onClick'> & {
+  onClick?: IEditorToolElement['onClick'];
+};
+
 type PickerEntry = {
   title: string;
   value: string;
@@ -713,7 +717,12 @@ export const useEditorToolbar = ({
     });
   };
 
-  const exportOptions: Array<IEditorToolElement | null> = [
+  const exportOptions: Array<EditorExportOption | null> = [
+    {
+      icon: 'FileText',
+      title: 'Microsoft Word (.docx)',
+      isActive: false,
+    },
     {
       icon: 'FileExport',
       title: 'PDF document (.pdf)',

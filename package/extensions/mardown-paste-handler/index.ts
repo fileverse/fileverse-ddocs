@@ -11,10 +11,10 @@ import {
 } from 'prosemirror-model';
 import markdownItFootnote from 'markdown-it-footnote';
 import TurndownService from 'turndown';
-import { arrayBufferToBase64, decryptImage } from '../../utils/security';
+import { arrayBufferToBase64 } from '../../utils/security';
+import { readSecureImage } from '../../utils/read-secure-image';
 import { DEFAULT_LINE_HEIGHT } from '../line-height';
 import { normalizeLineHeight } from '../../utils/typography';
-import { toByteArray } from 'base64-js';
 import { inlineLoader } from '../../utils/inline-loader';
 import { IpfsImageFetchPayload, IpfsImageUploadResponse } from '../../types';
 import { isLikelyLatex } from '../../utils/is-likely-latex';
@@ -1903,60 +1903,23 @@ async function recreateNodeWithImageContent(
   fetchV1ImageFn?: (url: string) => Promise<ArrayBuffer | undefined>,
   shouldCompress: boolean = false,
 ): Promise<PMNode> {
-  const { version, mimeType, ipfsHash, ...attrs } = node.attrs;
-  // SVG is text — canvas compression would rasterize it (or wrap JPEG bytes
-  // in an image/svg+xml data URI). It ships uncompressed; TEC-2680.
-  const isSvg = mimeType === 'image/svg+xml';
-  let buffer: ArrayBuffer;
-
   try {
-    if (version == '2' && ipfsImageFetchFn) {
-      const { encryptionKey, ipfsUrl, nonce, authTag } = attrs;
-      const result = await ipfsImageFetchFn({
-        encryptionKey,
-        ipfsUrl,
-        nonce,
-        ipfsHash,
-        mimeType,
-        authTag,
-      });
-      // No compression here: the shared shouldCompress block below handles
-      // it with a Blob stamped from the node's mimeType. The decrypted File
-      // is typeless (penumbra), so compressing it directly always failed
-      // ("must be an image File or Blob") and would double-compress once
-      // the mime-stamp fix lands.
-      buffer = await result.file.arrayBuffer();
-    } else {
-      const { url, encryptedKey, iv, privateKey } = attrs;
-      if (!url || !encryptedKey || !iv || !privateKey) return node;
+    const image = await readSecureImage(node.attrs, {
+      ipfsImageFetchFn,
+      fetchV1ImageFn,
+    });
+    if (!image) return node;
 
-      const imageBuffer = await fetchV1ImageFn?.(url);
-      if (!imageBuffer) return node;
-
-      // Ensure privateKey is passed as a proper ArrayBuffer (BufferSource).
-      // toByteArray may return a Uint8Array backed by ArrayBufferLike (e.g. SharedArrayBuffer),
-      // so create a copy into a new Uint8Array which has a standard ArrayBuffer to satisfy TS/WebCrypto.
-      const pkBytes = toByteArray(privateKey);
-      const pkCopy = new Uint8Array(pkBytes); // copies into a new ArrayBuffer
-
-      const decrypted = await decryptImage({
-        encryptedKey,
-        iv,
-        privateKey: pkCopy.buffer,
-        imageBuffer,
-      });
-      if (!decrypted) return node;
-
-      buffer = decrypted;
-    }
-    if (shouldCompress && !isSvg) {
-      const imgBlob = new Blob([buffer], { type: mimeType || 'image/jpeg' });
+    const { mimeType } = image;
+    let buffer = image.data;
+    // SVG is text and stays uncompressed.
+    if (shouldCompress && mimeType !== 'image/svg+xml') {
+      const imgBlob = new Blob([buffer], { type: mimeType });
       const compressed = await compressImage(imgBlob, 'MEDIUM', false);
-
       buffer = await compressed.arrayBuffer();
     }
     const base64 = arrayBufferToBase64(buffer);
-    const dataUrl = `data:${mimeType || 'image/jpeg'};base64,${base64}`;
+    const dataUrl = `data:${mimeType};base64,${base64}`;
     const newAttrs = { ...node.attrs, src: dataUrl };
 
     return node.type.createChecked(newAttrs, node.content, node.marks);

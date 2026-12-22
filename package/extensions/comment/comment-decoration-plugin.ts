@@ -105,21 +105,35 @@ export function resolveCommentAnchorRangeInState(
     return null;
   }
 
-  const maxPos = state.doc.content.size;
   const { doc, type, binding } = syncState;
+  return resolveCommentAnchorRange(
+    anchor,
+    doc,
+    type,
+    binding.mapping,
+    state.doc.content.size,
+  );
+}
 
+export function resolveCommentAnchorRange(
+  anchor: Pick<CommentAnchor, 'anchorFrom' | 'anchorTo'>,
+  doc: Y.Doc,
+  type: Y.XmlFragment,
+  mapping: Parameters<typeof relativePositionToAbsolutePosition>[3],
+  maxPos: number,
+): CommentAnchorRange | null {
   try {
     const from = relativePositionToAbsolutePosition(
       doc,
       type,
       anchor.anchorFrom,
-      binding.mapping,
+      mapping,
     );
     const to = relativePositionToAbsolutePosition(
       doc,
       type,
       anchor.anchorTo,
-      binding.mapping,
+      mapping,
     );
 
     // Validate resolved range — reject invalid, empty, or out-of-bounds ranges.
