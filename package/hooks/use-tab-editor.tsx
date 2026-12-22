@@ -241,7 +241,6 @@ interface UseTabEditorArgs {
   collaboration?: CollaborationProps;
   isReady?: boolean;
   awareness?: any;
-  disableInlineComment?: boolean;
   isFocusMode?: boolean;
   onCommentInteraction?: DdocProps['onCommentInteraction'];
   onError?: DdocProps['onError'];
@@ -249,7 +248,6 @@ interface UseTabEditorArgs {
   onCopyHeadingLink?: DdocProps['onCopyHeadingLink'];
   ipfsImageFetchFn?: DdocProps['ipfsImageFetchFn'];
   fetchV1ImageFn?: DdocProps['fetchV1ImageFn'];
-  isConnected?: boolean;
   activeModel?: DdocProps['activeModel'];
   maxTokens?: number;
   isAIAgentEnabled?: boolean;
@@ -292,7 +290,6 @@ export const useTabEditor = ({
   collaboration,
   isReady,
   awareness,
-  disableInlineComment,
   isFocusMode,
   onCommentInteraction,
   onError,
@@ -300,7 +297,6 @@ export const useTabEditor = ({
   onCopyHeadingLink,
   ipfsImageFetchFn,
   fetchV1ImageFn,
-  isConnected,
   activeModel,
   maxTokens,
   isAIAgentEnabled,
@@ -381,9 +377,6 @@ export const useTabEditor = ({
     onCopyHeadingLink,
     ipfsImageFetchFn,
     fetchV1ImageFn,
-    enableCollaboration: collabEnabled,
-    disableInlineComment,
-    isConnected,
     activeModel,
     maxTokens,
     isAIAgentEnabled,
@@ -488,13 +481,9 @@ export const useTabEditor = ({
               ) {
                 return false;
               }
-              // prevent default event listeners from firing when slash command is active
+              // The emoji list handles these keys itself while it is open.
               if (['ArrowUp', 'ArrowDown', 'Enter'].includes(event.key)) {
-                const ownerDocument = view.dom.ownerDocument;
-                const slashCommand =
-                  ownerDocument.getElementById('slash-command');
-                const emojiList = ownerDocument.getElementById('emoji-list');
-                if (slashCommand || emojiList) {
+                if (view.dom.ownerDocument.getElementById('emoji-list')) {
                   return true;
                 }
               }
@@ -1635,9 +1624,6 @@ interface UseExtensionStackArgs {
   onCopyHeadingLink?: DdocProps['onCopyHeadingLink'];
   ipfsImageFetchFn?: DdocProps['ipfsImageFetchFn'];
   fetchV1ImageFn?: DdocProps['fetchV1ImageFn'];
-  enableCollaboration?: boolean;
-  isConnected: DdocProps['isConnected'];
-  disableInlineComment?: boolean;
   activeModel?: DdocProps['activeModel'];
   maxTokens?: number;
   isAIAgentEnabled?: boolean;
@@ -1852,9 +1838,6 @@ const useEditorExtension = ({
   onCopyHeadingLink,
   ipfsImageFetchFn,
   fetchV1ImageFn,
-  enableCollaboration,
-  disableInlineComment,
-  isConnected,
   activeModel,
   maxTokens,
   hasAvailableModels,
@@ -1877,26 +1860,8 @@ const useEditorExtension = ({
   const handleCopyHeadingLink = useCallback((link: string) => {
     onCopyHeadingLinkRef.current?.(link);
   }, []);
-  const slashCommandConfigRef = useRef({
-    isConnected,
-    enableCollaboration,
-    disableInlineComment,
-  });
-
-  useEffect(() => {
-    slashCommandConfigRef.current = {
-      isConnected,
-      enableCollaboration,
-      disableInlineComment,
-    };
-  }, [isConnected, enableCollaboration, disableInlineComment]);
   const createSlashCommand = useCallback(
-    () =>
-      SlashCommand(
-        handleExtensionError,
-        ipfsImageUploadFn,
-        slashCommandConfigRef,
-      ),
+    () => SlashCommand(handleExtensionError, ipfsImageUploadFn),
     [handleExtensionError, ipfsImageUploadFn],
   );
 
