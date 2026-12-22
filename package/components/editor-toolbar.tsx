@@ -33,6 +33,7 @@ import { useSuggestionHistoryTools } from './editor-toolbar/use-suggestion-histo
 
 const TiptapToolBar = ({
   editor,
+  documentTitle,
   onError,
   isPresentationMode,
   setIsPresentationMode,
@@ -64,6 +65,7 @@ const TiptapToolBar = ({
   suggestionOnly = false,
 }: {
   editor: Editor | null;
+  documentTitle?: string;
   onError?: (errorString: string) => void;
   isPresentationMode?: boolean;
   setIsPresentationMode: () => void;
@@ -79,7 +81,7 @@ const TiptapToolBar = ({
   onTxtExport?: () => void;
   onOdtExport?: () => void;
   onExportError?: ExportErrorHandler;
-  onDocxImport?: () => void;
+  onDocxImport?: import('../extensions/docx/docx-comments').DocxImportCallback;
   fetchV1ImageFn?: (url: string) => Promise<ArrayBuffer | undefined>;
   ipfsImageFetchFn?: (
     _data: IpfsImageFetchPayload,
@@ -182,6 +184,7 @@ const TiptapToolBar = ({
       {renderToolbarLeading?.()}
       {/* Export/Import Dropdown */}
       <ImportExportButton
+        documentTitle={documentTitle}
         fileExportsOpen={fileExportsOpen}
         setFileExportsOpen={setFileExportsOpen}
         exportOptions={exportOptions}

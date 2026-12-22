@@ -11,6 +11,7 @@ export type DocxRunFormatting = {
   color: string | null;
   fontSize: string | null;
   fontFamily: string | null;
+  highlight?: string;
 };
 
 /**
@@ -27,6 +28,7 @@ export type DocxParagraphSpacing = {
   lineHeight: string | null;
   textAlign: string | null;
   hasImage: boolean;
+  numbering?: { id: string; start: number };
   /** Paragraph text, used to verify alignment against mammoth's output. */
   text: string;
   runs: DocxRunFormatting[];
@@ -58,6 +60,7 @@ type RawRunProperties = {
   color?: string;
   fontSize?: string;
   fontFamily?: string;
+  highlight?: string;
 };
 
 const toPt = (twips: string | undefined): number | null => {
@@ -180,10 +183,17 @@ const readRunPropertiesElement = (
     fontEl?.getAttribute('w:cs') ||
     undefined;
 
+  // Preserve run shading as a text highlight when w:highlight is absent.
+  const shade = ownChild(rPr, 'shd');
+  const fill = shade?.getAttribute('w:fill');
+  const highlight =
+    !ownChild(rPr, 'highlight') && fill ? normalizeHexColor(fill) : undefined;
+
   return {
     color,
     fontSize,
     fontFamily,
+    ...(highlight && { highlight }),
   };
 };
 
@@ -201,9 +211,11 @@ const mergeSpacing = (...layers: RawSpacing[]): RawSpacing =>
 const mergeRunProperties = (...layers: RawRunProperties[]): RawRunProperties =>
   layers.reduce<RawRunProperties>((merged, layer) => {
     const next = { ...merged };
-    (['color', 'fontSize', 'fontFamily'] as const).forEach((key) => {
-      if (layer[key] !== undefined) next[key] = layer[key];
-    });
+    (['color', 'fontSize', 'fontFamily', 'highlight'] as const).forEach(
+      (key) => {
+        if (layer[key] !== undefined) next[key] = layer[key];
+      },
+    );
     return next;
   }, {});
 
@@ -296,7 +308,7 @@ const resolveRunProperties = (
   // Exporters restate the document default as direct formatting on some runs —
   // Word does it for list items. Keeping it where it is spelled out while
   // dropping it everywhere else is what made imported lists differ.
-  (['color', 'fontSize', 'fontFamily'] as const).forEach((key) => {
+  (['color', 'fontSize', 'fontFamily', 'highlight'] as const).forEach((key) => {
     if (resolved[key] !== undefined && resolved[key] === styles.defaultRun[key])
       delete resolved[key];
   });
@@ -365,6 +377,7 @@ const getParagraphRuns = (
         color: resolved.color ?? null,
         fontSize: resolved.fontSize ?? null,
         fontFamily: resolved.fontFamily ?? null,
+        ...(resolved.highlight && { highlight: resolved.highlight }),
       };
     })
     .filter((run) => run.text.length > 0);
@@ -375,16 +388,61 @@ const paragraphText = (paragraph: Element): string =>
     .map((run) => runText(run))
     .join('');
 
+function readOrderedListStarts(xml?: string): Map<string, number> {
+  const starts = new Map<string, number>();
+  if (!xml) return starts;
+  const root = parseXml(xml).documentElement;
+  const children = (el: Element, name: string) =>
+    Array.from(el.children).filter((child) => child.localName === name);
+  const abstracts = new Map(
+    children(root, 'abstractNum').map((el) => [
+      el.getAttribute('w:abstractNumId'),
+      el,
+    ]),
+  );
+  for (const num of children(root, 'num')) {
+    const numId = num.getAttribute('w:numId');
+    const abstract = abstracts.get(
+      ownChild(num, 'abstractNumId')?.getAttribute('w:val') ?? null,
+    );
+    if (!numId || !abstract) continue;
+    const overrides = new Map(
+      children(num, 'lvlOverride').map((el) => [el.getAttribute('w:ilvl'), el]),
+    );
+    for (const level of children(abstract, 'lvl')) {
+      const index = level.getAttribute('w:ilvl') ?? '0';
+      const override = overrides.get(index);
+      const effectiveLevel = ownChild(override, 'lvl') ?? level;
+      const format = ownChild(effectiveLevel, 'numFmt')?.getAttribute('w:val');
+      if (!format || format === 'bullet' || format === 'none') continue;
+      const value =
+        ownChild(override, 'startOverride')?.getAttribute('w:val') ??
+        ownChild(effectiveLevel, 'start')?.getAttribute('w:val') ??
+        '1';
+      const start = Number(value);
+      if (
+        /^\d+$/.test(value) &&
+        Number.isSafeInteger(start) &&
+        start <= 2147483647
+      )
+        starts.set(`${numId}:${index}`, start);
+    }
+  }
+  return starts;
+}
+
 /**
  * One entry per w:p, in document order — the same order mammoth emits its
  * blocks in, which is what makes them zippable.
  */
 export const readDocxSpacing = (
-  documentXml: string,
+  documentXml: string | Document,
   stylesXml: string,
+  numberingXml?: string,
 ): DocxParagraphSpacing[] => {
   const styles = readStyles(stylesXml);
-  const doc = parseXml(documentXml);
+  const doc = typeof documentXml === "string" ? parseXml(documentXml) : documentXml;
+  const starts = readOrderedListStarts(numberingXml);
 
   return Array.from(doc.getElementsByTagName('w:p'))
     .filter((paragraph) => !isInsideTextBox(paragraph))
@@ -403,8 +461,14 @@ export const readDocxSpacing = (
         paragraph.getElementsByTagName('v:imagedata').length > 0;
 
       const runs = getParagraphRuns(paragraph, styles);
+      const numPr = ownChild(pPr, 'numPr');
+      const numId = ownChild(numPr, 'numId')?.getAttribute('w:val');
+      const level = ownChild(numPr, 'ilvl')?.getAttribute('w:val') ?? '0';
+      const id = `${numId}:${level}`;
+      const start = starts.get(id);
 
       return {
+        ...(start !== undefined && { numbering: { id, start } }),
         spaceBefore: toPt(raw.before),
         spaceAfter: toPt(raw.after),
         lineHeight: toLineHeight(raw),
@@ -482,7 +546,8 @@ export const applyRunStylesToBlock = (
     (r) =>
       safeColor(r.color) !== null ||
       r.fontSize !== null ||
-      r.fontFamily !== null,
+      r.fontFamily !== null ||
+      Boolean(r.highlight),
   );
   if (styledRuns.length === 0) return;
 
@@ -492,7 +557,12 @@ export const applyRunStylesToBlock = (
   for (const run of runs) {
     const start = offset;
     const end = offset + run.text.length;
-    if (safeColor(run.color) || run.fontSize || run.fontFamily) {
+    if (
+      safeColor(run.color) ||
+      run.fontSize ||
+      run.fontFamily ||
+      run.highlight
+    ) {
       intervals.push({ start, end, run });
     }
     offset = end;
@@ -541,7 +611,15 @@ export const applyRunStylesToBlock = (
         span.style.fontFamily = toEditorFontStack(interval.run.fontFamily);
 
       targetNode.parentNode?.replaceChild(span, targetNode);
-      span.appendChild(targetNode);
+      if (interval.run.highlight && !span.closest('mark')) {
+        const mark = block.ownerDocument.createElement('mark');
+        mark.setAttribute('data-color', interval.run.highlight);
+        mark.style.backgroundColor = interval.run.highlight;
+        span.append(mark);
+        mark.append(targetNode);
+      } else {
+        span.append(targetNode);
+      }
     }
   }
 };
@@ -554,6 +632,10 @@ export const applyDocxSpacingToHtml = (
   spacings: DocxParagraphSpacing[],
 ): string => {
   const doc = new DOMParser().parseFromString(html, 'text/html');
+  const numberingByItem = new Map<
+    Element,
+    NonNullable<DocxParagraphSpacing['numbering']>
+  >();
   const blocks = Array.from(doc.body.querySelectorAll(BLOCK_SELECTOR)).filter(
     (block) =>
       !block.matches(FOOTNOTE_BLOCK_SELECTOR) &&
@@ -590,6 +672,11 @@ export const applyDocxSpacingToHtml = (
       const { spaceBefore, spaceAfter, lineHeight, textAlign, hasImage, runs } =
         spacing;
       const element = block as HTMLElement;
+      if (spacing.numbering) {
+        const item = block.matches('li') ? block : block.closest('li');
+        if (item?.parentElement?.matches('ol') && !numberingByItem.has(item))
+          numberingByItem.set(item, spacing.numbering);
+      }
       // Absent spacing in OOXML means zero, not "unspecified" — Word renders it
       // flush, so editor.css's default gap must not stack on top of it (TEC-2900).
       // Line-height keeps the opposite rule: it is house typography, not authorial rhythm.
@@ -628,6 +715,29 @@ export const applyDocxSpacingToHtml = (
     );
   }
 
+  // Mammoth does not preserve a list's start and may coalesce adjacent
+  // Word numbering IDs at the same level into a single HTML list.
+  if (numberingByItem.size) {
+    for (const list of doc.querySelectorAll('ol')) {
+      let current = list;
+      let previousId: string | undefined;
+      for (const item of Array.from(list.children)) {
+        const numbering = numberingByItem.get(item);
+        if (numbering && previousId && numbering.id !== previousId) {
+          const next = list.cloneNode(false) as HTMLOListElement;
+          current.after(next);
+          current = next;
+        }
+        if (current !== list) current.append(item);
+        if (numbering) {
+          if (current.firstElementChild === item)
+            current.start = numbering.start;
+          previousId = numbering.id;
+        }
+      }
+    }
+  }
+
   return doc.body.innerHTML;
 };
 
@@ -638,11 +748,13 @@ export const applyDocxSpacingToHtml = (
 export const readDocxSpacingFromArchive = async (
   arrayBuffer: ArrayBuffer,
   html: string,
+  archive?: JSZip,
+  document?: Document,
 ): Promise<string> => {
   try {
-    const zip = await JSZip.loadAsync(arrayBuffer);
+    const zip = archive ?? (await JSZip.loadAsync(arrayBuffer));
 
-    const documentXml = await zip.file('word/document.xml')?.async('string');
+    const documentXml = document ?? await zip.file('word/document.xml')?.async('string');
     if (!documentXml) return html;
 
     // styles.xml is optional — a document can carry direct formatting only.
@@ -652,7 +764,11 @@ export const readDocxSpacingFromArchive = async (
 
     return applyDocxSpacingToHtml(
       html,
-      readDocxSpacing(documentXml, stylesXml),
+      readDocxSpacing(
+        documentXml,
+        stylesXml,
+        await zip.file('word/numbering.xml')?.async('string'),
+      ),
     );
   } catch (error) {
     // Reported, not swallowed silently: a failure here is invisible in the

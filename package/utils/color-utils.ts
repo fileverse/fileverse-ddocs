@@ -96,6 +96,21 @@ const browserNormalizedColor = (color: string): string | null => {
   return el.style.color || null;
 };
 
+/** Resolve a CSS color for a paper export. Blend alpha over white. */
+export const cssColorOnWhite = (color: unknown): string | undefined => {
+  if (typeof color !== 'string' || color === 'transparent') return;
+  const normalized = hexToRgb(color) ?? functionalToRgb(color) ??
+    functionalToRgb(browserNormalizedColor(color) ?? '');
+  const parts = normalized?.match(/[\d.]+/g)?.map(Number);
+  if (!parts || parts.length < 3) return;
+  const [r, g, b, a = 1] = parts;
+  if (a <= 0 || a > 1) return;
+  return [r, g, b]
+    .map((v) => Math.round(v * a + 255 * (1 - a)).toString(16).padStart(2, '0'))
+    .join('')
+    .toUpperCase();
+};
+
 /**
  * The paste clean-up's test. Tiptap 3.20+ stores a pasted colour as authored
  * (`#333`, `hsl(...)`, `rgba(...)`) where browsers used to hand us

@@ -398,6 +398,7 @@ const SidebarCommentItem = ({
         onFocusRequest={handleSidebarCommentClick}
         username={comment.username}
         displayName={comment.displayName}
+        isImported={comment.isImported}
         selectedContent={comment.selectedContent}
         createdAt={comment.createdAt}
         comment={comment.content}
@@ -433,6 +434,7 @@ const SidebarCommentItem = ({
             commentId={comment.id as string}
             commentUsername={comment.displayName || comment.username}
             replyCount={comment.replies?.length ?? 0}
+            isImportPending={comment.isImportPending}
           />
         )}
       </div>

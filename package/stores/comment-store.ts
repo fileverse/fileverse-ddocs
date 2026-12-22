@@ -3734,7 +3734,12 @@ export const createCommentStore = () =>
       }));
     },
     handleAddReply: (activeCommentId, replyContent, replyCallback) => {
-      if (!replyContent.trim()) {
+      if (
+        !replyContent.trim() ||
+        get().initialComments.some(
+          (comment) => comment.id === activeCommentId && comment.isImportPending,
+        )
+      ) {
         return;
       }
 

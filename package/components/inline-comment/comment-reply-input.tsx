@@ -1,22 +1,24 @@
-import { Avatar, TextAreaFieldV2, Button, IconButton, cn } from '@fileverse/ui';
-import { useCommentStore } from '../../stores/comment-store';
-import { useEffect, useRef } from 'react';
-import { useResponsive } from '../../utils/responsive';
-import { resizeInlineCommentTextarea } from './resize-inline-comment-textarea';
-import { useEnsStatus } from './use-ens-status';
-import EnsLogo from '../../assets/ens.svg';
-import { nameFormatter } from '../../utils/helpers';
+import { Avatar, TextAreaFieldV2, Button, IconButton, cn } from "@fileverse/ui";
+import { useCommentStore } from "../../stores/comment-store";
+import { useEffect, useRef } from "react";
+import { useResponsive } from "../../utils/responsive";
+import { resizeInlineCommentTextarea } from "./resize-inline-comment-textarea";
+import { useEnsStatus } from "./use-ens-status";
+import EnsLogo from "../../assets/ens.svg";
+import { nameFormatter } from "../../utils/helpers";
 
 interface CommentReplyInputProps {
   commentId: string;
   commentUsername?: string;
   replyCount: number;
+  isImportPending?: boolean;
 }
 
 export const CommentReplyInput = ({
   commentId,
   replyCount,
   commentUsername,
+  isImportPending,
 }: CommentReplyInputProps) => {
   const reply = useCommentStore((s) => s.reply);
   const replyEditTarget = useCommentStore((s) => s.replyEditTarget);
@@ -30,20 +32,27 @@ export const CommentReplyInput = ({
   const handleReplySubmit = useCommentStore((s) => s.handleReplySubmit);
   const setOpenReplyId = useCommentStore((s) => s.setOpenReplyId);
   const username = useCommentStore((s) => s.username);
+  const isConnected = useCommentStore((s) => s.isConnected);
+  const unavailable = !isConnected
+    ? "Login to reply"
+    : isImportPending
+      ? "Available in a moment"
+      : undefined;
   const { isBelow1280px } = useResponsive();
   const hasUnsentReply = Boolean(reply.trim());
   const isEditing = Boolean(replyEditTarget);
   const isSendDisabled = Boolean(
-    !reply.trim() ||
+    unavailable ||
+      !reply.trim() ||
       !username ||
       (isEditing &&
-        reply.trim() === (replyEditTarget?.originalText ?? '').trim()),
+        reply.trim() === (replyEditTarget?.originalText ?? "").trim()),
   );
   const replyInputRef = useRef<HTMLTextAreaElement | null>(null);
   const ensStatus = useEnsStatus(username);
 
   useEffect(() => {
-    if (!editRequest || editRequest.commentId !== commentId) {
+    if (unavailable || !editRequest || editRequest.commentId !== commentId) {
       return;
     }
 
@@ -56,7 +65,14 @@ export const CommentReplyInput = ({
     });
     clearEditRequest(editRequest.requestId);
     replyInputRef.current?.focus();
-  }, [clearEditRequest, commentId, editRequest, setReply, setReplyEditTarget]);
+  }, [
+    clearEditRequest,
+    commentId,
+    editRequest,
+    setReply,
+    setReplyEditTarget,
+    unavailable,
+  ]);
 
   useEffect(() => {
     if (!replyInputRef.current) {
@@ -70,9 +86,9 @@ export const CommentReplyInput = ({
     <div className="group p-3 mt-[8px] pt-0 pb-0">
       <div
         className={cn(
-          'border flex px-[12px] py-[8px] gap-[8px] rounded-[4px]',
-          isBelow1280px && 'items-center justify-between ',
-          'color-bg-default',
+          "border flex px-[12px] py-[8px] gap-[8px] rounded-[4px]",
+          isBelow1280px && "items-center justify-between ",
+          "color-bg-default",
         )}
       >
         <Avatar
@@ -80,7 +96,7 @@ export const CommentReplyInput = ({
             ensStatus.isEns
               ? EnsLogo
               : `https://api.dicebear.com/9.x/identicon/svg?seed=${encodeURIComponent(
-                  ensStatus.name || '',
+                  ensStatus.name || "",
                 )}`
           }
           className="w-[16px] h-[16px]"
@@ -88,22 +104,24 @@ export const CommentReplyInput = ({
         <TextAreaFieldV2
           ref={replyInputRef}
           data-testid="comment-reply-input"
-          value={reply}
+          value={unavailable ? "" : reply}
+          disabled={Boolean(unavailable)}
           onInput={(event) => resizeInlineCommentTextarea(event.currentTarget)}
           className="color-bg-default w-full text-body-sm color-text-default !p-0 !border-none h-[20px] max-h-[296px] overflow-y-auto no-scrollbar whitespace-pre-wrap"
           placeholder={
-            replyCount === 0
-              ? `Reply to @${nameFormatter(commentUsername ?? 'comment')}`
+            unavailable ??
+            (replyCount === 0
+              ? `Reply to @${nameFormatter(commentUsername ?? "comment")}`
               : replyCount >= 2
                 ? `Add a reply`
-                : `Reply `
+                : `Reply `)
           }
           id={commentId}
           onChange={(event) => {
             handleReplyChange(event);
             resizeInlineCommentTextarea(event.currentTarget);
           }}
-          onKeyDown={handleReplyKeyDown}
+          onKeyDown={unavailable ? undefined : handleReplyKeyDown}
         />
         <IconButton
           onClick={() => {
@@ -112,31 +130,32 @@ export const CommentReplyInput = ({
             }
             handleReplySubmit();
           }}
-          icon={'SendHorizontal'}
+          disabled={isSendDisabled}
+          icon={"SendHorizontal"}
           variant="ghost"
           className={cn(
-            '!min-w-[24px] !w-[24px] !min-h-[24px] !h-[24px]',
-            !isBelow1280px && 'hidden',
+            "!min-w-[24px] !w-[24px] !min-h-[24px] !h-[24px]",
+            !isBelow1280px && "hidden",
           )}
         />
       </div>
       <div
         className={
-          isBelow1280px
-            ? 'hidden'
+          isBelow1280px || unavailable
+            ? "hidden"
             : cn(
-                'items-center justify-end gap-2 pt-2',
-                hasUnsentReply ? 'flex' : 'hidden group-focus-within:flex',
+                "items-center justify-end gap-2 pt-2",
+                hasUnsentReply ? "flex" : "hidden group-focus-within:flex",
               )
         }
       >
         <Button
-          variant={'ghost'}
+          variant={"ghost"}
           className="w-20 min-w-20"
           onClick={(e) => {
             e.stopPropagation();
             setOpenReplyId(null);
-            setReply('');
+            setReply("");
             cancelReplyEdit();
           }}
         >

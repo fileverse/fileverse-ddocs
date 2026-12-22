@@ -225,7 +225,7 @@ export const getCommentMarkAtPosition = (
 };
 
 export const getCommentMarkRange = (
-  state: EditorState,
+  state: Pick<EditorState, 'doc'>,
   commentId: string,
 ): Range | null => {
   if (!commentId) {
@@ -426,6 +426,10 @@ export interface IComment {
   resolved?: boolean;
   deleted?: boolean;
   commentIndex?: number;
+  /** Local Word import is still syncing; the thread cannot accept replies yet. */
+  isImportPending?: boolean;
+  /** Whether this individual comment or reply came from a Word document. */
+  isImported?: boolean;
   version?: string;
   isSuggestion?: boolean;
   suggestionType?: SuggestionType;

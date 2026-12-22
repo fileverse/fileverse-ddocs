@@ -11,7 +11,11 @@ import {
   DropdownMenuItem,
 } from '@fileverse/ui';
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { CopyAo3Html, IEditorToolElement } from './editor-utils';
+import type {
+  CopyAo3Html,
+  EditorExportOption,
+  IEditorToolElement,
+} from './editor-utils';
 import { DdocExportModal } from './export-modal';
 import { Editor } from '@tiptap/react';
 import { Tab } from './tabs/utils/tab-utils';
@@ -23,6 +27,7 @@ const PRINT_ITEM_CLASS =
   'appearance-none bg-transparent hover:color-bg-default-hover h-8 rounded gap-2 p-2 w-full text-left flex items-center justify-start transition text-body-sm';
 
 const ImportExportButton = ({
+  documentTitle,
   fileExportsOpen,
   setFileExportsOpen,
   exportOptions,
@@ -34,9 +39,10 @@ const ImportExportButton = ({
   onRegisterExportTrigger,
   onExportError,
 }: {
+  documentTitle?: string;
   fileExportsOpen: boolean;
   setFileExportsOpen: React.Dispatch<React.SetStateAction<boolean>>;
-  exportOptions: (IEditorToolElement | null)[];
+  exportOptions: (EditorExportOption | null)[];
   importOptions: (IEditorToolElement | null)[];
   editor: Editor | null;
   tabs: Tab[];
@@ -65,6 +71,7 @@ const ImportExportButton = ({
     ydoc,
     exportOptions,
     copyAo3Html,
+    documentTitle,
     onExportError,
   });
 

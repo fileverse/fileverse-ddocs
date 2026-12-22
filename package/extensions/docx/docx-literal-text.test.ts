@@ -1,4 +1,4 @@
-import { describe, it, expect, afterEach } from 'vitest';
+import { describe, it, expect, afterEach, vi } from 'vitest';
 import JSZip from 'jszip';
 import mammoth from 'mammoth';
 import { Editor } from '@tiptap/react';
@@ -6,6 +6,24 @@ import type { AnyExtension } from '@tiptap/core';
 import { getHeadlessExtensions } from '../../hooks/use-headless-editor';
 import { handleMarkdownContent } from '../mardown-paste-handler';
 import { readDocxSpacingFromArchive } from './docx-spacing';
+
+// Vitest resolves Mammoth's Node entry, while the browser receives ArrayBuffer.
+vi.mock('mammoth', async (importOriginal) => {
+  const { default: mammoth } = await importOriginal<typeof import('mammoth')>();
+  return {
+    default: {
+      ...mammoth,
+      convertToHtml: (
+        input: { buffer?: Buffer; arrayBuffer?: ArrayBuffer },
+        options: Parameters<typeof mammoth.convertToHtml>[1],
+      ) =>
+        mammoth.convertToHtml(
+          { buffer: input.buffer ?? Buffer.from(input.arrayBuffer!) },
+          options,
+        ),
+    },
+  };
+});
 
 /**
  * TEC-2677: an imported doc had "most of the text" subscripted because the
@@ -54,12 +72,12 @@ const buildDocx = (body: string) => {
 const mounted: Editor[] = [];
 afterEach(() => mounted.splice(0).forEach((editor) => editor.destroy()));
 
-const makeEditor = () => {
+const makeEditor = (schemaVersion = 2) => {
   const element = document.createElement('div');
   document.body.appendChild(element);
   const editor = new Editor({
     element,
-    extensions: getHeadlessExtensions({ schemaVersion: 2 }) as AnyExtension[],
+    extensions: getHeadlessExtensions({ schemaVersion }) as AnyExtension[],
     textDirection: 'auto',
   });
   mounted.push(editor);
@@ -199,4 +217,75 @@ describe('markdown tilde shorthand', () => {
 
     expect(marks(editor).has('superscript')).toBe(true);
   });
+});
+
+describe('DOCX file command restores marker-delimited code and table cells', () => {
+  it.each([1, 2])(
+    'imports both fixes with editor schema v%i',
+    async (schemaVersion) => {
+      const editor = makeEditor(schemaVersion);
+      const row = (value: string, flag = '') =>
+        `<w:tr><w:trPr>${flag}</w:trPr><w:tc>${para(run(value))}</w:tc></w:tr>`;
+      const archive = await buildDocx(
+        para(run('ordinary monospace', '<w:rFonts w:ascii="Courier New"/>')) +
+          para(run('\uEC03function check() {')) +
+          para(run('  const valid = 1 &lt; 2;')) +
+          para() +
+          para(run('  return valid;')) +
+          para(run('}')) +
+          para(run('\uEC02')) +
+          para(run('ordinary paragraph after code')) +
+          '<w:tbl>' +
+          row('Real header', '<w:tblHeader/>') +
+          row('Explicit true', '<w:tblHeader w:val="true"/>') +
+          row('Alpha', '<w:tblHeader w:val="0"/>') +
+          row('42', '<w:tblHeader w:val="false"/>') +
+          row('B-02', '<w:tblHeader w:val="off"/>') +
+          row('No flag') +
+          '</w:tbl>',
+      );
+
+      let finished: unknown;
+      const click = vi
+        .spyOn(HTMLInputElement.prototype, 'click')
+        .mockImplementation(function (this: HTMLInputElement) {
+          finished = this.onchange?.call(this, {
+            target: {
+              files: [
+                { name: 'fixture.docx', arrayBuffer: async () => archive },
+              ],
+            },
+          } as unknown as Event);
+        });
+      const errors = vi.fn();
+      try {
+        editor.commands.uploadDocxFile(undefined, errors);
+        expect(finished).toBeInstanceOf(Promise);
+        await finished;
+      } finally {
+        click.mockRestore();
+      }
+      expect(errors).not.toHaveBeenCalled();
+      const code: string[] = [];
+      const cells: [string, string][] = [];
+      editor.state.doc.descendants((node) => {
+        if (node.type.name === 'codeBlock') code.push(node.textContent);
+        if (['tableHeader', 'tableCell'].includes(node.type.name))
+          cells.push([node.type.name, node.textContent]);
+      });
+      expect(code).toEqual([
+        'function check() {\n  const valid = 1 < 2;\n\n  return valid;\n}',
+      ]);
+      expect(cells).toEqual([
+        ['tableHeader', 'Real header'],
+        ['tableHeader', 'Explicit true'],
+        ['tableCell', 'Alpha'],
+        ['tableCell', '42'],
+        ['tableCell', 'B-02'],
+        ['tableCell', 'No flag'],
+      ]);
+      expect(text(editor)).toContain('ordinary monospace');
+      expect(text(editor)).toContain('ordinary paragraph after code');
+    },
+  );
 });
