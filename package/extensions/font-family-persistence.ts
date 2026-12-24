@@ -51,28 +51,78 @@ export const FontFamilyPersistence = Extension.create({
         ({ chain, state, tr }) => {
           const existing = getExistingTextStyleAttrs(this.editor);
           const { selection } = state;
-          const $pos = selection.$from;
-          const node = $pos.node($pos.depth);
-          if (
-            node?.type.name === 'paragraph' &&
-            node.textContent === '' &&
-            node.attrs.fontFamily !== null
-          ) {
-            // setNodeMarkup is a step, and a step nulls tr.storedMarks; put
-            // the pending marks back so the chain's setMark merges into them.
-            const pending = state.storedMarks;
-            tr.setNodeMarkup($pos.before($pos.depth), undefined, {
+          const { from, to, empty } = selection;
+          const textStyleMark = state.schema.marks.textStyle;
+          const pending = tr.storedMarks ?? state.storedMarks;
+
+          // Push a paragraph-level legacy/pasted fontFamily down onto
+          // unselected runs so clearing the paragraph attr only resets the
+          // selected range (or newly typed text at a collapsed caret).
+          const preserveRangeFont = (
+            rangeFrom: number,
+            rangeTo: number,
+            family: string,
+          ) => {
+            if (!textStyleMark || rangeFrom >= rangeTo) return;
+            state.doc.nodesBetween(rangeFrom, rangeTo, (child, childPos) => {
+              if (!child.isText) return;
+              const start = Math.max(childPos, rangeFrom);
+              const end = Math.min(childPos + child.nodeSize, rangeTo);
+              if (start >= end) return;
+              const current = child.marks.find((m) => m.type === textStyleMark);
+              if (current?.attrs?.fontFamily) return;
+              tr.addMark(
+                start,
+                end,
+                textStyleMark.create({
+                  ...(current?.attrs ?? {}),
+                  fontFamily: family,
+                }),
+              );
+            });
+          };
+
+          let clearedParagraphAttr = false;
+          state.doc.nodesBetween(from, to, (node, pos) => {
+            if (
+              node.type.name !== 'paragraph' ||
+              node.attrs.fontFamily === null
+            ) {
+              return;
+            }
+
+            const paragraphFont = node.attrs.fontFamily as string;
+            const contentStart = pos + 1;
+            const contentEnd = pos + node.nodeSize - 1;
+
+            if (contentStart < contentEnd) {
+              if (empty) {
+                preserveRangeFont(contentStart, contentEnd, paragraphFont);
+              } else {
+                const selStart = Math.max(from, contentStart);
+                const selEnd = Math.min(to, contentEnd);
+                preserveRangeFont(contentStart, selStart, paragraphFont);
+                preserveRangeFont(selEnd, contentEnd, paragraphFont);
+              }
+            }
+
+            tr.setNodeMarkup(pos, undefined, {
               ...node.attrs,
               fontFamily: null,
             });
-            if (pending) tr.setStoredMarks(pending);
+            clearedParagraphAttr = true;
+          });
+
+          if (clearedParagraphAttr && pending) {
+            // setNodeMarkup/addMark are steps, and a step nulls tr.storedMarks;
+            // put the pending marks back so the chain's setMark merges into them.
+            tr.setStoredMarks(pending);
           }
+
           return chain()
             .setMark(
               'textStyle',
-              selection.empty
-                ? { ...existing, fontFamily: null }
-                : { fontFamily: null },
+              empty ? { ...existing, fontFamily: null } : { fontFamily: null },
             )
             .removeEmptyTextStyle()
             .run();
