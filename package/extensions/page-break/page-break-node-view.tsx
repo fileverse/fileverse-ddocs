@@ -44,7 +44,9 @@ export const PageBreakNodeView: React.FC<NodeViewProps> = ({
   return (
     <NodeViewWrapper
       className={cn(
-        'flex relative w-[calc(100%+var(--padding-r)+var(--padding-l))] -translate-x-[var(--padding-l)] color-bg-secondary h-full justify-center items-center',
+        // Covers the canvas's side edges and closes each side with its own
+        // edge, so the pages read as separate cards.
+        'flex relative w-[calc(100%+var(--padding-r)+var(--padding-l))] -translate-x-[var(--padding-l)] border-y-[length:var(--ddoc-break-edge,0px)] color-border-default color-bg-secondary h-full justify-center items-center',
       )}
       style={pageBreakStyle}
     >
