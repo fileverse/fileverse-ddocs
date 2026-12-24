@@ -3,6 +3,7 @@ import { Editor, type ChainedCommands } from '@tiptap/react';
 import type { AnyExtension } from '@tiptap/core';
 import * as Y from 'yjs';
 import { getHeadlessExtensions } from '../hooks/use-headless-editor';
+import { getCurrentFontFamily } from '../utils/get-current-font-family';
 
 const makeEditor = (schemaVersion: number, html: string) => {
   const editor = new Editor({
@@ -120,3 +121,120 @@ describe.each([
     ]);
   });
 });
+
+const paragraphFontFamilies = (editor: Editor) => {
+  const out: Array<unknown> = [];
+  editor.state.doc.descendants((node) => {
+    if (node.type.name === 'paragraph') {
+      out.push(node.attrs.fontFamily ?? null);
+    }
+  });
+  return out;
+};
+
+describe.each([1, 2])(
+  'unsetFontFamily on paragraphs carrying a paragraph-level fontFamily (schema v%i)',
+  (schemaVersion) => {
+    let editor: Editor;
+    afterEach(() => editor?.destroy());
+
+    it('resets to Default after changing to another font and back (#625)', () => {
+      editor = makeEditor(
+        schemaVersion,
+        '<p style="font-family: Georgia">Hello world</p>',
+      );
+      expect(paragraphFontFamilies(editor)).toEqual(['Georgia']);
+
+      editor.commands.selectAll();
+      editor
+        .chain()
+        .focus()
+        .setFontFamily('Arial, Arial, Helvetica, sans-serif')
+        .run();
+      expect(runs(editor)).toEqual([
+        ['Hello world', null, null, 'Arial, Arial, Helvetica, sans-serif'],
+      ]);
+
+      editor.chain().focus().unsetFontFamily().run();
+      expect(paragraphFontFamilies(editor)).toEqual([null]);
+      expect(runs(editor)).toEqual([['Hello world', null, null, null]]);
+      expect(editor.getHTML()).not.toContain('Georgia');
+      expect(getCurrentFontFamily(editor)).toBe('Default');
+    });
+
+    it('resets to Default directly without an intermediate font change', () => {
+      editor = makeEditor(
+        schemaVersion,
+        '<p style="font-family: Georgia">Hello world</p>',
+      );
+      editor.commands.selectAll();
+      editor.chain().focus().unsetFontFamily().run();
+
+      expect(paragraphFontFamilies(editor)).toEqual([null]);
+      expect(runs(editor)).toEqual([['Hello world', null, null, null]]);
+      expect(getCurrentFontFamily(editor)).toBe('Default');
+    });
+
+    it('preserves unselected text font and existing textStyle attrs on partial selection', () => {
+      editor = makeEditor(
+        schemaVersion,
+        `<p style="font-family: Georgia"><span style="color: ${RED}">Hello </span>world</p>`,
+      );
+      let worldFrom = -1;
+      editor.state.doc.descendants((node, pos) => {
+        if (worldFrom === -1 && node.isText && node.text === 'world') {
+          worldFrom = pos;
+        }
+      });
+      editor.commands.setTextSelection({
+        from: worldFrom,
+        to: worldFrom + 'world'.length,
+      });
+      editor.chain().focus().unsetFontFamily().run();
+
+      expect(paragraphFontFamilies(editor)).toEqual([null]);
+      expect(runs(editor)).toEqual([
+        ['Hello ', RED, null, 'Georgia'],
+        ['world', null, null, null],
+      ]);
+      expect(getCurrentFontFamily(editor)).toBe('Default');
+    });
+
+    it('clears paragraph-level fontFamily across multiple selected paragraphs', () => {
+      editor = makeEditor(
+        schemaVersion,
+        '<p style="font-family: Georgia">First</p><p style="font-family: Georgia">Second</p>',
+      );
+      editor.commands.selectAll();
+      editor.chain().focus().unsetFontFamily().run();
+
+      expect(paragraphFontFamilies(editor)).toEqual([null, null]);
+      expect(runs(editor)).toEqual([
+        ['First', null, null, null],
+        ['Second', null, null, null],
+      ]);
+    });
+
+    it('lets newly typed text at a collapsed caret use Default while preserving existing text', () => {
+      editor = makeEditor(
+        schemaVersion,
+        '<p style="font-family: Georgia">Hello</p>',
+      );
+      let endPos = -1;
+      editor.state.doc.descendants((node, pos) => {
+        if (endPos === -1 && node.isText && node.text === 'Hello') {
+          endPos = pos + node.nodeSize;
+        }
+      });
+      editor.commands.setTextSelection(endPos);
+      editor.chain().focus().unsetFontFamily().run();
+      editor.commands.insertContent(' world');
+
+      expect(paragraphFontFamilies(editor)).toEqual([null]);
+      expect(runs(editor)).toEqual([
+        ['Hello', null, null, 'Georgia'],
+        [' world', null, null, null],
+      ]);
+    });
+  },
+);
