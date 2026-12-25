@@ -926,6 +926,8 @@ const DdocEditor = forwardRef(
       isFit,
     });
     const zoom = isZoomEnabled ? resolveZoomScale(zoomLevel, fitScale) : 1;
+    const hasCanvasBorder =
+      !isPagesMode && !isFocusMode && !isSplitViewActive && !isMobile;
     useZoomShortcuts({
       enabled:
         isZoomEnabled &&
@@ -1355,13 +1357,17 @@ const DdocEditor = forwardRef(
                             !isFocusMode &&
                             !isPagesMode &&
                             'color-bg-default',
-                          !isPagesMode &&
-                            !isFocusMode &&
-                            !isSplitViewActive &&
-                            !isMobile &&
-                            'border color-border-default',
+                          // Inset ring, not a border: it keeps the zoom layer's
+                          // width and paints under page-break bands.
+                          hasCanvasBorder &&
+                            'shadow-[inset_0_0_0_1px_hsl(var(--color-border-default))]',
                         )}
                         style={{
+                          // Page-break edges use this width: in layer units,
+                          // so it is 1px on screen at any zoom.
+                          ...(hasCanvasBorder && {
+                            '--ddoc-break-edge': `${1 / zoom}px`,
+                          }),
                           ...(isMobile
                             ? {}
                             : {
