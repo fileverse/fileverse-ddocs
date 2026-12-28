@@ -246,6 +246,13 @@ Two details that are load-bearing:
   rows; with nothing collapsing, an unpinned heading would expose them and
   roughly double the gap after every v1 heading.
 
+**Sublists.** An item's margin hangs below its whole sublist, so the item's
+text repeats it above: `0.5rem` by default, `inherit` when the `<li>` carries
+its own `margin-bottom`. A list set to 0pt therefore stays tight and a 10pt one
+opens evenly. Closing several levels at once must collapse to one gap, so `ol`
+stays in block layout; a checklist item is a grid, which never collapses, so
+its last nested item carries no gap instead (TEC-2964).
+
 **v1 needs its own rule.** v1 wraps every block twice — `dBlock row > div >
 block` — so `.ProseMirror > *` lands the gap on the outer wrapper while the
 spacing attribute renders on the block itself. A parent's bottom margin

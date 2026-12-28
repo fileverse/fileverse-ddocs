@@ -101,6 +101,59 @@ describe('list rhythm', () => {
       )?.value,
     ).toBe('0');
   });
+
+  // TEC-2964: the gap above a sublist follows the item's own spacing, so a
+  // zero-spaced list stays tight and a 10pt one opens evenly at every level.
+  it('repeats the item gap between its text and a sublist', () => {
+    expect(
+      find('.ProseMirror >> li > p:has(+ :is(ul, ol))', 'margin-bottom')?.value,
+    ).toBe('0.5rem');
+    expect(
+      find(
+        ".ProseMirror >> li[style*='margin-bottom'] > p:has(+ :is(ul, ol))",
+        'margin-bottom',
+      )?.value,
+    ).toBe('inherit');
+  });
+
+  // A flex <ol> traps its last item's margin, so every level closed at once
+  // added another 8px: 8, 16, 24.
+  it('keeps ordered lists in block layout so nested gaps collapse', () => {
+    const olDisplays: string[] = [];
+    root.walkDecls('display', (decl) => {
+      const rule = decl.parent as postcss.Rule;
+      if (/\.ProseMirror ol$/.test(rule.selector)) olDisplays.push(decl.value);
+    });
+    expect(olDisplays).toEqual([]);
+  });
+
+  it('gives a checklist the same gaps without stacking them', () => {
+    expect(
+      find(
+        '.ProseMirror >> .task-item >> > div > p >> &:has(+ :is(ul, ol))',
+        'margin-bottom',
+      )?.value,
+    ).toBe('0.5rem');
+    expect(
+      find(
+        '.ProseMirror >> .task-item >> :is(ul, ol) > li:last-child',
+        'margin-bottom',
+      )?.value,
+    ).toBe('0');
+  });
+
+  // Browsers drop a :has() nested in another :has(); the checklist gap was
+  // written that way and never applied.
+  it('has no :has() nested inside :has()', () => {
+    const nested: string[] = [];
+    root.walkRules((rule) => {
+      if (
+        /:has\((?:[^()]|\((?:[^()]|\([^()]*\))*\))*:has\(/.test(rule.selector)
+      )
+        nested.push(rule.selector);
+    });
+    expect(nested).toEqual([]);
+  });
 });
 
 describe('list markup', () => {
@@ -134,6 +187,7 @@ describe('list markup', () => {
       expect(html).toContain('<ul');
       expect(html).toContain('<ol');
       expect(html).not.toContain('space-y-2');
+      expect(html).not.toMatch(/<ol[^>]*\bflex\b/);
     },
   );
 

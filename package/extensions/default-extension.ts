@@ -303,7 +303,7 @@ export const defaultExtensions = ({
   }),
   OrderedList.configure({
     HTMLAttributes: {
-      class: 'flex flex-col items-start list-decimal list-outside',
+      class: 'list-decimal list-outside',
     },
   }),
   Blockquote.configure({
