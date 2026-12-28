@@ -6,7 +6,7 @@ import { useCommentStore } from '../../stores/comment-store';
 import { useCommentRefs } from '../../stores/comment-store-provider';
 import { CommentSectionProps } from './types';
 import { CommentUsername } from './comment-username';
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { EmptyComments } from './empty-comments';
 import { CommentReplyInput } from './comment-reply-input';
 import { CommentInputField } from './comment-input-field';
@@ -47,6 +47,7 @@ export const CommentSection = ({
   const connectViaUsername = useCommentStore((s) => s.connectViaUsername);
   const isDDocOwner = useCommentStore((s) => s.isDDocOwner);
   const { commentsSectionRef, replySectionRef } = useCommentRefs();
+  const listScrollerRef = useRef<HTMLDivElement | null>(null);
   const { isBelow1280px } = useResponsive();
   const isCommentMobileFocused = isMobile && Boolean(openReplyId);
   const [reOpenLabelCommentId, setReOpenLabelCommentId] = useState<
@@ -180,9 +181,18 @@ export const CommentSection = ({
 
         if (activeElement) {
           setTimeout(() => {
-            activeElement.scrollIntoView({
+            // Not scrollIntoView: it also scrolls the canvas and the page, even
+            // while the drawer is closed.
+            const scroller = listScrollerRef.current;
+            if (!scroller) return;
+            const item = activeElement.getBoundingClientRect();
+            scroller.scrollTo({
+              top:
+                scroller.scrollTop +
+                item.top -
+                scroller.getBoundingClientRect().top -
+                (scroller.clientHeight - item.height) / 2,
               behavior: 'smooth',
-              block: 'center',
             });
           });
         }
@@ -233,6 +243,7 @@ export const CommentSection = ({
       )}
     >
       <div
+        ref={listScrollerRef}
         className={cn(
           !isBelow1280px && 'px-4 pb-4',
           ' w-full overflow-y-auto h-full',

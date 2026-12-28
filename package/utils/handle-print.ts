@@ -563,8 +563,9 @@ const createMeasurementIframe = () => {
   const iframe = document.createElement('iframe');
   iframe.setAttribute('aria-hidden', 'true');
   iframe.tabIndex = -1;
+  // fixed, not absolute: a page-tall absolute box makes the host page scrollable.
   iframe.style.cssText = `
-    position: absolute;
+    position: fixed;
     left: -9999px;
     top: 0;
     width: ${PRINTABLE_PAGE_WIDTH_PX}px;
