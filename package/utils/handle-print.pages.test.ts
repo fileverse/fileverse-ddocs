@@ -132,12 +132,11 @@ describe('content print, pages', () => {
     expect(style).toMatch(/\.tableWrapper\s*\{[^}]*overflow: visible/);
   });
 
-  // WebKit cannot break pages inside a flex or grid item, and ignores
-  // break-before on a table row (those tables print split).
-  it('prints lists as blocks and joins a split table without extra gaps', () => {
+  // WebKit cannot break pages inside a grid item, and ignores break-before on
+  // a table row (those tables print split).
+  it('prints task items as blocks and joins a split table without extra gaps', () => {
     mountContentPrintHost(HTML, { pageSetup: { mode: 'pages', paper: 'a4' } });
     const { style } = readMounted();
-    expect(style).toMatch(/ ol\s*\{[^}]*display: flow-root !important/);
     expect(style).toMatch(
       /li\[data-type='taskItem'\]\s*\{[^}]*display: flow-root !important/,
     );

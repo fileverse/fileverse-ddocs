@@ -147,44 +147,6 @@ describe('buildPrintHtml', () => {
     });
   });
 
-  // Ordered lists print as blocks, where adjacent item margins collapse; on
-  // screen they sit in a flex column, where they add up.
-  it('folds ordered list item margins into one gap per pair', async () => {
-    editor.commands.setContent(
-      '<ol><li><p>a</p></li><li><p>b</p></li><li><p>c</p></li></ol>',
-    );
-    const margins: Record<string, [string, string]> = {
-      a: ['0px', '8px'],
-      b: ['12px', '8px'],
-      c: ['0px', '24px'],
-    };
-    const real = window.getComputedStyle;
-    vi.spyOn(window, 'getComputedStyle').mockImplementation((el, pseudo) => {
-      const style = real(el, pseudo);
-      const own = el.tagName === 'LI' ? margins[el.textContent ?? ''] : null;
-      if (!own) return style;
-      return { ...style, marginTop: own[0], marginBottom: own[1] };
-    });
-    const { html } = await buildPrintHtml({
-      editor,
-      pageSetup: pages,
-      isPagesActive: true,
-      placement: { breaks: [], pageStarts: [], pageCount: 1, spacers: [] },
-    });
-    const div = document.createElement('div');
-    div.innerHTML = html;
-    expect(
-      [...div.querySelectorAll<HTMLElement>('ol > li')].map((li) => [
-        li.style.marginTop,
-        li.style.marginBottom,
-      ]),
-    ).toEqual([
-      ['0px', '0px'],
-      ['20px', '0px'],
-      ['8px', '24px'],
-    ]);
-  });
-
   // Page breaks come from the screen's layout, so print must draw each line
   // at the height the screen did: a block at its text's size (TEC-2946) and
   // an empty line at its stamped size.

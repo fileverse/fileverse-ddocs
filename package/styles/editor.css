@@ -176,12 +176,14 @@
   }
 
   /* The item's margin hangs below its sublist, so the text above the sublist
-     repeats it: the default gap, or the item's own spacing when it has one. */
-  li > p:has(+ :is(ul, ol)) {
+     repeats it: the default gap, or the item's own spacing when it has one.
+     Pages mode can put a page spacer between the two. */
+  li > p:has(+ :is(ul, ol), + .ddoc-page-spacer + :is(ul, ol)) {
     margin-bottom: 0.5rem;
   }
 
-  li[style*='margin-bottom'] > p:has(+ :is(ul, ol)) {
+  li[style*='margin-bottom']
+    > p:has(+ :is(ul, ol), + .ddoc-page-spacer + :is(ul, ol)) {
     margin-bottom: inherit;
   }
 
@@ -593,7 +595,7 @@
     > div > p {
       margin-bottom: 0;
 
-      &:has(+ :is(ul, ol)) {
+      &:has(+ :is(ul, ol), + .ddoc-page-spacer + :is(ul, ol)) {
         margin-bottom: 0.5rem;
       }
     }
