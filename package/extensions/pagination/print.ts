@@ -103,37 +103,6 @@ const addDebugMarkers = (html: string) => {
 
 type BlockAttrs = { pos: number; attrs: Record<string, string> }[];
 
-// Ordered lists print as blocks (WebKit cannot break inside a flex item),
-// where adjacent item margins collapse; in the screen's flex column they add
-// up, so each gap moves onto the lower item as that sum.
-const orderedListMargins = (editor: Editor): BlockAttrs => {
-  const out: BlockAttrs = [];
-  editor.state.doc.descendants((node, pos) => {
-    if (node.type.name !== 'orderedList') return true;
-    const items: { pos: number; top: number; bottom: number }[] = [];
-    node.forEach((_item, offset) => {
-      const el = editor.view.nodeDOM(pos + 1 + offset);
-      if (!(el instanceof HTMLElement)) return;
-      const style = getComputedStyle(el);
-      items.push({
-        pos: pos + 1 + offset,
-        top: parseFloat(style.marginTop) || 0,
-        bottom: parseFloat(style.marginBottom) || 0,
-      });
-    });
-    items.forEach((item, i) => {
-      const top = item.top + (i > 0 ? items[i - 1].bottom : 0);
-      const bottom = i < items.length - 1 ? 0 : item.bottom;
-      out.push({
-        pos: item.pos,
-        attrs: { style: `margin-top: ${top}px; margin-bottom: ${bottom}px` },
-      });
-    });
-    return true;
-  });
-  return out;
-};
-
 // The font size the screen draws each block at: the line-height strut
 // (TEC-2946) and an empty line's stamped size live in decorations, which the
 // serialized HTML lacks, and they set the line heights the breaks were laid on.
@@ -295,7 +264,6 @@ export async function buildPrintHtml(args: {
             ...mermaidSourceBlocks(editor),
             ...failedMediaHeights(editor),
             ...tweetHeights,
-            ...orderedListMargins(editor),
             ...blockFontSizes(editor),
             ...(placement
               ? [

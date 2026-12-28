@@ -1048,9 +1048,8 @@ const buildPagesPrintStyles = (
   /* A table split at a row break: margins only around the whole table. */
   .${PRINT_HOST_CLASS} [data-print-split] { margin-bottom: 0 !important; }
   .${PRINT_HOST_CLASS} [data-print-continued] { margin-top: 0 !important; }
-  /* WebKit cannot break a page inside a flex or grid item: lists print as
-     blocks with the screen's geometry (buildPrintHtml folds item margins). */
-  .${PRINT_HOST_CLASS} ol { display: flow-root !important; }
+  /* WebKit cannot break a page inside a grid item: task items print as blocks
+     with the screen's geometry. */
   .${PRINT_HOST_CLASS} li[data-type='taskItem'] { display: flow-root !important; }
   .${PRINT_HOST_CLASS} li[data-type='taskItem'] > label { float: inline-start; }
   .${PRINT_HOST_CLASS} li[data-type='taskItem'] > div { display: flow-root; }

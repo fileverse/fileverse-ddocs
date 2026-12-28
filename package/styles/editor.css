@@ -175,6 +175,18 @@
     margin-bottom: 0;
   }
 
+  /* The item's margin hangs below its sublist, so the text above the sublist
+     repeats it: the default gap, or the item's own spacing when it has one.
+     Pages mode can put a page spacer between the two. */
+  li > p:has(+ :is(ul, ol), + .ddoc-page-spacer + :is(ul, ol)) {
+    margin-bottom: 0.5rem;
+  }
+
+  li[style*='margin-bottom']
+    > p:has(+ :is(ul, ol), + .ddoc-page-spacer + :is(ul, ol)) {
+    margin-bottom: inherit;
+  }
+
   .media-node-view {
     display: flex;
     position: relative;
@@ -570,9 +582,6 @@
     /* Top-align, not center: on multi-line items the checkbox must sit on
        the FIRST line (TEC-2644), not float at the item's vertical middle. */
     align-items: start;
-    &:has(> div:has(ul)) {
-      row-gap: 0.5rem;
-    }
     > label {
       grid-area: 1/1/2/2;
       /* flex kills the inline line-box slack that pushed the checkbox a few
@@ -583,10 +592,17 @@
          document font size. */
       margin-top: calc(0.75em - 0.625rem);
     }
-    > div {
-      p {
-        margin-bottom: 0;
+    > div > p {
+      margin-bottom: 0;
+
+      &:has(+ :is(ul, ol), + .ddoc-page-spacer + :is(ul, ol)) {
+        margin-bottom: 0.5rem;
       }
+    }
+    /* Margins do not collapse out of the item's grid, so the last nested item
+       would stack its gap on top of this item's. */
+    :is(ul, ol) > li:last-child {
+      margin-bottom: 0;
     }
     > div:has(ul) {
       display: grid;
@@ -1252,11 +1268,6 @@
 .ProseMirror img.ProseMirror-selectednode {
   outline: 3px solid #5abbf7;
   filter: brightness(90%);
-}
-
-.tiptap.ProseMirror ol {
-  display: flex;
-  flex-direction: column;
 }
 
 ul[data-type='taskList'] li > label {
