@@ -1324,8 +1324,8 @@ ul[data-type='taskList'] li > label input[type='checkbox']::before {
 }
 
 ul[data-type='taskList'] li > label input[type='checkbox']:checked {
-  background-color: hsla(var(--color-bg-default-inverse));
-  border-color: hsla(var(--color-bg-default-inverse));
+  background-color: hsla(var(--color-icon-default));
+  border-color: hsla(var(--color-icon-default));
 
   &::before {
     transform: scale(1);
@@ -2179,7 +2179,10 @@ ul[data-type='taskList'] li[data-checked='true'] > div > p > span {
     color: hsla(var(--color-text-default));
   }
 
-  &.suggestion-list-item-preview[data-visual-caret='true']:not(:has(.suggestion-draft-caret)) > p::after {
+  &.suggestion-list-item-preview[data-visual-caret='true']:not(
+      :has(.suggestion-draft-caret)
+    )
+    > p::after {
     content: '';
     display: inline-block;
     height: 1em;
