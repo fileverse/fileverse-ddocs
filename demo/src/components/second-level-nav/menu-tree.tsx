@@ -111,6 +111,16 @@ export const demoMenuTree: MenuBarTree = [
       // A submenu only when there is a choice to make: one tab keeps the flat
       // item. `file.print.allTabs` is enabled when the doc has several tabs.
       {
+        id: 'file.versionHistory',
+        kind: 'action',
+        label: 'Version history (Swarm)',
+        icon: 'History',
+        action: 'file.versionHistory',
+        // Restore appends a new version — a document-management operation.
+        visibleWhen: ownerOnly,
+      },
+      { id: 'file.sep3', kind: 'separator' },
+      {
         id: 'file.print',
         kind: 'action',
         label: 'Print',
